@@ -373,14 +373,29 @@ defmodule Menard.Verbs do
 
   defp naming([], _root), do: []
 
-  # by the whole name: `C` is not named by `ExUnit.Case`
   defp naming(mods, root) do
-    named = ~r/(?<![\w.])(?:#{Enum.map_join(mods, "|", &Regex.escape/1)})(?![\w])/
-
     for test <- Path.wildcard(Path.join(root, "test/**/*_test.exs")),
-        Regex.match?(named, File.read!(test)),
+        source = File.read!(test),
+        Enum.any?(mods, &names?(source, &1)),
         do: Path.relative_to(test, root)
   end
+
+  # by the whole name (`C` is not named by `ExUnit.Case`), or after an alias of a parent:
+  # `alias Menard.Run`, then `Run.Lint`
+  defp names?(source, mod) do
+    parts = String.split(mod, ".")
+
+    whole?(source, mod, ~S"(?![\w])") or
+      Enum.any?(1..length(parts), fn n ->
+        {parent, rest} = Enum.split(parts, n)
+
+        whole?(source, "alias " <> Enum.join(parent, "."), ~S"(?![\w.])") and
+          whole?(source, Enum.join([List.last(parent) | rest], "."), ~S"(?![\w])")
+      end)
+  end
+
+  defp whole?(source, name, after_it),
+    do: Regex.match?(Regex.compile!(~S"(?<![\w.])" <> Regex.escape(name) <> after_it), source)
 
   defp names([]), do: "a module"
   defp names(mods), do: Enum.join(mods, ", ")

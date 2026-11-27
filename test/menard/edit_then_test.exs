@@ -78,6 +78,20 @@ defmodule Menard.EditThenTest do
     assert why =~ "D"
   end
 
+  test "then: test runs a test that names the module through an alias of its parent", %{tmp_dir: dir} do
+    File.mkdir_p!(Path.join(dir, "test"))
+    File.write!(Path.join(dir, "test/test_helper.exs"), "ExUnit.start()\n")
+    File.write!(Path.join(dir, "lib/c_deep.ex"), "defmodule Top.Mid.Deep do\n  def five, do: 5\nend\n")
+
+    File.write!(
+      Path.join(dir, "test/uses_deep_test.exs"),
+      "defmodule UsesDeepTest do\n  use ExUnit.Case\n  alias Top.Mid\n  test \"deep\", do: assert(Mid.Deep.five() == 55)\nend\n"
+    )
+
+    assert {:ok, %{run: %{ok: true, tests: 1}}} =
+             edit(dir, [%{file: "lib/c_deep.ex", old: "do: 5", new: "do: 55"}], %{then: "test"})
+  end
+
   test "then: test, beside a file that is not Elixir, runs the tests of the Elixir one", %{tmp_dir: dir} do
     File.mkdir_p!(Path.join(dir, "test"))
     File.write!(Path.join(dir, "test/test_helper.exs"), "ExUnit.start()\n")
