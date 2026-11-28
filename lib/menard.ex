@@ -248,6 +248,26 @@ defmodule Menard do
     end)
   end
 
+  @doc """
+  Write `text` to `file` so a kill mid-write leaves the old file or the new one: a temp file beside
+  it, renamed over. A symlink is written through in place, as a rename would replace the link.
+  """
+  @spec write_file(String.t(), binary()) :: :ok | {:error, File.posix()}
+  def write_file(file, text) do
+    tmp = "#{file}.menard-#{System.unique_integer([:positive])}.tmp"
+
+    with false <- match?({:ok, %{type: :symlink}}, File.lstat(file)),
+         :ok <- writable(file),
+         :ok <- File.write(tmp, text),
+         :ok <- keep_mode(file, tmp),
+         :ok <- File.rename(tmp, file) do
+      :ok
+    else
+      true -> File.write(file, text)
+      {:error, _} = error -> with _ <- File.rm(tmp), do: error
+    end
+  end
+
   # :formatter is what `mix format` alone changed; :plugins, when the host has any, what they
   # (Styler) rewrote after it — so an agent can tell a rewrite it did not ask for from its own edit
   defp stages(original, patched, formatted, nil),
@@ -562,7 +582,23 @@ defmodule Menard do
 
   # a sandbox whose scratch dir is read-only: a sentence, where File.write! gave its stack trace
   defp written(file, text) do
-    with {:error, reason} <- File.write(file, text),
+    with {:error, reason} <- write_file(file, text),
          do: {:error, "cannot be written: #{:file.format_error(reason)}"}
+  end
+
+  # a rename ignores the file's own mode: a read-only file stays refused, as File.write was
+  defp writable(file) do
+    case File.stat(file) do
+      {:ok, %{access: access}} when access in [:write, :read_write] -> :ok
+      {:ok, _} -> {:error, :eacces}
+      {:error, _} -> :ok
+    end
+  end
+
+  defp keep_mode(file, tmp) do
+    case File.stat(file) do
+      {:ok, %{mode: mode}} -> File.chmod(tmp, Bitwise.band(mode, 0o7777))
+      {:error, _} -> :ok
+    end
   end
 end

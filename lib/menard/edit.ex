@@ -472,7 +472,7 @@ defmodule Menard.Edit do
   defp restore(files, before, made) do
     for file <- files do
       case before[file] do
-        {:ok, text} -> File.write!(file, text)
+        {:ok, text} -> :ok = Menard.write_file(file, text)
         {:error, _} -> File.rm(file)
       end
     end

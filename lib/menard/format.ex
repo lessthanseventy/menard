@@ -231,7 +231,7 @@ defmodule Menard.Format do
   defp written(_file, _content, {:error, reason}), do: {:error, reason}
 
   defp written(file, content, {:ok, formatted, _split}) do
-    if formatted != content, do: File.write!(file, formatted)
+    if formatted != content, do: :ok = Menard.write_file(file, formatted)
     :ok
   end
 end
