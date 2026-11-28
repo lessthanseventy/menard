@@ -4,10 +4,12 @@ defmodule Menard.Test.Identity do
   # was. Shared by the identity test (this repo, every run) and the hex corpus benchmark (real
   # packages, on demand). It shares no code with what it checks: its own slice, its own heads.
 
-  alias Menard.{Attr, Block, Clause, Stmt, Tree}
+  alias Menard.{Attr, Block, Clause, Move, Stmt, Tree}
 
   @kinds [:def, :defp, :defmacro, :defmacrop]
-  @checks [:clause, :attr, :block, :stmt]
+  @checks [:clause, :attr, :block, :stmt, :insert_delete, :move_back]
+  @probe "defp menard_identity_probe, do: :probe"
+  @probe_module "defmodule Menard.IdentityProbe do\nend\n"
 
   def checks, do: @checks
 
@@ -174,6 +176,72 @@ defmodule Menard.Test.Identity do
         text <- Enum.uniq(statements) do
       {"#{na} `#{String.slice(text, 0, 50)}`", fn -> Stmt.replace(source, na, args, text, text) end}
     end
+  end
+
+  # A new function after each clause, then deleted again: where the insert puts its blank lines and
+  # the delete takes them back must agree, whatever sits around the clause.
+  defp edits(source, :insert_delete) do
+    lines = String.split(source, "\n")
+
+    for {mod, node} <- modules(source),
+        {kind, _meta, [head | _]} = clause <- Tree.module_body(node),
+        kind in @kinds,
+        # a clause glued to what follows (a comment, the next clause) has no blank line to give back:
+        # the insert adds one above its new code, and delete cannot tell it from one that was there
+        not glued?(clause, lines),
+        {name, arity, args} = head_of(head),
+        na = "#{mod}.#{name}/#{arity}" do
+      {"#{na} `#{String.slice(args, 0, 50)}`",
+       fn ->
+         with out when is_binary(out) <- Clause.insert_after(source, na, args, @probe),
+              do: Clause.delete(out, "#{mod}.menard_identity_probe/0", "")
+       end}
+    end
+  end
+
+  # A function moved to another module and moved back.
+  defp edits(source, :move_back) do
+    for {mod, node} <- modules(source),
+        {kind, _meta, [head | _]} <- Tree.module_body(node),
+        kind in @kinds,
+        {name, arity, _args} = head_of(head),
+        na = "#{mod}.#{name}/#{arity}" do
+      {na,
+       fn ->
+         with {:ok, there} <- Move.plan(source, @probe_module, [na], module: "Menard.IdentityProbe"),
+              true <- clean?(there.report),
+              # the probe holds one module, so the function is named bare there
+              {:ok, back} <- Move.plan(there.dest, there.source, ["#{name}/#{arity}"], module: mod) do
+           same_but_placed(source, back.dest)
+         end
+       end}
+    end
+    # a function's clauses all move together: one entry each
+    |> Enum.uniq_by(&elem(&1, 0))
+  end
+
+  defp glued?(node, lines) do
+    case Sourceror.get_range(node) do
+      %{end: [line: b, column: _]} -> String.trim(Enum.at(lines, b, "")) not in ["", "end"]
+      nil -> true
+    end
+  end
+
+  # A move puts the function where its module's rule says (after the last public or private one),
+  # not where it was, so what must come back is every line: the same ones in any order, and a file
+  # with no run of blank lines.
+  defp same_but_placed(source, out) do
+    lines = fn text -> text |> String.split("\n", trim: true) |> Enum.reject(&(&1 == "")) |> Enum.sort() end
+    if lines.(source) == lines.(out) and not String.contains?(out, "\n\n\n"), do: source, else: out
+  end
+
+  # A move that took nothing with it and changed nothing around it is the only one a move back
+  # can undo: a helper made public, an alias added or a call requalified stays so.
+  defp clean?(report) do
+    Enum.all?(
+      ~w(carried attributes directives qualified published delegated)a,
+      &(report[&1] in [nil, [], %{}])
+    )
   end
 
   # Every edit made, in parallel: each parses the whole source (clause.ex's stmt check is 573 of

@@ -57,6 +57,14 @@ for {n, {_bytes, paths}} <- buckets do
         test "stmt replace with a statement's own text" do
           assert Identity.misses(File.read!(@path), :stmt) == []
         end
+
+        test "a clause inserted after each clause, then deleted" do
+          assert Identity.misses(File.read!(@path), :insert_delete) == []
+        end
+
+        test "each function moved to another module and back" do
+          assert Identity.misses(File.read!(@path), :move_back) == []
+        end
       end
     end
   end
