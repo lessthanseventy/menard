@@ -5,6 +5,8 @@ defmodule Menard.Source do
   because Tree's docs name it: hidden, every mention was a docs warning on `hex.publish`.
   """
 
+  @mates %{"(" => ")", "[" => "]", "{" => "}", "<" => ">"}
+
   @doc """
   The dotted name an `{:__aliases__, _, parts}` spells. `__MODULE__` is an AST node, not an atom,
   so it becomes `current` when the enclosing module is known and stays `__MODULE__` when not.
@@ -386,10 +388,10 @@ defmodule Menard.Source do
     now = {range.end[:line], range.end[:column]}
 
     ends =
-      for {:<<>>, meta, _parts} = string <- node |> Macro.prewalker() |> Enum.to_list(),
-          meta[:delimiter] == "\"",
-          %{start: start} <- [Sourceror.get_range(string)],
-          stop = string_end(lines, start),
+      for literal <- node |> Macro.prewalker() |> Enum.to_list(),
+          {opener, closer, interpolates?} <- [opening(literal)],
+          %{start: start} <- [Sourceror.get_range(literal)],
+          stop = string_end(lines, start, opener, closer, interpolates?),
           stop != nil,
           do: stop
 
@@ -399,44 +401,86 @@ defmodule Menard.Source do
     end
   end
 
-  # `{line, column}` just past the closing quote of the string opening at `line:column`, honoring
-  # `\` escapes and `#{…}` interpolations (a string inside one is skipped whole); nil if unclosed.
-  # Read lazily, up to the closing quote: read to the end of the file, a node with many strings in
+  # What opens a literal Sourceror ends short, as `{opener text, closer, interpolates?}`: a quoted
+  # string, a quoted atom (`:"…"`) or a one-delimiter sigil, whose closer is the delimiter's mate.
+  defp opening({:<<>>, meta, _parts}),
+    do: if(meta[:delimiter] == "\"", do: {"\"", "\"", true})
+
+  defp opening({:__block__, meta, [atom]}) when is_atom(atom),
+    do: if(meta[:delimiter] == "\"", do: {":\"", "\"", true})
+
+  defp opening({{:., _, [:erlang, :binary_to_atom]}, _meta, _args}), do: {":\"", "\"", true}
+
+  defp opening({sigil, meta, _args}) when is_atom(sigil) do
+    with "sigil_" <> name <- Atom.to_string(sigil),
+         <<delimiter::binary-size(1)>> <- meta[:delimiter] do
+      {"~" <> name <> delimiter, Map.get(@mates, delimiter, delimiter), name == String.downcase(name)}
+    else
+      _ -> nil
+    end
+  end
+
+  defp opening(_node), do: nil
+
+  # `{line, column}` just past the closing delimiter of the literal at `line:column`, which must
+  # start with `opener`; honors `\` escapes and, in an interpolating literal, `#{…}` (a string
+  # inside one is skipped whole); nil if unclosed or not the literal expected.
+  # Read lazily, up to the closer: read to the end of the file, a node with many strings in
   # it cost the rest of the file once per string.
-  defp string_end(lines, line: line, column: column) do
-    lines
-    |> Enum.drop(line - 1)
-    |> Stream.with_index(line)
-    |> Stream.flat_map(fn {text, no} ->
-      text
-      |> String.graphemes()
-      |> Stream.with_index(1)
-      |> Stream.map(fn {g, c} -> {g, no, c} end)
-      |> Stream.concat([{"\n", no, String.length(text) + 1}])
-    end)
-    |> Stream.drop(column - 1)
-    |> Enum.reduce_while(:open, &scan_string/2)
-    |> case do
-      {:closed, stop} -> stop
-      _unclosed -> nil
+  defp string_end(lines, [line: line, column: column], opener, closer, interpolates?) do
+    graphemes =
+      lines
+      |> Enum.drop(line - 1)
+      |> Stream.with_index(line)
+      |> Stream.flat_map(fn {text, no} ->
+        text
+        |> String.graphemes()
+        |> Stream.with_index(1)
+        |> Stream.map(fn {g, c} -> {g, no, c} end)
+        |> Stream.concat([{"\n", no, String.length(text) + 1}])
+      end)
+      |> Stream.drop(column - 1)
+
+    skip = String.length(opener)
+
+    if Enum.map(Enum.take(graphemes, skip), &elem(&1, 0)) == String.graphemes(opener) do
+      graphemes
+      |> Stream.drop(skip)
+      |> Enum.reduce_while({[0], nil}, &scan_string(&1, &2, {closer, interpolates?}))
+      |> case do
+        {:closed, stop} -> stop
+        _unclosed -> nil
+      end
     end
   end
 
   # The state is `{depths, pending}`: the interpolation depth of each string open, innermost first
   # (a `"` inside `#{…}` opens another), and whether the last grapheme was a `\` or a `#`.
-  defp scan_string({"\"", _, _}, :open), do: {:cont, {[0], nil}}
-  defp scan_string(_g, :open), do: {:halt, nil}
-  defp scan_string(_escaped, {depths, :escape}), do: {:cont, {depths, nil}}
-  defp scan_string({"{", _, _}, {[0 | outer], :hash}), do: {:cont, {[1 | outer], nil}}
-  defp scan_string(g, {depths, :hash}), do: scan_string(g, {depths, nil})
-  defp scan_string({"\\", _, _}, {depths, nil}), do: {:cont, {depths, :escape}}
-  defp scan_string({"\"", no, c}, {[0], nil}), do: {:halt, {:closed, {no, c + 1}}}
-  defp scan_string({"\"", _, _}, {[0 | outer], nil}), do: {:cont, {outer, nil}}
-  defp scan_string({"\"", _, _}, {depths, nil}), do: {:cont, {[0 | depths], nil}}
-  defp scan_string({"#", _, _}, {[0 | _] = depths, nil}), do: {:cont, {depths, :hash}}
-  defp scan_string({"{", _, _}, {[d | outer], nil}) when d > 0, do: {:cont, {[d + 1 | outer], nil}}
-  defp scan_string({"}", _, _}, {[d | outer], nil}) when d > 0, do: {:cont, {[d - 1 | outer], nil}}
-  defp scan_string(_g, state), do: {:cont, state}
+  # Only the outermost literal ends at `closer` and only an interpolating one has `#{…}`; a string
+  # inside an interpolation is always `"`.
+  defp scan_string(_escaped, {depths, :escape}, _literal), do: {:cont, {depths, nil}}
+
+  defp scan_string({"{", _, _}, {[0 | outer], :hash}, _literal), do: {:cont, {[1 | outer], nil}}
+  defp scan_string(g, {depths, :hash}, literal), do: scan_string(g, {depths, nil}, literal)
+  defp scan_string({"\\", _, _}, {depths, nil}, _literal), do: {:cont, {depths, :escape}}
+
+  defp scan_string({closer, no, c}, {[0], nil}, {closer, _interpolates?}),
+    do: {:halt, {:closed, {no, c + 1}}}
+
+  defp scan_string({"\"", _, _}, {[0, next | outer], nil}, _literal), do: {:cont, {[next | outer], nil}}
+
+  defp scan_string({"\"", _, _}, {[d | _] = depths, nil}, _literal) when d > 0,
+    do: {:cont, {[0 | depths], nil}}
+
+  defp scan_string({"#", _, _}, {[0 | _] = depths, nil}, {_closer, true}), do: {:cont, {depths, :hash}}
+
+  defp scan_string({"{", _, _}, {[d | outer], nil}, _literal) when d > 0,
+    do: {:cont, {[d + 1 | outer], nil}}
+
+  defp scan_string({"}", _, _}, {[d | outer], nil}, _literal) when d > 0,
+    do: {:cont, {[d - 1 | outer], nil}}
+
+  defp scan_string(_g, state, _literal), do: {:cont, state}
 
   defp line(meta) when is_list(meta), do: Keyword.get(meta, :line, "?")
   defp line(_meta), do: "?"

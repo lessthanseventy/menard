@@ -101,6 +101,19 @@ defmodule Menard.SourceTest do
       assert length(arms) == 3
     end
 
+    for {name, literal} <- [
+          sigil_paren: ~S|~s(a #{y} \) b)|,
+          sigil_upper: ~S|~S"a\"b"|,
+          quoted_atom: ~S|:"a #{y} \" b"|,
+          sigil_h: ~S|~H"<p a=\"#{y}\">"|
+        ] do
+      test "a range never ends inside a literal ending in an escaped delimiter: #{name}" do
+        src = "z = " <> unquote(literal) <> "\nw = 1\n"
+        {:ok, {:__block__, _, [{:=, _, [_, rhs]}, _]}} = Sourceror.parse_string(src)
+        assert Menard.Source.slice(src, Menard.Source.range(rhs, src)) == unquote(literal)
+      end
+    end
+
     test "a node full of strings costs its strings, not the rest of the file for each" do
       # every interpolated string was read from its opening quote to the END of the file, grapheme
       # by grapheme: a long table of them took seconds per range. Counted in reductions, not timed:
