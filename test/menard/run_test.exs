@@ -809,7 +809,7 @@ defmodule Menard.RunTest do
     end
     """)
 
-    assert Run.lean(Menard.Run.result(dir, "test", [])) == %{
+    assert dir |> Menard.Run.result("test", []) |> Run.lean() |> Map.delete(:waited_s) == %{
              ok: true,
              v: 1,
              failures: [],
@@ -899,7 +899,7 @@ defmodule Menard.RunTest do
     assert message =~ "no test ran"
     assert message =~ "--include slow"
 
-    assert Run.lean(Run.result(dir, "test", ["test/fast_test.exs"])) == %{
+    assert dir |> Run.result("test", ["test/fast_test.exs"]) |> Run.lean() |> Map.delete(:waited_s) == %{
              ok: true,
              failures: [],
              v: 1,
@@ -972,7 +972,7 @@ defmodule Menard.RunTest do
       "defmodule TwoTest do\n  use ExUnit.Case\n\n  test \"one\", do: :ok\n\n  test \"two\", do: :ok\nend\n"
     )
 
-    assert Run.lean(Run.result(dir, "test", ["test/two_test.exs:4"])) == %{
+    assert dir |> Run.result("test", ["test/two_test.exs:4"]) |> Run.lean() |> Map.delete(:waited_s) == %{
              ok: true,
              failures: [],
              v: 1,

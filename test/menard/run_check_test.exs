@@ -122,7 +122,7 @@ defmodule Menard.RunCheckTest do
     end
     """)
 
-    assert Run.lean(Menard.Run.result(dir, "check", [])) == %{
+    assert dir |> Menard.Run.result("check", []) |> Run.lean() |> Map.delete(:waited_s) == %{
              ok: true,
              failures: [],
              v: 1,
