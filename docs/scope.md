@@ -46,6 +46,12 @@ ahead of any pain here, on the operator's say: they are what someone else's repo
 is one formatter that refuses what does not parse (ruff, gofmt, rustfmt); YAML and C# the same
 (yamlfmt, csharpier), C#'s 25 edits being a Unity project's scripts.
 
+`run` is where menard reaches past Elixir on purpose (2026-11-28, kept over a runner of its own):
+any repo's build, test and e2e answer in the one `failures` shape, with the same guards, a
+compiler left running reaped and a wait on a stuck cache lock ended with its holder named. Its
+process-group handling is the formatter's too, so a second tool would copy it and its reply. The
+AST verbs stay Elixir's; a language's run earns its parser from a repo that runs through menard.
+
 A formatter leaves alone a file not already in its style at HEAD: a repo may hold no
 `nixfmt`-style Nix, and one line's edit must not rewrite a whole file. A tool that is not installed is skipped,
 and said: `skipped` in a verb's reply, once a session from the hook. A shell command's writes are
