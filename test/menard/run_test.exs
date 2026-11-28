@@ -325,8 +325,13 @@ defmodule Menard.RunTest do
       assert %{ok: true, tail: tail} = Menard.Run.result(dir, "e2e", ["--only", "click"])
       assert tail =~ "only=[click] args=[]"
 
+      previous = System.get_env("E2E_ONLY")
       System.put_env("E2E_ONLY", "leaked")
-      on_exit(fn -> System.delete_env("E2E_ONLY") end)
+
+      on_exit(fn ->
+        if previous, do: System.put_env("E2E_ONLY", previous), else: System.delete_env("E2E_ONLY")
+      end)
+
       assert %{ok: true, tail: tail} = Menard.Run.result(dir, "e2e", [])
       assert tail =~ "only=[unset] args=[]"
     end
