@@ -2,7 +2,8 @@ defmodule Menard.RunCredoTest do
   # `run credo`: the project's credo as `failures` in the one shape, and `--changed` keeping only
   # what an edit brought. A host with credo compiled in is a slow fixture, so these test the two
   # parts that hold the logic; `run credo` over menard itself exercises the whole.
-  use ExUnit.Case, async: true
+  # one test puts a fake git first on PATH, which is the whole VM's: so alone
+  use ExUnit.Case, async: false
 
   alias Menard.Run
 

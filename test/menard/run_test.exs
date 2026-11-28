@@ -1,7 +1,8 @@
 defmodule Menard.RunTest do
   # The test verb's answer is the shit you care about (Andrew): counts, and per failure its name,
   # where, the assertion and its two sides — never a page of migration logs.
-  use ExUnit.Case, async: true
+  # one test sets E2E_ONLY, which is the whole VM's: so alone
+  use ExUnit.Case, async: false
 
   alias Menard.Run
   alias Menard.Run.Output

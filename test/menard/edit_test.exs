@@ -2,7 +2,8 @@ defmodule Menard.EditTest do
   # `edit`: several replacements, across files, in ONE call. What agents write a Python heredoc
   # for (`s = s.replace(old, new)`, file after file, then the tests): one whose replace says
   # nothing when the text it looks for is not there.
-  use ExUnit.Case, async: true
+  # some tests set MENARD_CWD, which is the whole VM's: so alone
+  use ExUnit.Case, async: false
 
   import Menard.Test.Edits
 
@@ -284,14 +285,19 @@ defmodule Menard.EditTest do
     assert why =~ "a second `=======`"
   end
 
+  defp put_cwd(dir) do
+    previous = System.get_env("MENARD_CWD")
+    System.put_env("MENARD_CWD", dir)
+    on_exit(fn -> System.put_env("MENARD_CWD", previous) end)
+  end
+
   @tag :tmp_dir
   test "a refused batch is kept, and --retry N takes that edit again with the rest as they were", %{
     tmp_dir: dir
   } do
     File.mkdir_p!(Path.join(dir, "lib"))
     File.write!(Path.join(dir, "lib/a.ex"), "defmodule A do\n  def one, do: 1\n  def two, do: 2\nend\n")
-    System.put_env("MENARD_CWD", dir)
-    on_exit(fn -> System.delete_env("MENARD_CWD") end)
+    put_cwd(dir)
 
     batch = """
     lib/a.ex
@@ -331,8 +337,7 @@ defmodule Menard.EditTest do
     deep = Path.join(dir, String.duplicate("d", 200))
     File.mkdir_p!(Path.join(deep, "lib"))
     File.write!(Path.join(deep, "lib/a.ex"), "defmodule A do\n  def one, do: 1\nend\n")
-    System.put_env("MENARD_CWD", deep)
-    on_exit(fn -> System.delete_env("MENARD_CWD") end)
+    put_cwd(deep)
 
     batch = """
     lib/a.ex
