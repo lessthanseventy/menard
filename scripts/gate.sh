@@ -4,6 +4,8 @@
 # the change because a tool is not installed, which a caller reads as setup, not as a red.
 # The mix stages mirror the `precommit` alias in mix.exs; keep the two in step.
 set -uo pipefail
+# `precommit` runs in :test (mix.exs `cli`): test_no_leaks lives in test/support, which only compiles there
+export MIX_ENV=test
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." || exit 1
 
 missing=()
