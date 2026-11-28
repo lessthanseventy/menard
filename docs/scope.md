@@ -57,7 +57,7 @@ It names python, perl, ruby and node where a command starts, to send an agent to
 one-liners. Measured over every Bash call in the session transcripts (2026-11-28): about 400 ran
 an interpreter directly (python3 309, perl 85, node 20) and were refused; none went on to a
 bypass. A wrapped one (`bash -c 'python3 …'`, `xargs python3`, `find -exec`, `uv run`, a shebang
-script) appears only in the refusal's own tests. So the gaps stay open and are out of scope: closing
+script) is in no transcript. So the gaps stay open and are out of scope: closing
 one is code for an agent that is not there. `lua`, `bun` and `deno` stay off the list too: `bun` runs
 the tests and scripts of the repos that use it. If a transcript ever shows a bypass, that is the
 evidence to close it.
