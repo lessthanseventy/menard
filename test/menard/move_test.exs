@@ -77,4 +77,15 @@ defmodule Menard.MoveTest do
 
     assert File.read!(dest) == "defmodule B do\n  def help, do: 1\nend\n"
   end
+
+  test "a function whose clauses have a statement between them is refused: it would be left behind" do
+    source =
+      "defmodule A do\n  def over(a), do: a\n  defoverridable over: 1\n\n  def over(a), do: {:over, super(a)}\nend\n"
+
+    dest = "defmodule B do\nend\n"
+
+    assert {:error, message} = Menard.Move.plan(source, dest, ["over/1"], module: "B")
+    assert message =~ "over/1"
+    assert message =~ "defoverridable"
+  end
 end

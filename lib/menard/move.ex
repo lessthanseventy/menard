@@ -342,10 +342,32 @@ defmodule Menard.Move do
   defp spans(source, mod, taking) do
     Enum.reduce_while(taking, {:ok, %{}}, fn key, {:ok, acc} ->
       case Clause.spans(source, "#{mod}.#{na(key)}") do
-        {:ok, spans} -> {:cont, {:ok, Map.put(acc, key, spans)}}
+        {:ok, spans} -> with_gaps_empty(source, key, spans, acc)
         error -> {:halt, error}
       end
     end)
+  end
+
+  # A statement between a function's clauses (`defoverridable`, an attribute the next clause reads)
+  # would stay behind as the clauses leave, and the clauses would land as one function.
+  defp with_gaps_empty(source, key, spans, acc) do
+    lines = String.split(source, "\n")
+
+    between =
+      spans
+      |> Enum.chunk_every(2, 1, :discard)
+      |> Enum.flat_map(fn [{_, b}, {next, _}] -> Enum.slice(lines, (b + 1)..(next - 1)//1) end)
+      |> Enum.map(&String.trim/1)
+      |> Enum.reject(&(&1 == "" or String.starts_with?(&1, "#")))
+
+    case between do
+      [] ->
+        {:cont, {:ok, Map.put(acc, key, spans)}}
+
+      [first | _] ->
+        {:halt,
+         {:error, "#{na(key)} has `#{first}` between its clauses: it would stay behind. Move it by hand."}}
+    end
   end
 
   # A function's clauses as written, a blank line between two of them kept.
