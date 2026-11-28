@@ -2,8 +2,8 @@ defmodule Menard.Lsp do
   @moduledoc """
   A project's language server, kept warm: `bin/lsp` (expert unless `MENARD_LSP` names another)
   behind a port, one per project, started by `warm/1` (or by the first `references/5` after it
-  stopped) and gone after ten idle minutes, or with menard. What a verb gets from it is what the AST cannot see: who calls a function through an
-  `import`, a `defdelegate`, a `use` or an `apply`.
+  stopped) and gone after ten idle minutes, or with menard. What a verb gets from it is what the
+  AST cannot see: who calls a function through an `import`, a `defdelegate`, a `use` or an `apply`.
 
   Only a long-lived door warms one (the MCP server, for its root): a server takes seconds to start
   and index, which a one-shot CLI call would pay and throw away. A verb only asks, and never waits
@@ -267,8 +267,12 @@ defmodule Menard.Lsp do
 
   defp installed? do
     case server() do
-      name when name in ["expert", "elixir-ls"] -> System.find_executable(name) != nil
-      path -> File.regular?(path)
+      name when name in ["expert", "elixir-ls"] ->
+        System.find_executable(name) != nil
+
+      # bin/lsp runs a path only if it is executable (`-x`), and exits 2 on any other
+      path ->
+        match?({:ok, %{type: :regular, mode: mode}} when Bitwise.band(mode, 0o111) != 0, File.stat(path))
     end
   end
 end

@@ -163,6 +163,7 @@ defmodule Menard.LspTest do
     File.write!(Path.join(dir, "mix.exs"), "")
     System.put_env("MENARD_LSP", Path.join(@root, "test/support/fake_lsp"))
     on_exit(fn -> System.delete_env("MENARD_LSP") end)
+    on_exit(fn -> stop_server(dir) end)
 
     assert [] = Registry.lookup(Menard.Lsp.Registry, Path.expand(dir))
     assert Menard.Lsp.references(dir, Path.join(dir, "mix.exs"), 1, 1, 1_000) == :warming

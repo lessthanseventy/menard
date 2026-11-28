@@ -133,7 +133,7 @@ defmodule Menard.Verbs.Find do
             Map.put(
               reply,
               :lsp,
-              "no language server here (a one-shot CLI call keeps none; the MCP server does): these hits " <>
+              "no language server answered (a one-shot CLI call keeps none; the MCP server does): these hits " <>
                 "are the AST's alone"
             )
         end
