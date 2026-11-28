@@ -40,3 +40,7 @@ run = "python3 eval/run.py"
 [tasks."eval:report"]
 description = "Aggregate eval rounds into eval/REPORT.md (eval/report.py ROUND…)"
 run = "python3 eval/report.py"
+
+[tasks.install]
+description = "What babylon runs after a landing: this checkout's HEAD becomes the installed Claude plugin, without a release"
+run = "scripts/install-local.sh"
