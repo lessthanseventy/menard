@@ -99,7 +99,7 @@ defmodule Menard.Split do
   defp restore(before) do
     for {file, was} <- before do
       case was do
-        {:ok, content} -> File.write!(file, content)
+        {:ok, content} -> :ok = Menard.write_file(file, content)
         {:error, _} -> File.rm(file)
       end
     end

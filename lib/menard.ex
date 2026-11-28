@@ -258,12 +258,15 @@ defmodule Menard do
 
     with false <- match?({:ok, %{type: :symlink}}, File.lstat(file)),
          :ok <- writable(file),
-         :ok <- File.write(tmp, text),
+         {:tmp, :ok} <- {:tmp, File.write(tmp, text)},
          :ok <- keep_mode(file, tmp),
          :ok <- File.rename(tmp, file) do
       :ok
     else
       true -> File.write(file, text)
+      # a writable file in a directory that is not: in place, as File.write was
+      {:tmp, {:error, :eacces}} -> File.write(file, text)
+      {:tmp, error} -> with _ <- File.rm(tmp), do: error
       {:error, _} = error -> with _ <- File.rm(tmp), do: error
     end
   end
