@@ -298,10 +298,22 @@ defmodule Menard.RunZigTest do
       port =
         Port.open({:spawn_executable, System.find_executable("sh")}, [
           :exit_status,
+          env: [{~c"MENARD_RUN", ~c"1"}],
           args: ["-c", ~s(cd "$1" && rm -rf "$1" && exec sleep 300), "sh", dir]
         ])
 
       {:os_pid, pid} = Port.info(port, :os_pid)
+
+      unmarked_dir = dir <> "-theirs"
+      File.mkdir_p!(unmarked_dir)
+
+      theirs =
+        Port.open({:spawn_executable, System.find_executable("sh")}, [
+          :exit_status,
+          args: ["-c", ~s(cd "$1" && rm -rf "$1" && exec sleep 300), "sh", unmarked_dir]
+        ])
+
+      {:os_pid, theirs_pid} = Port.info(theirs, :os_pid)
       other = Port.open({:spawn_executable, System.find_executable("sleep")}, [:exit_status, args: ["300"]])
       {:os_pid, other_pid} = Port.info(other, :os_pid)
 
@@ -309,11 +321,17 @@ defmodule Menard.RunZigTest do
                match?({:ok, <<_::binary>>}, File.read_link("/proc/#{pid}/cwd")) and deleted?(pid)
              end)
 
-      assert pid in Zig.reap()
+      assert wait_until(fn -> deleted?(theirs_pid) end)
+
+      reaped = Zig.reap()
+      assert pid in reaped
+      refute theirs_pid in reaped
       assert_receive {^port, {:exit_status, _}}, 5_000
       refute other_pid in Zig.reap()
       Port.close(other)
+      Port.close(theirs)
       System.cmd("kill", ["#{other_pid}"])
+      System.cmd("kill", ["#{theirs_pid}"])
     end
 
     @tag :tmp_dir
@@ -322,16 +340,25 @@ defmodule Menard.RunZigTest do
       File.ln_s!(System.find_executable("sh"), zig)
       pid_file = Path.join(dir, "pid")
 
-      {_, 0} =
-        System.cmd("sh", [
-          "-c",
-          ~s("$1" -c "sleep 300; :" zig --listen=- </dev/null >/dev/null 2>&1 & echo $! >"$2"),
-          "sh",
-          zig,
-          pid_file
-        ])
+      spawn_orphan = fn env, file ->
+        {_, 0} =
+          System.cmd(
+            "sh",
+            [
+              "-c",
+              ~s("$1" -c "sleep 300; :" zig --listen=- </dev/null >/dev/null 2>&1 & echo $! >"$2"),
+              "sh",
+              zig,
+              file
+            ],
+            env: env
+          )
 
-      orphan = pid_file |> File.read!() |> String.trim() |> String.to_integer()
+        file |> File.read!() |> String.trim() |> String.to_integer()
+      end
+
+      orphan = spawn_orphan.([{"MENARD_RUN", "1"}], pid_file)
+      theirs = spawn_orphan.([], Path.join(dir, "theirs"))
 
       runner =
         Port.open({:spawn_executable, zig}, [:exit_status, args: ["-c", "sleep 300; :", "zig", "--listen=-"]])
@@ -340,9 +367,11 @@ defmodule Menard.RunZigTest do
 
       reaped = Zig.reap()
       assert orphan in reaped
+      refute theirs in reaped
       refute child in reaped
       Port.close(runner)
       System.cmd("kill", ["#{child}"])
+      System.cmd("kill", ["#{theirs}"])
     end
   end
 

@@ -13,7 +13,9 @@ defmodule Menard.Run.Zig do
   @stuck_ms 10_000
 
   @doc """
-  Kills the processes a zig run left behind, which nothing wants: a build runner whose working
+  Kills the processes a menard run left behind, which nothing wants (only those carrying the
+  `MENARD_RUN` mark `Menard.host_cmd/3` puts in its child's environment; a zig started by
+  anyone else is not touched): a build runner whose working
   directory was a `menard-zigc-*` scratch dir that is now deleted spins forever, and a compiler
   (`--listen=-`) whose build runner was killed is left to init (or systemd's user manager) holding its cache locks, every
   later build that needs them waiting behind it. Answers the OS pids it killed.
@@ -312,7 +314,14 @@ defmodule Menard.Run.Zig do
 
   defp left_behind?(entry) do
     case proc_link("/proc/#{entry}/cwd") do
-      {:ok, cwd} -> cwd =~ ~r{/menard-zigc-[^/]* \(deleted\)$} or orphan_compiler?(entry)
+      {:ok, cwd} -> marked?(entry) and (cwd =~ ~r{/menard-zigc-[^/]* \(deleted\)$} or orphan_compiler?(entry))
+      {:error, _} -> false
+    end
+  end
+
+  defp marked?(entry) do
+    case proc_read("/proc/#{entry}/environ") do
+      {:ok, environ} -> "MENARD_RUN=1" in String.split(environ, <<0>>)
       {:error, _} -> false
     end
   end

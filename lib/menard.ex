@@ -203,6 +203,7 @@ defmodule Menard do
     {timeout, opts} = Keyword.pop(opts, :timeout)
     {label, opts} = Keyword.pop(opts, :label, exe)
     opts = Keyword.merge([cd: dir, stderr_to_stdout: true], opts)
+    opts = Keyword.update(opts, :env, [{"MENARD_RUN", "1"}], &[{"MENARD_RUN", "1"} | &1])
 
     case host_argv(dir, [exe | args]) do
       {:refused, why} -> {"menard: #{why}\n", 1}
