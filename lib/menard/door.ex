@@ -276,7 +276,13 @@ defmodule Menard.Door do
       {:DOWN, ^ref, :process, ^pid, reason} -> {"", "** (exit) #{inspect(reason)}\n", 1}
     after
       timeout ->
+        leader = Process.info(pid, :group_leader)
         Process.exit(pid, :kill)
+        # the verb's StringIO is not linked to it, and holds the request's stdin
+        with {:group_leader, io} <- leader,
+             true <- io != Process.group_leader(),
+             do: StringIO.close(io)
+
         {"", "** (Mix) the verb ran past #{div(timeout, 1000)} s and was stopped\n", 1}
     end
   end
