@@ -24,7 +24,7 @@ with the plugin as a skill, and it is the one copy of that reference.
 - A release: write CHANGELOG.md's `## VERSION` section, then `bin/release VERSION "SUMMARY"`
   bumps, gates, commits, tags, pushes and updates the installed plugin; the tag's push publishes to
   Hex (`.github/workflows/release.yml`). The plugin follows main,
-  and `claude plugin update` goes by the version, so nothing ships until this runs.
+  and `claude plugin update` goes by the version, so nothing ships to anyone else until this runs.
 
 **This repo is where menard is dogfooded.** You work under the same hooks every user does: no
 python/perl/ruby/node, and menard's replies read whole. Its reading aids (`outline`, `clause get`,
