@@ -15,7 +15,7 @@ with the plugin as a skill, and it is the one copy of that reference.
   `failures` when red) and stderr is only a refusal or a real error; menard building itself is
   silent unless the build fails. A reply piped through `jq`/`head`/`grep` is refused by the hook:
   it is read whole, and one too big or too noisy to read whole is a menard bug to fix.
-- Found a bug and can't fix it now? It goes in `TODO.md`, not a chat message.
+- Found a bug and can't fix it now? It is a babylon ticket with repo `menard`, not a chat message.
 - A new public function goes above the module's first `defp` (credo's StrictModuleLayout, held on
   the lines you touch).
 - A landing goes live on this machine through `mise run install` (babylon runs it): it unpacks
@@ -38,6 +38,6 @@ grep and sed run. When menard gets in your way, that is the finding, not a detou
 - a bug a verb wrote into a file: a failing test first, then the fix.
 
 Each as its own small commit, before the change you were making, so the fix is in the build that
-the rest of your work runs on. What you can't fix now goes in `TODO.md`.
+the rest of your work runs on. What you can't fix now is a babylon ticket with repo `menard`.
 - Design direction: `docs/scope.md` (what earns a verb), `docs/live.md` (the reply every verb
   should give), `docs/adapters.md` (one core, a thin adapter per harness).
