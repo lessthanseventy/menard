@@ -1,5 +1,5 @@
-// The Claude Code hook scripts that only advise, run for pi: hooks/shell-edits.sh (a module a bash
-// command changed) and hooks/read-hint.sh (a big module read whole), fed Claude Code's payload
+// The scripts that only advise, run for pi: pi/hooks/shell-edits.sh (a module a bash
+// command changed) and pi/hooks/read-hint.sh (a big module read whole), fed Claude Code's payload
 // shape. A file of its own because pi's loader inlines each file as a data: URL: extension.ts at 7 KB
 // failed to load (NameTooLong) where 4.5 KB loaded.
 
@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { run } from "./spawn.ts";
 import type { ExtensionContext, ToolCallEvent, ToolResultEvent, ToolResultPatch } from "./pi.ts";
 
-const HOOKS = join(dirname(dirname(fileURLToPath(import.meta.url))), "hooks"); // .url: see extension.ts
+const HOOKS = join(dirname(fileURLToPath(import.meta.url)), "hooks"); // .url: see extension.ts
 // the shell-edits mark is per session; one pi process is one session
 const SESSION = `pi-${process.pid}`;
 

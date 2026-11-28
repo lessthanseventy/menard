@@ -243,7 +243,7 @@ defmodule Menard.HooksTest do
         })
       )
 
-      System.cmd("bash", ["-c", "bash #{@root}/hooks/shell-edits.sh < #{input}"],
+      System.cmd("bash", ["-c", "bash #{@root}/pi/hooks/shell-edits.sh < #{input}"],
         env: [{"TMPDIR", dir}],
         stderr_to_stdout: true
       )
@@ -292,7 +292,7 @@ defmodule Menard.HooksTest do
     read = fn input ->
       path = Path.join(dir, "payload.json")
       File.write!(path, JSON.encode!(%{hook_event_name: "PostToolUse", tool_name: "Read", tool_input: input}))
-      System.cmd("bash", ["-c", "bash #{@root}/hooks/read-hint.sh < #{path}"], stderr_to_stdout: true)
+      System.cmd("bash", ["-c", "bash #{@root}/pi/hooks/read-hint.sh < #{path}"], stderr_to_stdout: true)
     end
 
     assert {out, 2} = read.(%{file_path: big})

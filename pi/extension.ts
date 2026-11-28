@@ -8,8 +8,8 @@
 //                (never block) when menard is missing or errors.
 //   tool_result  format-on-save: `menard run format FILE` on what was just written, so the file
 //                on disk is always formatter-compliant. Best-effort and invisible.
-//   advice       hooks/shell-edits.sh (a module a bash command changed) and hooks/read-hint.sh (a
-//                big module read whole), the same scripts Claude Code runs, fed its payload shape;
+//   advice       pi/hooks/shell-edits.sh (a module a bash command changed) and pi/hooks/read-hint.sh
+//                (a big module read whole), fed Claude Code's payload shape;
 //                what they say is appended to the tool's result. Never blocks.
 //
 // See docs/adapters.md — the Claude Code plugin is one adapter; this is another.

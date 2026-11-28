@@ -23,8 +23,8 @@ Everything harness-specific is wiring. The Claude Code plugin is one adapter, no
   `PreToolUse` hook is then only payload parsing; another harness's pre-edit hook calls the same
   verb.
 - **The advice:** in Claude Code, `Menard.Hook` (the `mcp_tool` hooks of `hooks/hooks.json`) says it
-  as `additionalContext`. pi still feeds `hooks/shell-edits.sh` (a module a shell command changed)
-  and `hooks/read-hint.sh` (a big module read whole) the same payload shape; they say their piece on
+  as `additionalContext`. pi alone feeds `pi/hooks/shell-edits.sh` (a module a shell command changed)
+  and `pi/hooks/read-hint.sh` (a big module read whole) the same payload shape; they say their piece on
   stderr with exit 2, and `MENARD_TOOL_PREFIX` names the harness's MCP tools.
 - **Format after a write:** `menard hook`, the harness's hook payload on stdin (`Menard.Hook`: format, report, credo on the lines changed), or `menard run format --in DIR FILE` alone; both work on a broken host. A harness whose hooks can call an MCP tool calls the server's `hook` tool instead, and starts no process.
 - **MCP:** `menard mcp`, with `MENARD_ROOT` set to the project the harness is working in.
