@@ -40,6 +40,10 @@ defmodule Menard.Door do
   # a request is a verb's arguments and a file's worth of stdin
   @most 64 * 1024 * 1024
   @day 24 * 3600 * 1000
+  # connections served at once (a further one is closed unanswered, and the launcher runs its verb
+  # itself), and the longest a verb may run
+  @connections 32
+  @verb_limit 15 * 60 * 1000
 
   @doc "Listen for the launcher, under `Menard.Supervisor`; `key:` and `dir:` for a test's own."
   @spec open(keyword()) :: Supervisor.on_start_child()
@@ -79,14 +83,18 @@ defmodule Menard.Door do
     # leaves the door alone
     token = Base.url_encode64(:crypto.strong_rand_bytes(32), padding: false)
 
-    for file <- files do
-      File.write!(file, "")
-      File.chmod!(file, 0o600)
-      File.write!(file, "#{port}\n#{File.cwd!()}\n#{token}\n")
-    end
+    for file <- files, do: write_file(file, "#{port}\n#{File.cwd!()}\n#{token}\n")
 
     door = self()
-    {:ok, _} = Task.start_link(fn -> accept(listen, door, token) end)
+
+    limits = %{
+      token: token,
+      active: :counters.new(1, []),
+      max: opts[:max] || @connections,
+      timeout: opts[:timeout] || @verb_limit
+    }
+
+    {:ok, _} = Task.start_link(fn -> accept(listen, door, limits) end)
     # touched daily: the hook's sweep of week-old files would take a long session's door
     :timer.send_interval(@day, :touch)
     {:ok, %{listen: listen, files: files, port: port, served: 0}}
@@ -117,6 +125,16 @@ defmodule Menard.Door do
     end
 
     :gen_tcp.close(listen)
+  end
+
+  # created by this call alone (O_EXCL does not follow a link planted at the path), then private
+  # before the token is in it
+  defp write_file(file, content) do
+    File.rm(file)
+    {:ok, io} = File.open(file, [:write, :exclusive])
+    File.chmod!(file, 0o600)
+    IO.binwrite(io, content)
+    File.close(io)
   end
 
   # A server that is killed removes nothing, and its file holds a token: the files here whose port
@@ -160,13 +178,11 @@ defmodule Menard.Door do
     end
   end
 
-  defp accept(listen, door, token) do
+  defp accept(listen, door, limits) do
     case :gen_tcp.accept(listen) do
       {:ok, socket} ->
-        pid = spawn(fn -> receive(do: (:go -> serve(socket, door, token))) end)
-        :ok = :gen_tcp.controlling_process(socket, pid)
-        send(pid, :go)
-        accept(listen, door, token)
+        admit(socket, door, limits)
+        accept(listen, door, limits)
 
       {:error, :closed} ->
         :ok
@@ -175,17 +191,36 @@ defmodule Menard.Door do
       # answered none
       {:error, _other} ->
         Process.sleep(200)
-        accept(listen, door, token)
+        accept(listen, door, limits)
     end
   end
 
-  defp serve(socket, door, token) do
+  defp admit(socket, door, limits) do
+    if :counters.get(limits.active, 1) >= limits.max do
+      :gen_tcp.close(socket)
+    else
+      :counters.add(limits.active, 1, 1)
+      pid = spawn(fn -> receive(do: (:go -> counted(socket, door, limits))) end)
+      :ok = :gen_tcp.controlling_process(socket, pid)
+      send(pid, :go)
+    end
+  end
+
+  defp counted(socket, door, limits) do
+    serve(socket, door, limits)
+  after
+    :counters.sub(limits.active, 1, 1)
+  end
+
+  defp serve(socket, door, %{token: token, timeout: timeout}) do
     :gen_tcp.send(socket, "menard\n")
 
     with {:ok, request} <- request(socket, "", System.monotonic_time(:millisecond) + 30_000),
          true <- byte_size(request.token) == byte_size(token) and :crypto.hash_equals(request.token, token),
          true <- request.verb not in @kept do
-      {out, err, status} = if request.verb == "alive", do: {"", "", alive()}, else: run(request)
+      {out, err, status} =
+        if request.verb == "alive", do: {"", "", alive()}, else: run_within(request, timeout)
+
       :gen_tcp.send(socket, [out, 0, err, 0, Integer.to_string(status), "\n"])
       GenServer.cast(door, :served)
     end
@@ -229,6 +264,20 @@ defmodule Menard.Door do
         else: :more
     else
       _ -> :more
+    end
+  end
+
+  # a verb past its limit is killed and answered with an error
+  defp run_within(request, timeout) do
+    {pid, ref} = spawn_monitor(fn -> exit({:ran, run(request)}) end)
+
+    receive do
+      {:DOWN, ^ref, :process, ^pid, {:ran, reply}} -> reply
+      {:DOWN, ^ref, :process, ^pid, reason} -> {"", "** (exit) #{inspect(reason)}\n", 1}
+    after
+      timeout ->
+        Process.exit(pid, :kill)
+        {"", "** (Mix) the verb ran past #{div(timeout, 1000)} s and was stopped\n", 1}
     end
   end
 

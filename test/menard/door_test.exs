@@ -1,3 +1,10 @@
+defmodule Mix.Tasks.Menard.Sleepy do
+  @moduledoc false
+  use Mix.Task
+  @impl true
+  def run(_args), do: Process.sleep(:infinity)
+end
+
 defmodule Menard.DoorTest do
   # bin/menard hands a verb to the session's running hooks server (Menard.Door), so an edit boots
   # no VM: far faster than a VM per verb under load. The door here is this test VM's, under its own OS pid,
@@ -179,6 +186,37 @@ defmodule Menard.DoorTest do
     assert {out, 0} = Task.await(task, 120_000)
     assert out =~ ~r/^\{"did":"edit a.ex: 1 replacement"/
     :gen_tcp.close(listen)
+  end
+
+  test "a verb past the door's limit is stopped and answered with an error", ctx do
+    start_supervised!({Menard.Door, key: System.pid(), dir: ctx.tmp, timeout: 200})
+    [port, _root, token] = door_file(ctx) |> File.read!() |> String.split("\n", trim: true)
+
+    assert {:ok, <<0, err::binary>>} = ask(String.to_integer(port), [token, ctx.dir, "sleepy", "0", "0"])
+    assert err =~ "ran past 0 s and was stopped"
+  end
+
+  test "connections past the door's cap are closed unanswered", ctx do
+    start_supervised!({Menard.Door, key: System.pid(), dir: ctx.tmp, max: 1})
+    [port, _root, _token] = door_file(ctx) |> File.read!() |> String.split("\n", trim: true)
+    port = String.to_integer(port)
+
+    {:ok, first} = :gen_tcp.connect({127, 0, 0, 1}, port, [:binary, active: false])
+    assert {:ok, "menard\n"} = :gen_tcp.recv(first, 7, 2_000)
+    {:ok, second} = :gen_tcp.connect({127, 0, 0, 1}, port, [:binary, active: false])
+    assert {:error, :closed} = :gen_tcp.recv(second, 7, 2_000)
+    :gen_tcp.close(first)
+  end
+
+  test "a link planted at the door file's path is replaced, not followed", ctx do
+    victim = Path.join(ctx.dir, "victim.txt")
+    File.write!(victim, "mine")
+    File.ln_s!(victim, door_file(ctx))
+
+    start_supervised!({Menard.Door, key: System.pid(), dir: ctx.tmp})
+
+    assert File.read!(victim) == "mine"
+    assert {:ok, %{type: :regular}} = File.lstat(door_file(ctx))
   end
 
   test "a door closing leaves the file of the server that took its place", ctx do
