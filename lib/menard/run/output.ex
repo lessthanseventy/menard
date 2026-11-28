@@ -226,33 +226,40 @@ defmodule Menard.Run.Output do
   end
 
   # ExUnit ≥ 1.20 prints `Result: 5 passed` / `Result: 3/5 passed`; older prints `5 tests, 2 failures`.
+  # An umbrella's apps each print one: the counts are all of them added up.
   defp counts(out) do
-    cond do
-      m = Regex.run(~r/Result: (\d+)\/(\d+) passed.*/, out) ->
-        [line, passed, total] = m
-        {String.to_integer(total), String.to_integer(total) - String.to_integer(passed), skipped(line)}
+    results = for [line] <- Regex.scan(~r/Result: \d+(?:\/\d+)? passed.*/, out), do: result_counts(line)
 
-      m = Regex.run(~r/Result: (\d+) passed.*/, out) ->
-        [line, passed] = m
-        {String.to_integer(passed), 0, skipped(line)}
+    # `1 doctest, 1 property, 2 tests, 3 failures, 1 invalid`: every kind of test counts, and a test
+    # a failed setup_all invalidated did not pass. `N tests` counts the skipped too: out, as 1.20
+    # and the formatter leave them.
+    summaries =
+      for line <- ~r/^\d+ [a-z]+(?:, \d+ [a-z]+)*/m |> Regex.scan(out) |> List.flatten(),
+          line =~ "failure",
+          do: summary_counts(line)
 
-      # `1 doctest, 1 property, 2 tests, 3 failures, 1 invalid`: every kind of test counts, and a test
-      # a failed setup_all invalidated did not pass. `N tests` counts the skipped too: out, as 1.20
-      # and the formatter leave them.
-      line =
-          ~r/^\d+ [a-z]+(?:, \d+ [a-z]+)*/m
-          |> Regex.scan(out)
-          |> List.flatten()
-          |> Enum.filter(&(&1 =~ "failure"))
-          |> List.last() ->
-        counted = for [_, n, word] <- Regex.scan(~r/(\d+) ([a-z]+)/, line), do: {word, String.to_integer(n)}
-        failed = for {word, n} <- counted, word in ~w(failure failures invalid), do: n
-        tests = for {word, n} <- counted, word not in ~w(failure failures invalid excluded skipped), do: n
-        {Enum.sum(tests) - skipped(line), Enum.sum(failed), skipped(line)}
-
-      true ->
-        {nil, nil, nil}
+    case if(results == [], do: summaries, else: results) do
+      [] -> {nil, nil, nil}
+      found -> found |> Enum.zip() |> Enum.map(&(&1 |> Tuple.to_list() |> Enum.sum())) |> List.to_tuple()
     end
+  end
+
+  defp result_counts(line) do
+    case Regex.run(~r/Result: (\d+)\/(\d+) passed/, line) do
+      [_, passed, total] ->
+        [String.to_integer(total), String.to_integer(total) - String.to_integer(passed), skipped(line)]
+
+      nil ->
+        [_, passed] = Regex.run(~r/Result: (\d+) passed/, line)
+        [String.to_integer(passed), 0, skipped(line)]
+    end
+  end
+
+  defp summary_counts(line) do
+    counted = for [_, n, word] <- Regex.scan(~r/(\d+) ([a-z]+)/, line), do: {word, String.to_integer(n)}
+    failed = for {word, n} <- counted, word in ~w(failure failures invalid), do: n
+    tests = for {word, n} <- counted, word not in ~w(failure failures invalid excluded skipped), do: n
+    [Enum.sum(tests) - skipped(line), Enum.sum(failed), skipped(line)]
   end
 
   # a run's counts and failures: as the formatter held them, else as the prose says
