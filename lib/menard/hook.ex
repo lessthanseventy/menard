@@ -77,11 +77,6 @@ defmodule Menard.Hook do
   def rewrite(input, note \\ nil) do
     output = %{hookEventName: "PreToolUse", updatedInput: input}
 
-    # "allow" passes the whole command with no prompt, whatever the user's rules say of it: given
-    # only to menard's own run standing where the test run stood. Anything more (the commands
-    # before it, a filter dropped from another verb) goes by the user's rules, as rewritten.
-    output = if own_run?(input["command"]), do: Map.put(output, :permissionDecision, "allow"), else: output
-
     %{hookSpecificOutput: if(note, do: Map.put(output, :additionalContext, note), else: output)}
   end
 

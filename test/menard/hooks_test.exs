@@ -1309,22 +1309,18 @@ defmodule Menard.HooksTest do
              })
   end
 
-  test "a rewrite is approved for the user only when it is menard's test run and nothing else" do
+  test "a rewrite carries no permission decision: the user's own rules judge the command it runs" do
     decision = fn command ->
       Menard.Hook.rewrite(%{"command" => command}).hookSpecificOutput[:permissionDecision]
     end
 
-    assert decision.("/p/bin/menard run test test/a_test.exs:12 --seed 0") == "allow"
-    assert decision.("/p/bin/menard run check") == "allow"
-    # under mise, as a project that pins its toolchain calls it
-    assert decision.("mise exec -- menard run test --slowest-modules 20") == "allow"
-    assert decision.("mise exec -- rm -rf x; menard run test") == nil
-    assert decision.("LD_PRELOAD=/x.so menard run test") == nil
-    # an assignment that ends in the name is no path to it: what runs is `run`
-    assert decision.("X=/p/menard run test") == nil
-
-    # the commands before the run, and anything a shell expands, are the user's rules' to pass
     for command <- [
+          "/p/bin/menard run test test/a_test.exs:12 --seed 0",
+          "/p/bin/menard run check",
+          "mise exec -- menard run test --slowest-modules 20",
+          "mise exec -- rm -rf x; menard run test",
+          "LD_PRELOAD=/x.so menard run test",
+          "X=/p/menard run test",
           "rm -rf build && /p/bin/menard run test",
           "cd /w; /p/bin/menard run test",
           "/p/bin/menard run test `touch x`",
