@@ -225,6 +225,30 @@ defmodule Menard.WriteReplyTest do
       assert File.read!(file) == theirs
     end
 
+    test "a writer that lands between the check and the write is not overwritten", %{tmp_dir: dir} do
+      file = write_file(dir, "v4.ex", "defmodule V do\n  def go, do: :a\nend\n")
+      {:ok, mine} = Menard.write(file, File.read!(file))
+      theirs = "defmodule V do\n  def go, do: :z\nend\n"
+
+      # their write holds the lock while mine has already passed the version check and waits
+      lock = file <> ".menard-lock"
+      File.mkdir!(lock)
+
+      task =
+        Task.async(fn ->
+          Menard.write(file, "defmodule V do\n  def go, do: :c\nend\n", version: mine.version)
+        end)
+
+      Process.sleep(200)
+      File.write!(file, theirs)
+      File.rmdir!(lock)
+
+      assert {:error, message} = Task.await(task)
+      assert message =~ "stale"
+      assert File.read!(file) == theirs
+      refute File.exists?(lock)
+    end
+
     test "force writes over a stale version", %{tmp_dir: dir} do
       file = write_file(dir, "v3.ex", "defmodule V do\n  def go, do: :a\nend\n")
       File.write!(file, "defmodule V do\n  def go, do: :z\nend\n")

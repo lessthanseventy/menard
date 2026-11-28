@@ -125,7 +125,7 @@ defmodule Menard do
     with :ok <- fresh(file, original, opts),
          {:ok, patched} <- checked(file, content, original),
          {formatted, split, format_error} = staged(file, patched, original, opts[:format] != false),
-         :ok <- written(file, formatted) do
+         :ok <- written(file, formatted, opts) do
       version = remember(formatted)
       # what Claude Code tells an agent after an Edit, and the reason B re-read files A did not
       reply = %{
@@ -584,9 +584,42 @@ defmodule Menard do
   end
 
   # a sandbox whose scratch dir is read-only: a sentence, where File.write! gave its stack trace
-  defp written(file, text) do
-    with {:error, reason} <- write_file(file, text),
-         do: {:error, "cannot be written: #{:file.format_error(reason)}"}
+  defp written(file, text, opts) do
+    locked(file, fn ->
+      # the check in write/3 ran before the formatter; a writer that landed since is not overwritten
+      with :ok <- fresh(file, current(file), opts),
+           {:error, reason} <- write_file(file, text),
+           do: {:error, "cannot be written: #{:file.format_error(reason)}"}
+    end)
+  end
+
+  defp current(file), do: if(File.regular?(file), do: File.read!(file), else: "")
+
+  # One writer at a time per file between the re-check and the rename, across menard processes: a
+  # lock directory (mkdir is atomic). A lock older than 10 s is a killed writer's, and is broken.
+  defp locked(file, fun, tries \\ 500) do
+    lock = file <> ".menard-lock"
+
+    case File.mkdir(lock) do
+      :ok ->
+        try do
+          fun.()
+        after
+          File.rmdir(lock)
+        end
+
+      {:error, :eexist} when tries > 0 ->
+        with {:ok, %{mtime: mtime}} <- File.stat(lock, time: :posix),
+             true <- mtime < System.os_time(:second) - 10,
+             do: File.rmdir(lock),
+             else: (_ -> Process.sleep(10))
+
+        locked(file, fun, tries - 1)
+
+      # no lock to be had (a read-only directory, a stuck holder): as before, unguarded
+      {:error, _} ->
+        fun.()
+    end
   end
 
   # a rename ignores the file's own mode: a read-only file stays refused, as File.write was
