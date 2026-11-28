@@ -108,6 +108,42 @@ defmodule Menard.RunZigTest do
            }
   end
 
+  test "a test that crashed is a failure of its own, and counted in failed" do
+    out = """
+    test
+    +- run test 337 pass, 4 fail, 6 crash (347 total)
+    error: 'draw.test.overflow' terminated with signal ABRT with stderr:
+    thread 4242 panic: integer overflow
+    /opt/zig/lib/std/debug.zig:409:14: 0x1034a5d in panicExtra (std.zig)
+        @trap();
+        ^
+    /work/app/src/draw.zig:1790:25: 0x10a5f7b in test.overflow (draw.zig)
+        x += 1;
+            ^
+    error: 'draw.test.bare' terminated with signal SEGV
+    error: 'root.test.sum is wrong' failed:
+           expected 5, found 4
+           /work/app/src/root.zig:21:5: 0x1254b72 in test.sum is wrong (root.zig)
+               try std.testing.expectEqual(@as(i32, 5), add(2, 2));
+               ^
+    failed command: ./.zig-cache/o/abc/test --listen=-
+
+    Build Summary: 3/5 steps succeeded (1 failed); 337/347 tests passed (4 failed, 6 crashed)
+    """
+
+    assert %{ok: false, tests: 347, failed: 10, failures: [_sum, overflow, bare]} =
+             Zig.parse(out, 1, "/work/app")
+
+    assert overflow == %{
+             kind: "crash",
+             name: "draw.test.overflow",
+             at: "src/draw.zig:1790",
+             message: "signal ABRT: integer overflow"
+           }
+
+    assert bare == %{kind: "crash", name: "draw.test.bare", message: "signal SEGV"}
+  end
+
   test "a compile error is said once, with its place, and no command line" do
     reply = Zig.parse(@broken, 1, "/work/app")
 

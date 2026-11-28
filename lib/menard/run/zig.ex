@@ -185,17 +185,18 @@ defmodule Menard.Run.Zig do
   @spec parse(String.t(), non_neg_integer(), String.t()) :: map()
   def parse(out, status, dir) do
     out = String.replace(out, ~r/\e\[[0-9;]*m/, "")
-    failures = compile_errors(out, dir) ++ failed_tests(out, dir)
+    failures = compile_errors(out, dir) ++ failed_tests(out, dir) ++ crashed_tests(out, dir)
     failures = if failures == [] and status != 0, do: build_errors(out), else: failures
     reply = %{ok: status == 0, exit: status, failures: failures}
 
     case Regex.run(~r/^Build Summary: (.+?)(?:; (\d+)\/(\d+) tests passed(.*))?$/m, out) do
       [_, _steps, _passed, total, rest] ->
         failed =
-          case Regex.run(~r/(\d+) failed/, rest) do
-            [_, n] -> String.to_integer(n)
-            nil -> 0
-          end
+          Enum.sum(
+            for word <- ["failed", "crashed"],
+                [_, n] <- [Regex.run(~r/(\d+) #{word}/, rest)],
+                do: String.to_integer(n)
+          )
 
         reply
         |> Map.merge(%{tests: String.to_integer(total), failed: failed})
@@ -243,6 +244,49 @@ defmodule Menard.Run.Zig do
   end
 
   defp failed_tests(out, dir), do: silent_tests(out, dir) ++ said_tests(out, dir)
+
+  # a test whose process died: its stderr (zig's panic, then a trace) is unindented, up to the next
+  # `error:` line or a blank one
+  defp crashed_tests(out, dir) do
+    for [_, name, signal, body] <-
+          Regex.scan(
+            ~r/^error: '(.+)' terminated with signal (\w+)(?: with stderr:)?\n((?:(?!error: |failed command: |Build Summary|\n).*\n?)*)/m,
+            out
+          ) do
+      lines = String.split(body, "\n", trim: true)
+      panic = Enum.find_value(lines, &panic_message/1)
+
+      %{
+        kind: "crash",
+        name: name,
+        message: if(panic, do: "signal #{signal}: #{panic}", else: "signal #{signal}")
+      }
+      |> put_crash_place(lines, dir)
+    end
+  end
+
+  defp panic_message(line) do
+    case Regex.run(~r/^thread \d+ panic: (.+)$/, line) do
+      [_, message] -> message
+      nil -> nil
+    end
+  end
+
+  # the first frame inside the project: the ones above it are std's
+  defp put_crash_place(failure, lines, dir) do
+    root = Path.expand(dir) <> "/"
+
+    place =
+      Enum.find_value(lines, fn line ->
+        with {file, n} <- frame(line), true <- String.starts_with?(file, root) do
+          "#{relative(file, dir)}:#{n}"
+        else
+          _ -> nil
+        end
+      end)
+
+    if place, do: Map.put(failure, :at, place), else: failure
+  end
 
   defp silent_tests(out, dir) do
     for [_, name] <- Regex.scan(~r/^error: '(.+)' failed without output$/m, out) do
