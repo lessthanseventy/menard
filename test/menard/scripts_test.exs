@@ -240,10 +240,17 @@ defmodule Menard.ScriptsTest do
     for command <- [
           "bin/menard run test | rg fail && echo x",
           "bin/menard run test | wc -l && echo x",
-          "bin/menard run test | cat && echo x"
+          "bin/menard run test | cat | head && echo x"
         ] do
+      assert Scripts.unfiltered(command) == nil, command
       assert (Scripts.refused(command, @menard) || "") =~ "whole", command
     end
+
+    # cat passes the reply whole: nothing dropped, nothing refused
+    refute refused?("bin/menard run test | cat && echo x")
+    refute refused?("bin/menard run test | cat")
+    assert Scripts.unfiltered("bin/menard run test | cat | head -3") == "bin/menard run test"
+    assert Scripts.unfiltered("bin/menard outline lib/a.ex | wc -l") == "bin/menard outline lib/a.ex"
 
     refute refused?("for f in a b; do echo $f | grep a; done")
     refute refused?("/p/bin/menard run check > gate.json")

@@ -19,25 +19,27 @@ defmodule Menard.Scripts do
 
   @wrappers ~w(nohup env exec time command)
 
-  @filters ~S"(?:jq|head|tail|cut|grep|rg|sed|awk|wc|cat)"
+  @filters ~S"(?:jq|head|tail|cut|grep|rg|sed|awk|wc)"
+  # a pipe into a filter, past any `cat`, which passes the reply whole and drops nothing
+  @pipe ~S"\|\s*(?:cat\s*\|\s*)*"
 
   @filtered Regex.compile!(
               ~S"(?:^|[;&|(]\s*|\b(?:do|then|else)\s+|\bxargs(?:\s+-\S+)*\s+)" <>
                 @wrapped <>
-                ~S"(?:\S*\/)?menard\s[^|;&\n>]*(?:\|\s*" <>
-                @filters <> ~S"\b|(?:(?<!2)>|&>)\s*\/dev\/null)",
+                ~S"(?:\S*\/)?menard\s[^|;&\n>]*(?:" <>
+                @pipe <> @filters <> ~S"\b|(?:(?<!2)>|&>)\s*\/dev\/null)",
               "m"
             )
 
   # menard asked its help: text for whoever reads it, with no reply a filter could drop a part of
   @help ~S"menard\s+(?:help\b|[^|;&\n>]*?(?<=\s)(?:--help|-h)\b)[^|;&\n>]*"
-  @helped Regex.compile!(@help <> ~S"(?:\|\s*" <> @filters <> ~S"\b[^|;&()<>\n]*)+")
+  @helped Regex.compile!(@help <> ~S"(?:" <> @pipe <> @filters <> ~S"\b[^|;&()<>\n]*)+")
 
   # the same, the filters ending the command line, one line: what runs bare in their place
   @unfiltered Regex.compile!(
                 ~S"\A(?<bare>(?:.*(?:[;&|(]\s*|\b(?:do|then|else)\s+|\bxargs(?:\s+-\S+)*\s+))?" <>
                   @wrapped <>
-                  ~S"(?:\S*\/)?menard\s[^|;&\n>]*?)(?:\s*\|\s*" <> @filters <> ~S"\b[^|;&()<>\n]*)+\s*\z"
+                  ~S"(?:\S*\/)?menard\s[^|;&\n>]*?)(?:\s*" <> @pipe <> @filters <> ~S"\b[^|;&()<>\n]*)+\s*\z"
               )
 
   @doc """
