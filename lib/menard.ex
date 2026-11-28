@@ -296,7 +296,7 @@ defmodule Menard do
   is atomic) holding its owner's token. A lock older than `:stale_ms` (10 s) is a killed writer's.
   It is removed under a second lock directory, `.break`, after looking again, so a live lock is never
   moved or taken for a dead one; only a breaker killed within its few microseconds can leave that
-  one to be waited out. A writer that cannot get the lock in `:stale_ms` + 2 s returns an error and
+  one, which is cleared by renaming it away and looking at it again. A writer that cannot get the lock in `:stale_ms` + 2 s returns an error and
   does not run `fun`.
   """
   @spec locked(String.t(), (-> result), keyword()) :: result | {:error, String.t()} when result: var
@@ -684,8 +684,21 @@ defmodule Menard do
         end
 
       {:error, _} ->
-        stale?(breaking, stale) and File.rmdir(breaking) == :ok
+        clear_guard(breaking, stale)
     end
+  end
+
+  # A killed breaker's `.break`. Removing it by name could take the fresh one a second waiter made
+  # after the same look, so it is renamed to a name of its own and looked at again: a live guard is
+  # given back.
+  defp clear_guard(breaking, stale) do
+    dead = breaking <> ".dead." <> Integer.to_string(System.unique_integer([:positive]))
+
+    if stale?(breaking, stale) and File.rename(breaking, dead) == :ok do
+      if stale?(dead, stale) or File.rename(dead, breaking) != :ok, do: File.rmdir(dead)
+    end
+
+    false
   end
 
   # a rename ignores the file's own mode: a read-only file stays refused, as File.write was
