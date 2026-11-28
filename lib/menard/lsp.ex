@@ -23,6 +23,7 @@ defmodule Menard.Lsp do
   # between two (engine started at 3.9s, "Building" begun at 4.9s) none is in flight. A reference
   # asked there got the answer of a project half built.
   @settled 3_000
+  @silent 15_000
 
   @doc "The server `bin/lsp` runs: `MENARD_LSP`, else expert."
   @spec server() :: String.t()
@@ -109,6 +110,7 @@ defmodule Menard.Lsp do
       pending: %{},
       progress: MapSet.new(),
       seen: false,
+      started: System.monotonic_time(:millisecond),
       quiet_since: nil
     }
 
@@ -163,10 +165,16 @@ defmodule Menard.Lsp do
   @impl true
   def terminate(_reason, state), do: if(Port.info(state.port), do: Port.close(state.port))
 
+  # A server that reports no progress at all is taken as ready once it has had @silent to start
+  defp ready?(%{seen: false} = state),
+    do: System.monotonic_time(:millisecond) - state.started >= silent_ms()
+
   defp ready?(state) do
-    state.seen and MapSet.size(state.progress) == 0 and state.quiet_since != nil and
+    MapSet.size(state.progress) == 0 and state.quiet_since != nil and
       System.monotonic_time(:millisecond) - state.quiet_since >= @settled
   end
+
+  defp silent_ms, do: Application.get_env(:menard, :lsp_silent_ms, @silent)
 
   defp frames(state) do
     with [head, rest] <- :binary.split(state.buffer, "\r\n\r\n"),

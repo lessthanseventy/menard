@@ -564,8 +564,7 @@ defmodule Menard.Block do
     end)
   end
 
-  # A name is matched as text: String.to_atom on every name asked for made an atom per call, and the
-  # VM never collects one
+  # A name is matched as text: an atom per name asked for is never collected by the VM
   defp same?(call, name), do: is_atom(call) and Atom.to_string(call) == to_string(name)
 
   # several modules and none named: the one holding the `in` block, where one does ("several

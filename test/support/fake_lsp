@@ -26,7 +26,7 @@ defmodule FakeLsp do
   defp handle(%{"method" => "initialize", "id" => id}), do: send_msg(%{id: id, result: %{capabilities: %{}}})
 
   defp handle(%{"method" => "initialized"}) do
-    spawn(fn ->
+    System.get_env("FAKE_LSP_SILENT") || spawn(fn ->
       progress("one", "begin") && Process.sleep(300) && progress("one", "end")
       Process.sleep(1_000)
       progress("two", "begin") && Process.sleep(300)

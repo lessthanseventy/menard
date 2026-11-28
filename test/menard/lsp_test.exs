@@ -159,6 +159,36 @@ defmodule Menard.LspTest do
   end
 
   @tag :tmp_dir
+  test "a server that never reports progress is taken as ready after a bounded wait", %{tmp_dir: dir} do
+    File.write!(Path.join(dir, "mix.exs"), "")
+
+    for {k, v} <- [{"MENARD_LSP", Path.join(@root, "test/support/fake_lsp")}, {"FAKE_LSP_SILENT", "1"}],
+        do: System.put_env(k, v)
+
+    Application.put_env(:menard, :lsp_silent_ms, 300)
+
+    on_exit(fn ->
+      for k <- ["MENARD_LSP", "FAKE_LSP_SILENT"], do: System.delete_env(k)
+      Application.delete_env(:menard, :lsp_silent_ms)
+      stop_server(dir)
+    end)
+
+    Menard.Lsp.warm(dir)
+
+    answered =
+      Enum.find_value(1..50, fn _ ->
+        Process.sleep(100)
+
+        case Menard.Lsp.references(dir, Path.join(dir, "mix.exs"), 1, 1, 1_000) do
+          {:ok, _} -> true
+          _ -> nil
+        end
+      end)
+
+    assert answered
+  end
+
+  @tag :tmp_dir
   test "a server stopped idle is started again by the next ask, which answers :warming", %{tmp_dir: dir} do
     File.write!(Path.join(dir, "mix.exs"), "")
     System.put_env("MENARD_LSP", Path.join(@root, "test/support/fake_lsp"))

@@ -637,19 +637,20 @@ defmodule Menard.Run do
   # `zig build test` takes steps and flags, no files: handed one, it would fail as `no such step`
   # after a whole build, so a file's tests run as `zig test FILE`.
   defp task(%{dir: dir} = run, "test", args) do
-    case zig?(dir) && Enum.split_with(args, &(&1 =~ ~r/\.zig(:\d+)?$/)) do
+    if zig?(dir), do: zig_test(run, args), else: task_of(run, "test", args)
+  end
+
+  defp task(run, verb, args), do: task_of(run, verb, args)
+
+  defp zig_test(run, args) do
+    case Enum.split_with(args, &(&1 =~ ~r/\.zig(:\d+)?$/)) do
       {[_ | _] = files, rest} ->
         Zig.test_files(run, files, rest)
 
       {[], _} ->
         if "--test-filter" in args, do: Zig.test_filtered(run, args), else: task_of(run, "test", args)
-
-      _ ->
-        task_of(run, "test", args)
     end
   end
-
-  defp task(run, verb, args), do: task_of(run, verb, args)
 
   # The repo's own `e2e` mise task, in a mix project or not. Its report is `FAIL  name` then the
   # screen, each line prefixed `      | `.

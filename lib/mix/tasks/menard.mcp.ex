@@ -45,7 +45,11 @@ defmodule Mix.Tasks.Menard.Mcp do
     # messages to the process that ran it, never this server's stdout, the MCP channel
     if server == Menard.MCP.Hooks do
       Mix.shell(Shell.Process)
-      {:ok, _} = Menard.Door.open()
+
+      with {:error, reason} <- Menard.Door.open() do
+        require Logger
+        Logger.warning("menard: no door, verbs run in their own VM: #{inspect(reason)}")
+      end
     end
 
     # what it runs is current now: a call compiles first only once menard's source is newer

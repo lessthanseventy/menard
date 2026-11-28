@@ -368,8 +368,8 @@ defmodule Menard.Rename do
   end
 
   # The name is an atom only once the source is parsed, and only if that parse made it: a name the
-  # source never mentions has nothing to rename in the AST, and String.to_atom made an atom per call
-  # that the VM never collects
+  # source never mentions has nothing to rename in the AST, and an atom per name asked for is never
+  # collected by the VM
   defp code_patches(ast, old, new, opts) do
     case existing_atom(old) do
       nil ->

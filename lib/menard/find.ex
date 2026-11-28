@@ -248,8 +248,7 @@ defmodule Menard.Find do
   end
 
   # A module reference's full name: the first segment may be an alias. Names are text, the aliases'
-  # and the target's alike: String.to_atom on every target asked for made an atom per call, and the
-  # VM never collects one
+  # and the target's alike: an atom per target asked for is never collected by the VM
   defp expand([first | rest], aliases) do
     case Map.fetch(aliases, Menard.Source.alias_name([first])) do
       {:ok, full} -> Enum.join([full | Enum.map(rest, &to_string/1)], ".")

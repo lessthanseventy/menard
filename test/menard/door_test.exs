@@ -233,6 +233,14 @@ defmodule Menard.DoorTest do
     assert {:ok, %{type: :regular}} = File.lstat(door_file(ctx))
   end
 
+  test "a door that cannot write its file is an error to the caller, which carries on without one", ctx do
+    File.mkdir_p!(Path.join(door_file(ctx), "occupied"))
+    Process.flag(:trap_exit, true)
+
+    assert {:error, _} = Menard.Door.open(key: System.pid(), dir: ctx.tmp)
+    assert Process.whereis(Menard.Door) == nil
+  end
+
   test "a door closing leaves the file of the server that took its place", ctx do
     door = start_supervised!({Menard.Door, key: System.pid(), dir: ctx.tmp})
     File.write!(door_file(ctx), "1\n#{@root}\nanother\n")
