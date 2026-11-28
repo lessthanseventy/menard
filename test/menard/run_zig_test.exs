@@ -144,6 +144,20 @@ defmodule Menard.RunZigTest do
     assert bare == %{kind: "crash", name: "draw.test.bare", message: "signal SEGV"}
   end
 
+  test "a crash's stderr indented as a failed test's is still read for its panic and place" do
+    out = """
+    error: 'draw.test.overflow' terminated with signal ABRT with stderr:
+           thread 4242 panic: integer overflow
+           /work/app/src/draw.zig:1790:25: 0x10a5f7b in test.overflow (draw.zig)
+               x += 1;
+    Build Summary: 3/5 steps succeeded (1 failed); 9/10 tests passed (1 crashed)
+    """
+
+    assert %{failed: 1, failures: [crash]} = Zig.parse(out, 1, "/work/app")
+    assert crash.at == "src/draw.zig:1790"
+    assert crash.message == "signal ABRT: integer overflow"
+  end
+
   test "a compile error is said once, with its place, and no command line" do
     reply = Zig.parse(@broken, 1, "/work/app")
 

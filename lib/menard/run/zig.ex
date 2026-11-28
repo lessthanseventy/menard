@@ -245,15 +245,15 @@ defmodule Menard.Run.Zig do
 
   defp failed_tests(out, dir), do: silent_tests(out, dir) ++ said_tests(out, dir)
 
-  # a test whose process died: its stderr (zig's panic, then a trace) is unindented, up to the next
-  # `error:` line or a blank one
+  # a test whose process died: its stderr (zig's panic, then a trace), indented or not as a failed
+  # test's is, up to the next `error:` line or a blank one
   defp crashed_tests(out, dir) do
     for [_, name, signal, body] <-
           Regex.scan(
             ~r/^error: '(.+)' terminated with signal (\w+)(?: with stderr:)?\n((?:(?!error: |failed command: |Build Summary|\n).*\n?)*)/m,
             out
           ) do
-      lines = String.split(body, "\n", trim: true)
+      lines = body |> String.split("\n", trim: true) |> Enum.map(&String.trim/1)
       panic = Enum.find_value(lines, &panic_message/1)
 
       %{
