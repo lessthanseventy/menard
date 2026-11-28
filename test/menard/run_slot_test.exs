@@ -12,7 +12,13 @@ defmodule Menard.RunSlotTest do
     File.mkdir_p!(bin)
     path = System.get_env("PATH")
     System.put_env("PATH", bin <> ":" <> path)
-    on_exit(fn -> System.put_env("PATH", path) end)
+    System.delete_env("MENARD_NO_SLOT")
+
+    on_exit(fn ->
+      System.put_env("PATH", path)
+      System.put_env("MENARD_NO_SLOT", "1")
+    end)
+
     %{bin: bin}
   end
 

@@ -10,12 +10,17 @@ defmodule Menard.Run.Slot do
   @got ~r/^job-slot: got slot \d+ after (\d+)s\n/m
   @said ~r/^job-slot: all \d+ slots busy, waiting\n/m
 
-  @doc "`argv` behind `job-slot` when it is on PATH, else as given."
+  @doc """
+  `argv` behind `job-slot` when it is on PATH, else as given. `MENARD_NO_SLOT` set keeps a run out of
+  the pool: the suite's own runs would otherwise wait in the queue with the machine's other sessions.
+  """
   @spec wrap([String.t(), ...]) :: [String.t(), ...]
   def wrap(argv) do
-    case System.find_executable("job-slot") do
-      nil -> argv
-      slot -> [slot | argv]
+    with nil <- System.get_env("MENARD_NO_SLOT"),
+         slot when slot != nil <- System.find_executable("job-slot") do
+      [slot | argv]
+    else
+      _ -> argv
     end
   end
 
