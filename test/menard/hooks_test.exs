@@ -1282,10 +1282,10 @@ defmodule Menard.HooksTest do
     assert {:deny, why} = pre.("cd /x && mix test 2>&1 | tail -5", "auto")
     assert why =~ ~r/Run as `cd \/x && \S*menard run test`/
 
-    # menard's own run alone is approved as rewritten, and any other mode holds a rewrite to its rules
-    assert {:rewrite, %{"command" => "bin/menard run check"}, _} =
-             pre.("bin/menard run check | tail -5", "auto")
+    assert {:deny, why} = pre.("bin/menard run check | tail -5", "auto")
+    assert why =~ "Run as `bin/menard run check`"
 
+    # any other mode holds a rewrite to the user's rules
     assert {:rewrite, _, _} = pre.("cd /x && bin/menard outline lib/a.ex | head -30", "default")
     assert {:rewrite, _} = pre.("cd /x && mix test 2>&1 | tail -5", "default")
   end

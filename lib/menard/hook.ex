@@ -348,24 +348,17 @@ defmodule Menard.Hook do
 
   # Auto mode reviewed the command as written and gives no verdict on one a hook changed, in words
   # that send the agent to its user: the call is lost either way, so the refusal is menard's own
-  # and names what to run. A rewrite approved as it stands (`rewrite/2`) is not reviewed again.
+  # and names what to run.
   defp rewritten(%{mode: "auto"} = hook, command, note) do
-    if own_run?(command) do
-      rewritten(%{hook | mode: nil}, command, note)
-    else
-      why =
-        note ||
-          "Run as `#{command}`: a test run is `menard run`'s, its answer read whole, not a filter's cut of mix's."
+    why =
+      note ||
+        "Run as `#{command}`: a test run is `menard run`'s, its answer read whole, not a filter's cut of mix's."
 
-      {:deny, told(hook, why)}
-    end
+    {:deny, told(hook, why)}
   end
 
   defp rewritten(hook, command, nil), do: {:rewrite, Map.put(hook.input, "command", command)}
   defp rewritten(hook, command, note), do: {:rewrite, Map.put(hook.input, "command", command), note}
-
-  defp own_run?(command),
-    do: command =~ ~r{\A(mise exec -- )?[\w./~-]*menard run (test|check|credo)[\w\s./:=,@+-]*\z}
 
   defp marked(hook) do
     # written, not touched: File.touch! sets whole seconds, which dates the mark before files written
