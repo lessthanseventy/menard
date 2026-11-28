@@ -161,7 +161,9 @@ defmodule Menard.Run do
 
     if rerun?(first, args, run.dir),
       do:
-        flakes(first, tested(run, List.delete(args, "--stale") ++ ["--failed"], run.log <> ".rerun.exunit")),
+        first
+        |> flakes(tested(run, List.delete(args, "--stale") ++ ["--failed"], run.log <> ".rerun.exunit"))
+        |> record_flakes(run.dir),
       else: first
   end
 
@@ -433,7 +435,8 @@ defmodule Menard.Run do
   # after it never ran: red still, and the reply says why
   defp check_flakes(run, reply, failed_step) do
     if rerun?(reply, [], run.dir) do
-      again = flakes(reply, tested(run, ["--failed"], run.log <> ".rerun.exunit"))
+      again =
+        reply |> flakes(tested(run, ["--failed"], run.log <> ".rerun.exunit")) |> record_flakes(run.dir)
 
       cond do
         not Map.has_key?(again, :flaky) or again.flaky == nil -> reply
@@ -566,6 +569,25 @@ defmodule Menard.Run do
   end
 
   defp flakes(first, _again), do: first
+
+  # A test that passed on its rerun is evidence the reply alone loses: one JSON line per flake in
+  # `flakes.jsonl` under the log directory, for whoever files the ticket
+  defp record_flakes(%{flaky: [_ | _] = flaky} = reply, dir) do
+    at = DateTime.to_iso8601(DateTime.utc_now())
+    repo = Path.expand(dir)
+
+    lines =
+      for flake <- flaky,
+          do:
+            JSON.encode!(%{at: at, repo: repo, name: flake.name, test: flake.at, message: flake[:message]}) <>
+              "\n"
+
+    File.mkdir_p!(Menard.log_dir())
+    File.write!(Path.join(Menard.log_dir(), "flakes.jsonl"), lines, [:append])
+    reply
+  end
+
+  defp record_flakes(reply, _dir), do: reply
 
   # A pull that moved mix.lock leaves deps/ behind it, and every run failed on "dependency not
   # available" until someone ran deps.get. mix's own message is the signal: fetch, run once more,

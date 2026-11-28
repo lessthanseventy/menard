@@ -84,6 +84,16 @@ defmodule Menard.RunFlakeTest do
     # why it failed the first time is in no later run
     assert why =~ "got true"
 
+    # and the flake is kept beyond the reply, for whoever files it
+    logged =
+      Menard.log_dir()
+      |> Path.join("flakes.jsonl")
+      |> File.stream!()
+      |> Enum.map(&JSON.decode!/1)
+      |> Enum.filter(&(&1["repo"] == Path.expand(dir)))
+
+    assert [%{"name" => "once", "test" => "test/flaky_test.exs:6", "at" => _, "message" => _}] = logged
+
     # every failure passing on its rerun: green, the flakes named
     File.rm!(Path.join(dir, "test/ran"))
 
