@@ -5,6 +5,8 @@ if Code.ensure_loaded?(Anubis.Server) do
     alias Anubis.Server.Response
     alias Menard.Verbs
 
+    require Logger
+
     @type reply :: {:reply, Response.t(), Anubis.Server.Frame.t()}
 
     @doc "The tool's answer: `payload` as menard's JSON."
@@ -203,8 +205,10 @@ if Code.ensure_loaded?(Anubis.Server) do
     defp loaded, do: :persistent_term.get({__MODULE__, :loaded}, 0)
 
     # The directory menard runs from, as the filesystem knows it: a reinstall puts another there
-    defp install do
-      case File.stat(root()) do
+    defp install, do: identity(root())
+
+    defp identity(dir) do
+      case File.stat(dir) do
         {:ok, %{major_device: device, inode: inode}} -> {device, inode}
         {:error, _} -> nil
       end
@@ -257,10 +261,7 @@ if Code.ensure_loaded?(Anubis.Server) do
            {:ok, %{"plugins" => %{} = plugins}} <- JSON.decode(text),
            paths = for({_, installs} <- plugins, %{"installPath" => p} <- List.wrap(installs), do: p),
            false <- here in paths do
-        Enum.find(
-          paths,
-          &(Path.dirname(&1) == Path.dirname(here) and File.regular?(Path.join(&1, "bin/menard")))
-        )
+        Enum.find(paths, &(Path.dirname(&1) == Path.dirname(here) and takeable?(&1)))
       else
         _ -> nil
       end
@@ -271,13 +272,19 @@ if Code.ensure_loaded?(Anubis.Server) do
       Path.join(config, "plugins/installed_plugins.json")
     end
 
-    # A module unchanged stays as loaded, from the old install, which is still there: a reload
-    # of one a process is running would kill that process on the next.
+    # an install whose build failed is tried again once it is reinstalled, not on every call
+    defp takeable?(dir) do
+      File.regular?(Path.join(dir, "bin/menard")) and
+        {dir, identity(dir)} != :persistent_term.get({__MODULE__, :failed}, nil)
+    end
+
     # again under the lock: a call that waited on another's take-up has nothing left to do
     defp take_up do
       if new = superseded(), do: take_up(new)
     end
 
+    # A module unchanged stays as loaded, from the old install, which is still there: a reload
+    # of one a process is running would kill that process on the next.
     defp take_up(new) do
       old = root()
       build = Path.relative_to(Path.expand("../..", Application.app_dir(:menard)), old)
@@ -301,6 +308,10 @@ if Code.ensure_loaded?(Anubis.Server) do
         File.cd(new)
         :persistent_term.put({__MODULE__, :install}, install())
         :persistent_term.put({__MODULE__, :loaded}, newest_source())
+      else
+        failed ->
+          :persistent_term.put({__MODULE__, :failed}, {new, identity(new)})
+          Logger.warning("menard: #{new} did not build, so this server stays on #{old}: #{inspect(failed)}")
       end
     end
 

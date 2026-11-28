@@ -117,22 +117,7 @@ defmodule Menard.MCPReplacedTest do
     }) <> "\n"
   end
 
-  # Each version of a plugin installs to a directory of its own beside the last, and the last stays
-  test "a server whose plugin is updated answers its next call from the new version", %{tmp_dir: dir} do
-    plugin = Path.join(dir, "cache/menard")
-    File.mkdir_p!(plugin)
-    old = Path.join(plugin, "1.0.0")
-    File.rename!(checkout_copy!(dir), old)
-    new = Path.join(plugin, "2.0.0")
-    {_, 0} = System.cmd("cp", ["-a", old, new])
-    mcp = Path.join(new, "lib/menard/mcp.ex")
-    File.write!(mcp, String.replace(File.read!(mcp), "\\n\#{tool} takes: ", "\\n\#{tool} (2.0.0) takes: "))
-
-    config = Path.join(dir, "config")
-    installed!(config, old)
-    project = Path.join(dir, "project")
-    File.mkdir_p!(project)
-    File.write!(Path.join(project, "a.ex"), "defmodule A do\n  def one, do: 1\nend\n")
+  defp start!(dir, install, project, config) do
     stderr = Path.join(dir, "stderr")
 
     port =
@@ -141,9 +126,9 @@ defmodule Menard.MCPReplacedTest do
         :exit_status,
         {:line, 65_536},
         args: ["-c", ~S[exec "$BIN" mcp 2>"$ERR"]],
-        cd: old,
+        cd: install,
         env: [
-          {~c"BIN", String.to_charlist(Path.join(old, "bin/menard"))},
+          {~c"BIN", String.to_charlist(Path.join(install, "bin/menard"))},
           {~c"ERR", String.to_charlist(stderr)},
           {~c"MIX_ENV", ~c"dev"},
           {~c"MENARD_ROOT", String.to_charlist(project)},
@@ -162,6 +147,52 @@ defmodule Menard.MCPReplacedTest do
     Port.command(port, JSON.encode!(initialize) <> "\n")
     answer(port, 1)
     Port.command(port, JSON.encode!(%{jsonrpc: "2.0", method: "notifications/initialized"}) <> "\n")
+    {port, stderr}
+  end
+
+  test "an update whose build fails is tried once, not on every call", %{tmp_dir: dir} do
+    plugin = Path.join(dir, "cache/menard")
+    File.mkdir_p!(plugin)
+    old = Path.join(plugin, "1.0.0")
+    File.rename!(checkout_copy!(dir), old)
+    broken = Path.join(plugin, "2.0.0")
+    tries = Path.join(dir, "tries")
+    File.mkdir_p!(Path.join(broken, "bin"))
+    File.write!(Path.join(broken, "bin/menard"), "#!/bin/sh\necho try >> #{tries}\nexit 1\n")
+    File.chmod!(Path.join(broken, "bin/menard"), 0o755)
+
+    config = Path.join(dir, "config")
+    installed!(config, broken)
+    project = Path.join(dir, "project")
+    File.mkdir_p!(project)
+    File.write!(Path.join(project, "a.ex"), "defmodule A do\n  def one, do: 1\nend\n")
+    {port, stderr} = start!(dir, old, project, config)
+
+    for id <- 2..4 do
+      tell(port, call(id, "outline", %{file: "a.ex"}), stderr)
+      assert answer(port, id) =~ "def one"
+    end
+
+    assert File.read!(tries) == "try\n"
+  end
+
+  # Each version of a plugin installs to a directory of its own beside the last, and the last stays
+  test "a server whose plugin is updated answers its next call from the new version", %{tmp_dir: dir} do
+    plugin = Path.join(dir, "cache/menard")
+    File.mkdir_p!(plugin)
+    old = Path.join(plugin, "1.0.0")
+    File.rename!(checkout_copy!(dir), old)
+    new = Path.join(plugin, "2.0.0")
+    {_, 0} = System.cmd("cp", ["-a", old, new])
+    mcp = Path.join(new, "lib/menard/mcp.ex")
+    File.write!(mcp, String.replace(File.read!(mcp), "\\n\#{tool} takes: ", "\\n\#{tool} (2.0.0) takes: "))
+
+    config = Path.join(dir, "config")
+    installed!(config, old)
+    project = Path.join(dir, "project")
+    File.mkdir_p!(project)
+    File.write!(Path.join(project, "a.ex"), "defmodule A do\n  def one, do: 1\nend\n")
+    {port, stderr} = start!(dir, old, project, config)
     tell(port, call(2, "outline", %{file: "a.ex"}), stderr)
     assert answer(port, 2) =~ "def one"
     tell(port, call(3, "outline", %{nope: 1}), stderr)
