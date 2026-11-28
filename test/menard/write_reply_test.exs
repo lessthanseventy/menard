@@ -249,6 +249,18 @@ defmodule Menard.WriteReplyTest do
       refute File.exists?(lock)
     end
 
+    test "a killed writer's stale lock is broken within the wait and the write lands", %{tmp_dir: dir} do
+      file = write_file(dir, "v5.ex", "defmodule V do\n  def go, do: :a\nend\n")
+      lock = file <> ".menard-lock"
+      File.mkdir!(lock)
+      File.touch!(lock, System.os_time(:second) - 30)
+
+      assert {:ok, _} = Menard.write(file, "defmodule V do\n  def go, do: :c\nend\n")
+      assert File.read!(file) =~ ":c"
+      refute File.exists?(lock)
+      assert Path.wildcard(file <> ".menard-lock.stale-*") == []
+    end
+
     test "force writes over a stale version", %{tmp_dir: dir} do
       file = write_file(dir, "v3.ex", "defmodule V do\n  def go, do: :a\nend\n")
       File.write!(file, "defmodule V do\n  def go, do: :z\nend\n")

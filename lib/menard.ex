@@ -14,6 +14,8 @@ defmodule Menard do
 
   @last ~w(file version log)
 
+  @lock_stale 10_000
+
   @doc "The directory the caller stood in."
   @spec caller_dir() :: String.t()
   def caller_dir, do: Process.get(:menard_cwd) || System.get_env("MENARD_CWD") || File.cwd!()
@@ -596,29 +598,59 @@ defmodule Menard do
   defp current(file), do: if(File.regular?(file), do: File.read!(file), else: "")
 
   # One writer at a time per file between the re-check and the rename, across menard processes: a
-  # lock directory (mkdir is atomic). A lock older than 10 s is a killed writer's, and is broken.
-  defp locked(file, fun, tries \\ 500) do
+  # lock directory (mkdir is atomic) holding its owner's token. A lock older than @lock_stale ms is a
+  # killed writer's; it is broken by renaming it away, which only one breaker can win, and the wait is
+  # as long, so a dead lock is broken within the wait rather than written past.
+  defp locked(file, fun, deadline \\ nil) do
     lock = file <> ".menard-lock"
+    deadline = deadline || System.monotonic_time(:millisecond) + @lock_stale + 1_000
+    token = Integer.to_string(System.unique_integer([:positive]))
 
     case File.mkdir(lock) do
       :ok ->
+        File.write(Path.join(lock, "owner"), token)
+
         try do
           fun.()
         after
-          File.rmdir(lock)
+          release(lock, token)
         end
 
-      {:error, :eexist} when tries > 0 ->
-        with {:ok, %{mtime: mtime}} <- File.stat(lock, time: :posix),
-             true <- mtime < System.os_time(:second) - 10,
-             do: File.rmdir(lock),
-             else: (_ -> Process.sleep(10))
+      {:error, :eexist} ->
+        if System.monotonic_time(:millisecond) < deadline do
+          break_stale(lock) || Process.sleep(10)
+          locked(file, fun, deadline)
+        else
+          {:error, "cannot be written: #{Path.relative_to_cwd(lock)} is held by another writer"}
+        end
 
-        locked(file, fun, tries - 1)
-
-      # no lock to be had (a read-only directory, a stuck holder): as before, unguarded
+      # no lock to be had (a read-only directory): the write itself will say why
       {:error, _} ->
         fun.()
+    end
+  end
+
+  defp release(lock, token) do
+    if File.read(Path.join(lock, "owner")) == {:ok, token}, do: File.rm_rf(lock)
+  end
+
+  defp stale?(lock) do
+    case File.stat(lock, time: :posix) do
+      {:ok, %{mtime: mtime}} -> mtime < System.os_time(:second) - div(@lock_stale, 1000)
+      {:error, _} -> false
+    end
+  end
+
+  defp break_stale(lock) do
+    with true <- stale?(lock),
+         grave = lock <> ".stale-" <> Integer.to_string(System.unique_integer([:positive])),
+         :ok <- File.rename(lock, grave) do
+      # the lock seen stale may have been replaced by a live one before the rename: put that back
+      if stale?(grave), do: File.rm_rf(grave), else: File.rename(grave, lock)
+
+      true
+    else
+      _ -> false
     end
   end
 
