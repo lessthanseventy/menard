@@ -194,9 +194,13 @@ defmodule Menard.RunFlakeTest do
     )
 
     assert %{ok: true, tests: 2} = Run.lean(Run.result(dir, "test", []))
-    # the warm run's manifests and beams dated before the edit, which whole-second mtimes could not say
+    # every input and output of the warm run dated before the edit; the manifests sit under `.mix`
     past = System.os_time(:second) - 10
-    for file <- Path.wildcard(Path.join(dir, "_build/**/*")), File.regular?(file), do: File.touch!(file, past)
+
+    for file <- Path.wildcard(Path.join(dir, "**/*"), match_dot: true),
+        File.regular?(file),
+        do: File.touch!(file, past)
+
     File.write!(Path.join(dir, "lib/a.ex"), "defmodule A do\n  def a, do: 1 + 0\nend\n")
     assert %{ok: true, tests: 1} = Run.lean(Run.result(dir, "test", ["--stale"]))
   end
