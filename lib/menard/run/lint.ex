@@ -65,24 +65,47 @@ defmodule Menard.Run.Lint do
   """
   @spec only_changed([Run.issue()], String.t()) :: [Run.issue()]
   def only_changed(issues, dir) do
-    files = issues |> Enum.map(&(&1.at |> String.split(":") |> hd())) |> Enum.uniq()
+    files = issues |> Enum.map(&(&1.at |> split_at() |> hd())) |> Enum.uniq()
     # paths as the project names them, whatever its place in the repo, and unquoted
     git = &System.cmd("git", ["-C", dir, "-c", "core.quotePath=false" | &1], stderr_to_stdout: true)
     {tracked, _} = git.(["ls-files", "-z", "--" | files])
     tracked = tracked |> String.split(<<0>>, trim: true) |> MapSet.new()
-    {diff, _} = git.(["diff", "-U0", "--relative", "HEAD", "--" | files])
+    # the prefixes and no external differ named, whatever the user's diff.* config says; with no
+    # commit to diff against nothing is old, so every line is the edit's
+    {diff, status} =
+      git.([
+        "diff",
+        "-U0",
+        "--relative",
+        "--src-prefix=a/",
+        "--dst-prefix=b/",
+        "--no-ext-diff",
+        "HEAD",
+        "--" | files
+      ])
+
     hunks = hunks(diff)
-    lines = Map.new(files, &{&1, if(&1 in tracked, do: Map.get(hunks, &1, MapSet.new()), else: :all)})
+    old? = fn file -> file in tracked and status == 0 end
+    lines = Map.new(files, &{&1, if(old?.(&1), do: Map.get(hunks, &1, MapSet.new()), else: :all)})
     defs = Map.new(Map.keys(hunks), &{&1, def_spans(Path.join(dir, &1))})
 
     Enum.filter(issues, fn %{at: at} ->
-      [file, line] = String.split(at, ":")
+      [file, line] = split_at(at)
       line = String.to_integer(line)
       changed = lines[file]
 
       changed == :all or line in changed or
         Enum.any?(get_in(defs, [file, line]) || [], &(&1 in changed))
     end)
+  end
+
+  @doc "`FILE:LINE` as `[file, line]`, split at the last colon: a path may hold one."
+  @spec split_at(String.t()) :: [String.t()]
+  def split_at(at) do
+    case Regex.run(~r/^(.+):(\d+)$/, at) do
+      [_, file, line] -> [file, line]
+      nil -> [at, "0"]
+    end
   end
 
   defp credo_issue(i) do

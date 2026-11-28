@@ -1,6 +1,8 @@
 defmodule Menard.Run.Output do
   @moduledoc "What mix printed, read: a test run's counts and failures, the compiler's diagnostics, the files not formatted, and the tail worth showing."
 
+  alias Menard.Run.Lint
+
   @doc """
   Parse `mix test` output (+ its exit status) into `%{ok, exit, tests, failed, skipped, excluded,
   failures, tail}`. A run that excluded every test it had is not `ok`, whatever mix's exit.
@@ -138,7 +140,7 @@ defmodule Menard.Run.Output do
   @doc "Whether the file of `at` (`FILE:LINE`) is among `changed`, what `changed_tests/1` answered."
   @spec changed?(String.t() | nil, MapSet.t(String.t()) | :unknown) :: boolean()
   def changed?(_at, :unknown), do: false
-  def changed?(at, changed) when is_binary(at), do: MapSet.member?(changed, at |> split_at() |> hd())
+  def changed?(at, changed) when is_binary(at), do: MapSet.member?(changed, at |> Lint.split_at() |> hd())
   def changed?(_at, _changed), do: false
 
   @doc """
@@ -193,18 +195,10 @@ defmodule Menard.Run.Output do
     end
   end
 
-  # `FILE:LINE`, split at the last colon: a path may hold one
-  defp split_at(at) do
-    case Regex.run(~r/^(.+):(\d+)$/, at) do
-      [_, file, line] -> [file, line]
-      nil -> [at, "0"]
-    end
-  end
-
   defp source_of(nil, _root), do: nil
 
   defp source_of(at, root) do
-    [file, line] = split_at(at)
+    [file, line] = Lint.split_at(at)
     path = Path.expand(file, root)
 
     with true <- File.exists?(path),
