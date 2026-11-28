@@ -117,6 +117,14 @@ defmodule Menard.EditTest do
     assert read(dir, "lib/a.ex") =~ "def one, do: 0 + 1\n  def two, do: 0 + 2"
   end
 
+  test "a text found only by overlapping itself is there more than once", %{tmp_dir: dir} do
+    File.write!(Path.join(dir, "VERSION"), "[1, 1, 1]")
+
+    assert {:error, why} = edit(dir, [%{file: "VERSION", old: "1, 1", new: "2"}])
+    assert why =~ "2 times"
+    assert read(dir, "VERSION") == "[1, 1, 1]"
+  end
+
   test "a batch refused at its write leaves no directory it made for a file before", %{tmp_dir: dir} do
     File.write!(Path.join(dir, "lib/b.ex"), "defmodule B do\n  def go, do: A.one()\nend\n")
     File.chmod!(Path.join(dir, "lib/b.ex"), 0o444)

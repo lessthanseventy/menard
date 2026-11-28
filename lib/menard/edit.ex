@@ -180,11 +180,29 @@ defmodule Menard.Edit do
 
     case {:binary.matches(text, old), edit[:all] == true} do
       {[], _all} -> deeper(text, edit) || {:error, missed(text, old)}
-      {[{at, length}], _all} -> placed(text, edit, at + length)
       {several, true} -> {:ok, String.replace(text, old, new), {:places, length(several)}}
+      {[{at, length}], false} -> once(text, edit, at, length)
       {several, false} -> {:error, several(text, old, several)}
     end
   end
+
+  # `:binary.matches` skips a hit that overlaps the one before it: `1, 1` in `[1, 1, 1]` is
+  # two places, and the one it found is not the one asked for
+  defp once(text, %{old: old} = edit, at, length) do
+    case overlapping(text, old, at + 1) do
+      [] -> placed(text, edit, at + length)
+      later -> {:error, several(text, old, [{at, length} | later])}
+    end
+  end
+
+  defp overlapping(text, old, from) when from < byte_size(text) do
+    case :binary.match(text, old, scope: {from, byte_size(text) - from}) do
+      :nomatch -> []
+      {at, length} -> [{at, length} | overlapping(text, old, at + 1)]
+    end
+  end
+
+  defp overlapping(_text, _old, _from), do: []
 
   # a file of CRLF lines, and text written with LF as an agent writes it: found, and written, with
   # the file's line ends
