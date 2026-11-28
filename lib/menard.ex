@@ -211,8 +211,8 @@ defmodule Menard do
   end
 
   @doc """
-  A deadline in ms as the whole seconds `timeout` is given: the nearest, at least one. Rounded down,
-  10_000ms given and 9_999 left a millisecond later was 9s.
+  A deadline in ms as the whole seconds `timeout` is given: the nearest, at least one. What is left
+  of 10_000ms a millisecond later is 9_999, and rounded down that would be 9s.
   """
   @spec deadline_secs(non_neg_integer()) :: pos_integer()
   def deadline_secs(ms), do: max(div(ms + 500, 1000), 1)
