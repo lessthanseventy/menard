@@ -26,8 +26,8 @@ description = "menard's own gate, as CI and a release run it: mix precommit (for
 run = "mix deps.get && mix precommit"
 
 [tasks.check]
-description = "menard's gate, as a server's `mise run check` expects it: test:elixir and the pi bun suite"
-depends = ["test:elixir", "test"]
+description = "menard's gate, as a server's `mise run check` expects it: test:elixir and the pi bun suite, exit 75 when a tool is not installed"
+run = "scripts/gate.sh"
 
 [tasks."bench:identity"]
 description = "The identity corpus over pinned hex packages: every edit that writes back what is there must leave the file as it was"
