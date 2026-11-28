@@ -112,4 +112,27 @@ defmodule Menard.HostToolchainTest do
     assert {out, 0} = Menard.host_cmd(dir, ["sh", "-c", "echo $MENARD_PROBE"])
     assert out =~ "from-mise"
   end
+
+  @tag skip:
+         (!System.find_executable("mise") && "needs mise") || (!@zig_version && "needs a mise-installed zig")
+  test "a tool the global config pins and is not installed is not installed under a host's run", %{dir: dir} do
+    # `mise exec` installs every missing tool of the merged config, the global one's too: a global
+    # Erlang bumped is a kerl build in the middle of a host's format, and one that cannot be
+    # fetched fails the run before the command starts
+    File.write!(Path.join(dir, "mise.toml"), "[tools]\nzig = \"#{@zig_version}\"\n")
+    global = Path.join([dir, "global", "config.toml"])
+    File.mkdir_p!(Path.dirname(global))
+    File.write!(global, "[tools]\ngo = \"0.0.99\"\n")
+    previous = System.get_env("MISE_GLOBAL_CONFIG_FILE")
+    System.put_env("MISE_GLOBAL_CONFIG_FILE", global)
+
+    try do
+      assert {out, 0} = Menard.host_cmd(dir, ["sh", "-c", "echo ran"])
+      assert out =~ "ran"
+    after
+      if previous,
+        do: System.put_env("MISE_GLOBAL_CONFIG_FILE", previous),
+        else: System.delete_env("MISE_GLOBAL_CONFIG_FILE")
+    end
+  end
 end

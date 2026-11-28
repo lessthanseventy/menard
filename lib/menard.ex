@@ -177,12 +177,13 @@ defmodule Menard do
   `[exe | args]` as the host's toolchain runs it in `dir`, and a note for the caller when that is
   not the toolchain the host pins: `mise exec` where the host pins one that is installed, else the
   one on PATH. `{:refused, why}` where the host's config pins one that mise does not load: there
-  is a right toolchain, and a run on PATH's rebuilt the host's _build on the wrong one.
+  is a right toolchain, and a run on PATH's rebuilt the host's _build on the wrong one. `mise exec`
+  installs nothing: a missing tool of the global config is mise's warning, not an install.
   """
   @spec host_argv(String.t(), [String.t()]) :: {[String.t()], String.t()} | {:refused, String.t()}
   def host_argv(dir, argv) do
     case host_toolchain(dir) do
-      {:mise, mise} -> {[mise, "exec", "-C", dir, "--" | argv], ""}
+      {:mise, mise} -> {["env", "MISE_EXEC_AUTO_INSTALL=false", mise, "exec", "-C", dir, "--" | argv], ""}
       {:path, nil} -> {argv, ""}
       {:path, why} -> {argv, "menard: #{why}\n"}
       {:refused, why} -> {:refused, why}
