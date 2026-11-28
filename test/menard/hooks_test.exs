@@ -1753,6 +1753,34 @@ defmodule Menard.HooksTest do
     assert prompt.("up") =~ "hooks server is not running"
   end
 
+  @tag :tmp_dir
+  test "a door that answers, in a directory that is not the user's, is no server up", %{tmp_dir: dir} do
+    # `id` says 4242: the door directory menard-4242 is this user's, so not 4242's
+    stub = Path.join(dir, "stub")
+    File.mkdir_p!(stub)
+    File.write!(Path.join(stub, "id"), "#!/bin/sh\necho 4242\n")
+    File.chmod!(Path.join(stub, "id"), 0o755)
+    doors = Path.join(dir, "menard-4242")
+    File.mkdir_p!(doors)
+    {listen, port} = door("0")
+    File.write!(Path.join(doors, "menard-door-foreign"), "#{port}\n#{dir}\ntoken\n")
+    payload = Path.join(dir, "payload.json")
+    File.write!(payload, ~s({"hook_event_name":"UserPromptSubmit","session_id":"foreign"}))
+
+    prompt = fn ->
+      {out, 0} =
+        System.cmd("bash", ["-c", ~s(bash "$0" < "$1"), Path.join(@root, "hooks/server-up.sh"), payload],
+          env: [{"TMPDIR", dir}, {"PATH", stub <> ":" <> System.get_env("PATH")}]
+        )
+
+      out
+    end
+
+    assert prompt.() == ""
+    assert prompt.() =~ "hooks server is not running"
+    :gen_tcp.close(listen)
+  end
+
   # a door's port: each connection greeted and given `answer` as its `alive` (0 a session that takes
   # calls, 1 one that ended); with none, taken and never answered
   defp door(answer) do
