@@ -98,4 +98,79 @@ defmodule Menard.MCPReplacedTest do
     tell(port, hook(5, dir), stderr)
     assert answer(port, 5) =~ ~s("isError":false)
   end
+
+  defp installed!(config, path) do
+    File.mkdir_p!(Path.join(config, "plugins"))
+
+    File.write!(
+      Path.join(config, "plugins/installed_plugins.json"),
+      JSON.encode!(%{version: 2, plugins: %{"menard@menard" => [%{scope: "user", installPath: path}]}})
+    )
+  end
+
+  defp call(id, tool, arguments) do
+    JSON.encode!(%{
+      jsonrpc: "2.0",
+      id: id,
+      method: "tools/call",
+      params: %{name: tool, arguments: arguments}
+    }) <> "\n"
+  end
+
+  # Each version of a plugin installs to a directory of its own beside the last, and the last stays
+  test "a server whose plugin is updated answers its next call from the new version", %{tmp_dir: dir} do
+    plugin = Path.join(dir, "cache/menard")
+    File.mkdir_p!(plugin)
+    old = Path.join(plugin, "1.0.0")
+    File.rename!(checkout_copy!(dir), old)
+    new = Path.join(plugin, "2.0.0")
+    {_, 0} = System.cmd("cp", ["-a", old, new])
+    mcp = Path.join(new, "lib/menard/mcp.ex")
+    File.write!(mcp, String.replace(File.read!(mcp), "\\n\#{tool} takes: ", "\\n\#{tool} (2.0.0) takes: "))
+
+    config = Path.join(dir, "config")
+    installed!(config, old)
+    project = Path.join(dir, "project")
+    File.mkdir_p!(project)
+    File.write!(Path.join(project, "a.ex"), "defmodule A do\n  def one, do: 1\nend\n")
+    stderr = Path.join(dir, "stderr")
+
+    port =
+      Port.open({:spawn_executable, "/bin/sh"}, [
+        :binary,
+        :exit_status,
+        {:line, 65_536},
+        args: ["-c", ~S[exec "$BIN" mcp 2>"$ERR"]],
+        cd: old,
+        env: [
+          {~c"BIN", String.to_charlist(Path.join(old, "bin/menard"))},
+          {~c"ERR", String.to_charlist(stderr)},
+          {~c"MIX_ENV", ~c"dev"},
+          {~c"MENARD_ROOT", String.to_charlist(project)},
+          {~c"CLAUDE_CONFIG_DIR", String.to_charlist(config)},
+          {~c"CLAUDE_CODE_SESSION_ID", ~c""}
+        ]
+      ])
+
+    initialize = %{
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: %{protocolVersion: "2025-06-18", capabilities: %{}, clientInfo: %{name: "t", version: "0"}}
+    }
+
+    Port.command(port, JSON.encode!(initialize) <> "\n")
+    answer(port, 1)
+    Port.command(port, JSON.encode!(%{jsonrpc: "2.0", method: "notifications/initialized"}) <> "\n")
+    tell(port, call(2, "outline", %{file: "a.ex"}), stderr)
+    assert answer(port, 2) =~ "def one"
+    tell(port, call(3, "outline", %{nope: 1}), stderr)
+    assert answer(port, 3) =~ "outline takes: "
+
+    installed!(config, new)
+    tell(port, call(4, "outline", %{file: "a.ex"}), stderr)
+    assert answer(port, 4) =~ "def one"
+    tell(port, call(5, "outline", %{nope: 1}), stderr)
+    assert answer(port, 5) =~ "outline (2.0.0) takes: "
+  end
 end

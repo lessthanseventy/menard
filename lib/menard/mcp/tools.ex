@@ -97,13 +97,26 @@ if Code.ensure_loaded?(Anubis.Server) do
     open session, and Claude Code does not start again a server that stopped. So the server takes
     the new install up as it does changed source; while that is not there yet (no source: a stamp
     of 0) it answers from the code it has loaded, all of it since `loaded!/0`.
+
+    A plugin update installs the new version to a directory of its own beside this one, which
+    stays. Once Claude Code's `installed_plugins.json` no longer names this install but names
+    another beside it, the server builds that one and runs from its build: the code path moves
+    there and every module whose beam differs is loaded from it.
     """
     @spec fresh() :: :ok
     def fresh do
       stamp = newest_source()
 
-      if stamp > 0 and (stamp > loaded() or moved?()),
-        do: :global.trans({__MODULE__, :fresh}, fn -> compile(stamp) end)
+      cond do
+        superseded() ->
+          :global.trans({__MODULE__, :fresh}, &take_up/0)
+
+        stamp > 0 and (stamp > loaded() or moved?()) ->
+          :global.trans({__MODULE__, :fresh}, fn -> compile(stamp) end)
+
+        true ->
+          :ok
+      end
 
       :ok
     end
@@ -233,6 +246,62 @@ if Code.ensure_loaded?(Anubis.Server) do
 
       :persistent_term.put({__MODULE__, :install}, install())
       :persistent_term.put({__MODULE__, :loaded}, stamp)
+    end
+
+    # The install that replaces this one: not named in installed_plugins.json any more, and another
+    # in the same plugin's directory is. A dev checkout is in none, and never superseded.
+    defp superseded do
+      here = root()
+
+      with {:ok, text} <- File.read(installed_plugins()),
+           {:ok, %{"plugins" => %{} = plugins}} <- JSON.decode(text),
+           paths = for({_, installs} <- plugins, %{"installPath" => p} <- List.wrap(installs), do: p),
+           false <- here in paths do
+        Enum.find(
+          paths,
+          &(Path.dirname(&1) == Path.dirname(here) and File.regular?(Path.join(&1, "bin/menard")))
+        )
+      else
+        _ -> nil
+      end
+    end
+
+    defp installed_plugins do
+      config = System.get_env("CLAUDE_CONFIG_DIR") || Path.expand("~/.claude")
+      Path.join(config, "plugins/installed_plugins.json")
+    end
+
+    # A module unchanged stays as loaded, from the old install, which is still there: a reload
+    # of one a process is running would kill that process on the next.
+    # again under the lock: a call that waited on another's take-up has nothing left to do
+    defp take_up do
+      if new = superseded(), do: take_up(new)
+    end
+
+    defp take_up(new) do
+      old = root()
+      build = Path.relative_to(Path.expand("../..", Application.app_dir(:menard)), old)
+
+      with {_, 0} <- System.cmd(Path.join(new, "bin/menard"), ["version"], stderr_to_stdout: true, cd: new),
+           [_ | _] = ebins <- Path.wildcard(Path.join([new, build, "lib/*/ebin"])) do
+        others = Enum.reject(:code.get_path(), &String.starts_with?(List.to_string(&1), old <> "/"))
+        true = :code.set_path(Enum.map(ebins, &String.to_charlist/1) ++ others)
+
+        for {module, file} <- :code.all_loaded(),
+            is_list(file),
+            String.starts_with?(List.to_string(file), old <> "/"),
+            beam = :code.where_is_file(~c"#{module}.beam"),
+            is_list(beam),
+            {:ok, {_, md5}} <- [:beam_lib.md5(beam)],
+            md5 != module.module_info(:md5) do
+          :code.purge(module)
+          :code.load_file(module)
+        end
+
+        File.cd(new)
+        :persistent_term.put({__MODULE__, :install}, install())
+        :persistent_term.put({__MODULE__, :loaded}, newest_source())
+      end
     end
 
     # menard's checkout: its build is ROOT/_build/ENV/lib/menard
