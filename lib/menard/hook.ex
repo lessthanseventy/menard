@@ -608,7 +608,7 @@ defmodule Menard.Hook do
 
       :ok ->
         formatted = Menard.Lang.format(file, code)
-        if formatted != code, do: File.write!(file, formatted)
+        if formatted != code, do: :ok = Menard.write_file(file, formatted)
         changes = if formatted != code, do: ["#{rel} was reformatted:\n#{diff(code, formatted)}"], else: []
         %{problems: [], changes: changes, notes: lang_lint(file, hook.root) ++ lang_missing(hook, file)}
     end

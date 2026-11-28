@@ -176,10 +176,10 @@ defmodule Menard.MixDeps do
         Map.merge(extra, %{ok: false, error: message})
 
       {output, _status} ->
-        File.write!(mix_exs, source)
+        :ok = Menard.write_file(mix_exs, source)
         # a lock the failed command made is none of the project's
         if lock_before,
-          do: File.write!(Path.join(dir, "mix.lock"), lock_before),
+          do: :ok = Menard.write_file(Path.join(dir, "mix.lock"), lock_before),
           else: File.rm(Path.join(dir, "mix.lock"))
 
         tail = output |> String.split("\n") |> Enum.take(-8) |> Enum.join("\n")

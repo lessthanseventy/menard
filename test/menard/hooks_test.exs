@@ -105,6 +105,18 @@ defmodule Menard.HooksTest do
     assert File.read!(file) == "#!/bin/bash\nif true; then\n\techo $1\nfi\n"
   end
 
+  @tag :tmp_dir
+  test "the format write-back leaves the old file's bytes alone", %{tmp_dir: dir} do
+    file = Path.join(dir, "a.sh")
+    old = Path.join(dir, "old.sh")
+    File.write!(file, "#!/bin/bash\nif true; then\n      echo hi\nfi\n")
+    :ok = :file.make_link(String.to_charlist(file), String.to_charlist(old))
+
+    assert {:context, _} = written_by_a_tool(file, dir)
+    assert File.read!(file) == "#!/bin/bash\nif true; then\n\techo hi\nfi\n"
+    assert File.read!(old) == "#!/bin/bash\nif true; then\n      echo hi\nfi\n"
+  end
+
   # `sh` is dash on Debian/Ubuntu, and a bash script parsed by dash dies with exit 2 — which a
   # PreToolUse hook reads as "block", so every Edit/Write on every file was refused there.
   test "a call of menard's MCP tools has a PreToolUse hook, which tells the server where the session stands" do

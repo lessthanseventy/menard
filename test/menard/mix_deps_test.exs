@@ -139,6 +139,17 @@ defmodule Menard.MixDepsTest do
       refute File.exists?(Path.join(host, "mix.lock"))
     end
 
+    test "a failed add restores mix.lock by rename, not in place", %{tmp_dir: dir} do
+      host = project(dir, "[]")
+      lock = Path.join(host, "mix.lock")
+      File.write!(lock, "%{}\n")
+      inode = File.stat!(lock).inode
+
+      assert %{ok: false} = MixDeps.add_in(host, ~s({:gone, path: "../nowhere"}))
+      assert File.read!(lock) == "%{}\n"
+      refute File.stat!(lock).inode == inode
+    end
+
     test "upgrade runs the update and answers the same way", %{tmp_dir: dir} do
       host = project(dir, ~s([{:dep, path: "../dep"}]))
       assert %{ok: true, via: "deps.update", compile: %{ok: true}} = MixDeps.upgrade_in(host, [], nil)
