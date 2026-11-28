@@ -6,4 +6,4 @@ set -uo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 [[ -n "$session" && "$session" != none ]] || exit 0
-rm -f "${TMPDIR:-/tmp}"/menard-*"$session"*
+rm -f "${TMPDIR:-/tmp}"/menard-*"$session"* "${TMPDIR:-/tmp}/menard-$(id -u)"/menard-door-*"$session"*

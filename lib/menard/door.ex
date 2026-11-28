@@ -39,7 +39,6 @@ defmodule Menard.Door do
   @kept ~w(run mcp hook guard)
   # a request is a verb's arguments and a file's worth of stdin
   @most 64 * 1024 * 1024
-  @day 24 * 3600 * 1000
   # connections served at once (a further one is closed unanswered, and the launcher runs its verb
   # itself), and the longest a verb may run
   @connections 32
@@ -101,8 +100,6 @@ defmodule Menard.Door do
     }
 
     {:ok, _} = Task.start_link(fn -> accept(listen, door, limits) end)
-    # touched daily: the hook's sweep of week-old files would take a long session's door
-    :timer.send_interval(@day, :touch)
     {:ok, %{listen: listen, files: files, port: port, served: 0}}
   end
 
@@ -113,11 +110,6 @@ defmodule Menard.Door do
   def handle_cast(:served, state), do: {:noreply, %{state | served: state.served + 1}}
 
   @impl true
-  def handle_info(:touch, state) do
-    Enum.each(state.files, &File.touch/1)
-    {:noreply, state}
-  end
-
   def handle_info(_message, state), do: {:noreply, state}
 
   # the file goes only while it is still this door's: a server started for the same session since
@@ -137,9 +129,9 @@ defmodule Menard.Door do
   # another user at any moment; one that is another user's (or a link) is refused
   defp private!(dir) do
     File.mkdir_p!(dir)
-    File.chmod!(dir, 0o700)
     uid = uid()
     %{type: :directory, uid: ^uid} = File.lstat!(dir)
+    File.chmod!(dir, 0o700)
   end
 
   defp uid, do: "id" |> System.cmd(["-u"]) |> elem(0) |> String.trim() |> String.to_integer()
