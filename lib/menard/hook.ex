@@ -16,7 +16,7 @@ defmodule Menard.Hook do
   in the server already running, and `menard hook`, for a harness that can only run a command.
 
   The session's state is files under the temp directory (`state_dir:` overrides it): what was read
-  (`menard-read-*-SESSION`), and one `menard-format-SESSION-CALL` mark per shell command in flight.
+  (`menard-read-*-SESSION`, each a hash of the file as read), and one `menard-format-SESSION-CALL` mark per shell command in flight.
   """
 
   alias Menard.Piped
@@ -195,7 +195,7 @@ defmodule Menard.Hook do
     with true <- whole?(hook.input) and elixir_file?(file),
          {:ok, seen} <- File.read(read_path(hook, file)),
          {:ok, now} <- File.read(file) do
-      reread(hook, file, seen, now)
+      reread(hook, file, seen, digest(now))
     else
       _ -> :quiet
     end
@@ -205,7 +205,7 @@ defmodule Menard.Hook do
     file = hook.input["file_path"]
 
     if whole?(hook.input) and elixir_file?(file) do
-      with {:ok, text} <- File.read(file), do: File.write!(read_path(hook, file), text)
+      with {:ok, text} <- File.read(file), do: File.write!(read_path(hook, file), digest(text))
     end
 
     :quiet
@@ -529,9 +529,11 @@ defmodule Menard.Hook do
         path = Path.expand(file, hook.root),
         elixir_file?(path),
         File.exists?(read_path(hook, path)) do
-      with {:ok, text} <- File.read(path), do: File.write!(read_path(hook, path), text)
+      with {:ok, text} <- File.read(path), do: File.write!(read_path(hook, path), digest(text))
     end
   end
+
+  defp digest(text), do: :crypto.hash(:sha256, text)
 
   defp note(:quiet, note), do: {:context, note <> "\n"}
   defp note({kind, text}, note), do: {kind, text <> note <> "\n"}

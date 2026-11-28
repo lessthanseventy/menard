@@ -1413,6 +1413,10 @@ defmodule Menard.HooksTest do
     assert {:deny, why} = read.("PreToolUse", %{})
     assert why =~ "lib/a.ex is unchanged since you read it"
 
+    # a hash is kept, not a copy of the source
+    [seen] = Path.wildcard(Path.join(dir, "menard-read-*"))
+    assert byte_size(File.read!(seen)) == 32
+
     # shown as a "hook error", the answer would be taken for a failure and the Read asked again
     assert why =~ "This is the Read's answer, not an error"
 
