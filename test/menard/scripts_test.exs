@@ -174,7 +174,7 @@ defmodule Menard.ScriptsTest do
 
     for command <- [
           "/p/bin/menard outline lib/a.ex",
-          "/p/bin/menard outline lib/a.ex | wc -l",
+          "/p/bin/menard outline lib/a.ex | sort",
           "/p/bin/menard outline lib/a.ex | head; echo done",
           "git log | head -5",
           "/p/bin/menard run test && git diff | head",
@@ -230,9 +230,18 @@ defmodule Menard.ScriptsTest do
           "if true; then bin/menard outline lib/a.ex | head; fi",
           # wrapped, as the script ban reads them
           "timeout 180 bin/menard run test test/menard/bin_test.exs:301 2>&1 | tail -60 && echo ok",
-          "cd /x && MIX_ENV=test nohup bin/menard run check | tail -5 | wc -l"
+          "cd /x && MIX_ENV=test nohup bin/menard run check | tail -5 | sort"
         ] do
       assert Scripts.unfiltered(command) == nil, command
+      assert (Scripts.refused(command, @menard) || "") =~ "whole", command
+    end
+
+    # the filters an agent reaches for beside grep and head
+    for command <- [
+          "bin/menard run test | rg fail && echo x",
+          "bin/menard run test | wc -l && echo x",
+          "bin/menard run test | cat && echo x"
+        ] do
       assert (Scripts.refused(command, @menard) || "") =~ "whole", command
     end
 
