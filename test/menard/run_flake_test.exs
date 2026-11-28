@@ -130,6 +130,13 @@ defmodule Menard.RunFlakeTest do
     # no precommit alias: every step ran, so a check whose only failures were flakes is green
     assert %{ok: true, flaky: [%{name: "once"}]} = Run.lean(Run.result(dir, "check", []))
 
+    assert [%{"name" => "once", "test" => "test/flaky_test.exs:4"}] =
+             Menard.log_dir()
+             |> Path.join("flakes.jsonl")
+             |> File.stream!()
+             |> Enum.map(&JSON.decode!/1)
+             |> Enum.filter(&(&1["repo"] == Path.expand(dir)))
+
     # an alias stops at its failing step: the steps after it are run here, each its own mix, and
     # the check is green (not "run check again", a second whole gate)
     File.rm!(Path.join(dir, "test/ran"))
