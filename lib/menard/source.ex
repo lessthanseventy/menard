@@ -380,20 +380,19 @@ defmodule Menard.Source do
   end
 
   # Sourceror ends an interpolated string with escaped quotes (`"n: \"#{x}\"} y"`) one column short
-  # of its closing quote, and every node that ends in one inherits it: an insert after such a
-  # statement went INSIDE the string, where it still parsed. The true end is the string's own
-  # closing quote, found by reading it from its opening one.
+  # of its closing quote (a sigil or quoted atom with an escaped closer too), and every node that
+  # ends in one inherits it: an insert after such a statement went INSIDE the literal, where it
+  # still parsed. The true end is the literal's own closer, found by reading it from its opener.
   defp past_strings(range, node, source) do
     lines = String.split(source, "\n")
     now = {range.end[:line], range.end[:column]}
 
     ends =
       for literal <- node |> Macro.prewalker() |> Enum.to_list(),
-          {opener, closer, interpolates?} <- [opening(literal)],
+          {opener, closer, interpolates?, modifiers} <- [opening(literal)],
           %{start: start} <- [Sourceror.get_range(literal)],
-          stop = string_end(lines, start, opener, closer, interpolates?),
-          stop != nil,
-          do: stop
+          {line, column} <- [string_end(lines, start, opener, closer, interpolates?)],
+          do: {line, column + modifiers}
 
     case Enum.max(ends, fn -> nil end) do
       {line, column} = stop when stop > now -> %{range | end: [line: line, column: column]}
@@ -401,20 +400,22 @@ defmodule Menard.Source do
     end
   end
 
-  # What opens a literal Sourceror ends short, as `{opener text, closer, interpolates?}`: a quoted
-  # string, a quoted atom (`:"…"`) or a one-delimiter sigil, whose closer is the delimiter's mate.
+  # What opens a literal Sourceror ends short, as `{opener text, closer, interpolates?, modifiers
+  # after the closer}`: a quoted string, a quoted atom (`:"…"`) or a one-delimiter sigil, whose
+  # closer is the delimiter's mate.
   defp opening({:<<>>, meta, _parts}),
-    do: if(meta[:delimiter] == "\"", do: {"\"", "\"", true})
+    do: if(meta[:delimiter] == "\"", do: {"\"", "\"", true, 0})
 
   defp opening({:__block__, meta, [atom]}) when is_atom(atom),
-    do: if(meta[:delimiter] == "\"", do: {":\"", "\"", true})
+    do: if(meta[:delimiter] == "\"", do: {":\"", "\"", true, 0})
 
-  defp opening({{:., _, [:erlang, :binary_to_atom]}, _meta, _args}), do: {":\"", "\"", true}
+  defp opening({{:., _, [:erlang, :binary_to_atom]}, _meta, _args}), do: {":\"", "\"", true, 0}
 
-  defp opening({sigil, meta, _args}) when is_atom(sigil) do
+  defp opening({sigil, meta, [_string, modifiers]}) when is_atom(sigil) and is_list(modifiers) do
     with "sigil_" <> name <- Atom.to_string(sigil),
          <<delimiter::binary-size(1)>> <- meta[:delimiter] do
-      {"~" <> name <> delimiter, Map.get(@mates, delimiter, delimiter), name == String.downcase(name)}
+      {"~" <> name <> delimiter, Map.get(@mates, delimiter, delimiter), name == String.downcase(name),
+       length(modifiers)}
     else
       _ -> nil
     end

@@ -104,6 +104,7 @@ defmodule Menard.SourceTest do
     for {name, literal} <- [
           sigil_paren: ~S|~s(a #{y} \) b)|,
           sigil_upper: ~S|~S"a\"b"|,
+          sigil_modifiers: ~S|~r/a\/b/iu|,
           quoted_atom: ~S|:"a #{y} \" b"|,
           sigil_h: ~S|~H"<p a=\"#{y}\">"|
         ] do
