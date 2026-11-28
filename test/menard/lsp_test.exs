@@ -159,6 +159,27 @@ defmodule Menard.LspTest do
   end
 
   @tag :tmp_dir
+  test "a server stopped idle is started again by the next ask, which answers :warming", %{tmp_dir: dir} do
+    File.write!(Path.join(dir, "mix.exs"), "")
+    System.put_env("MENARD_LSP", Path.join(@root, "test/support/fake_lsp"))
+    on_exit(fn -> System.delete_env("MENARD_LSP") end)
+
+    assert [] = Registry.lookup(Menard.Lsp.Registry, Path.expand(dir))
+    assert Menard.Lsp.references(dir, Path.join(dir, "mix.exs"), 1, 1, 1_000) == :warming
+    assert [{_pid, _}] = Registry.lookup(Menard.Lsp.Registry, Path.expand(dir))
+  end
+
+  @tag :tmp_dir
+  test "a server that is not installed is said so, not asked for again", %{tmp_dir: dir} do
+    File.write!(Path.join(dir, "mix.exs"), "")
+    System.put_env("MENARD_LSP", Path.join(dir, "no-such-server"))
+    on_exit(fn -> System.delete_env("MENARD_LSP") end)
+
+    assert Menard.Lsp.references(dir, Path.join(dir, "mix.exs"), 1, 1, 1_000) == :missing
+    assert [] = Registry.lookup(Menard.Lsp.Registry, Path.expand(dir))
+  end
+
+  @tag :tmp_dir
   test "await_server fails at once, with the exit status, when the server is gone", %{tmp_dir: dir} do
     stand_in = Path.join(dir, "exits")
     File.write!(stand_in, "#!/bin/sh\nsleep 0.5\nexit 3\n")

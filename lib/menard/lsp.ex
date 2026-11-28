@@ -1,8 +1,8 @@
 defmodule Menard.Lsp do
   @moduledoc """
   A project's language server, kept warm: `bin/lsp` (expert unless `MENARD_LSP` names another)
-  behind a port, one per project, started by `warm/1` and gone after ten idle minutes, or with
-  menard. What a verb gets from it is what the AST cannot see: who calls a function through an
+  behind a port, one per project, started by `warm/1` (or by the first `references/5` after it
+  stopped) and gone after ten idle minutes, or with menard. What a verb gets from it is what the AST cannot see: who calls a function through an
   `import`, a `defdelegate`, a `use` or an `apply`.
 
   Only a long-lived door warms one (the MCP server, for its root): a server takes seconds to start
@@ -46,17 +46,19 @@ defmodule Menard.Lsp do
   @doc """
   Where the function whose name is at `line`:`column` (1-based) of `file` is referred to, its
   definition left out: `{:ok, locations}`, `:warming` while the server starts or indexes (or did
-  not answer within `ms`), or `:off` when no server was warmed for `project`.
+  not answer within `ms`; a server stopped idle is started by this very ask), `:missing` when the
+  server is not installed, or `:off` where menard keeps no server (the CLI, a directory with no
+  mix.exs).
   """
   @spec references(String.t(), String.t(), pos_integer(), pos_integer(), pos_integer()) ::
-          {:ok, [location()]} | :warming | :off
+          {:ok, [location()]} | :warming | :missing | :off
   def references(project, file, line, column, ms) do
     # no registry where menard runs unsupervised (the CLI, a library host)
     with registry when is_pid(registry) <- Process.whereis(Menard.Lsp.Registry),
          [{pid, _}] <- Registry.lookup(Menard.Lsp.Registry, Path.expand(project)) do
       GenServer.call(pid, {:references, file, line, column, ms}, ms + 1_000)
     else
-      _ -> :off
+      _ -> start_on_ask(project)
     end
   catch
     # stopped idle between the lookup and the call, or a call past its deadline
@@ -247,5 +249,26 @@ defmodule Menard.Lsp do
   defp write(state, msg) do
     body = JSON.encode!(msg)
     Port.command(state.port, "Content-Length: #{byte_size(body)}\r\n\r\n" <> body)
+  end
+
+  # a server that stopped idle is not an answer of "none": it is started, and the ask says so
+  defp start_on_ask(project) do
+    cond do
+      not (is_pid(Process.whereis(Menard.Lsp.Workers)) and File.exists?(Path.join(project, "mix.exs"))) ->
+        :off
+
+      not installed?() ->
+        :missing
+
+      true ->
+        with :ok <- warm(project), do: :warming
+    end
+  end
+
+  defp installed? do
+    case server() do
+      name when name in ["expert", "elixir-ls"] -> System.find_executable(name) != nil
+      path -> File.regular?(path)
+    end
   end
 end

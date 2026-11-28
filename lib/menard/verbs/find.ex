@@ -121,11 +121,20 @@ defmodule Menard.Verbs.Find do
                 "defdelegate or an apply is not among them. The same find asked again now answers the same"
             )
 
+          :missing ->
+            Map.put(
+              reply,
+              :lsp,
+              "#{Menard.Lsp.server()} is not installed, so a call through an import, a defdelegate or " <>
+                "an apply is not among these hits: they are the AST's alone"
+            )
+
           :off ->
             Map.put(
               reply,
               :lsp,
-              "no language server here (only the MCP server keeps one): these hits are the AST's alone"
+              "no language server here (a one-shot CLI call keeps none; the MCP server does): these hits " <>
+                "are the AST's alone"
             )
         end
     end
