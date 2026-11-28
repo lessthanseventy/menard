@@ -97,8 +97,8 @@ defmodule Menard.Run do
 
   @doc """
   The reply as both doors print it: what a reader looks for, nothing it has to filter out. Green,
-  `ok` and the counts; red, the failures and the seed that reproduces them. `ok` and `failures`
-  are always there, so every reply is the same shape. A tail stays only where it is the answer: a
+  `ok` and the counts; red, the failures and the seed that reproduces them. `ok`, `failures`
+  and `v`, the version of this shape, are always there, so every reply is the same shape. A tail stays only where it is the answer: a
   verb with no counts (`check`, `compile`), or a failure nothing parsed.
   """
   @spec lean(map()) :: map()

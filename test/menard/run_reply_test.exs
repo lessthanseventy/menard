@@ -31,6 +31,6 @@ defmodule Menard.RunReplyTest do
     assert %{failures: [failure]} =
              Run.lean(%{ok: false, failures: [%{kind: "format", message: "m", at: "lib/a.ex"}]})
 
-    refute Map.has_key?(failure, :line)
+    assert failure == %{kind: "format", message: "m", at: "lib/a.ex"}
   end
 end

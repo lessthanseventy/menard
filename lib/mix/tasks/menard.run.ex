@@ -17,7 +17,8 @@ defmodule Mix.Tasks.Menard.Run do
 
   Every verb's `failures` is one shape: `{kind, message, at}`, where `kind` is `test`, `error`,
   `warning`, `format`, `credo`, `compile`, `build`, `e2e`, `excluded`, `lock`, `step` or `timeout`,
-  `message` says why, and `at` is `file:line` (a file, for `format`). A test
+  `message` says why, and `at` is `file:line` (a file, for `format`),
+  with `file` and `line` beside it where it has a line. A test
   failure adds `name`, `module`, `source` (its body as written) and, for an assertion, `code`,
   `left` and `right`.
 

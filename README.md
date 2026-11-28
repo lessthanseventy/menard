@@ -85,8 +85,8 @@ What every verb shares:
 
 While you work, `run test` with the files of what you changed: seconds, and their failures alone.
 `run check` once, when the change is done: the project formatted first, then its `mix precommit`,
-or format, warnings as errors and the tests when it has none. Every failure is `{kind, message, at}`
-with `kind` one of `test`, `error`, `warning`, `format`, `credo`; a test failure adds its `name`,
+or format, warnings as errors and the tests when it has none. Every failure is `{kind, message, at}`,
+`file` and `line` beside `at` where it has a line, with `kind` one of `test`, `error`, `warning`, `format`, `credo`; a test failure adds its `name`,
 `module`, `source` and, for an assertion, `code`, `left` and `right`. A failed test runs once more,
 and one that passes is listed under `flaky`, not `failures`.
 
