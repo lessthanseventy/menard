@@ -29,10 +29,18 @@ defmodule Menard.Layout do
       it, with its comment. Set twice, its place is its meaning; reading one set below the first
       function, it cannot go above it; read by nothing, it is the next definition's own.
 
-  Code that does not parse comes back as it is, for the parse check to refuse.
+  Code that does not parse comes back as it is, for the parse check to refuse; so does any
+  `content` whose `original` does not parse (a file mid-rebase), where nothing is known to be new.
   """
   @spec private_last(String.t(), String.t()) :: {String.t(), [String.t()]}
   def private_last(original, content) do
+    case Menard.Source.parse(original) do
+      {:ok, _} -> lay_out(original, content)
+      _ -> {content, []}
+    end
+  end
+
+  defp lay_out(original, content) do
     was = shape(original)
     attrs = attributes(original)
     {content, joined} = loop(content, &next_join(&1, was), [])

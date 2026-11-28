@@ -100,6 +100,26 @@ defmodule Menard.LayoutTest do
     assert Layout.private_last(was, renamed) == {renamed, []}
   end
 
+  test "an original that does not parse (a rebase conflict) has nothing to compare: no layout move" do
+    was = """
+    defmodule T do
+      def a, do: 1
+
+      defp h, do: 2
+
+      def b, do: 2
+    <<<<<<< HEAD
+      def c, do: 3
+    =======
+      def c, do: 4
+    >>>>>>> abc
+    end
+    """
+
+    resolved = String.replace(was, ~r/<<<<<<< HEAD\n.*>>>>>>> abc\n/s, "  def c, do: 4\n")
+    assert Layout.private_last(was, resolved) == {resolved, []}
+  end
+
   test "a new defp already below every public def stays" do
     code = String.replace(@before, "defp c, do: 3", "defp c, do: 3\n\n  defp d, do: 4")
     assert Layout.private_last(@before, code) == {code, []}
