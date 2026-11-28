@@ -10,6 +10,9 @@ defmodule Menard.Lang do
 
   alias Menard.Run.Lint
 
+  # a hung tool stalls the write that waits on it; `timeout` ends it with status 124
+  @tool_seconds 20
+
   # shellcheck on the file, not its stdin, so `-x` follows what it sources beside it (lib.sh of the
   # hooks): the sourced file's variables are assigned, and SC1091 "not following" is not said
   @shell %{
@@ -18,8 +21,9 @@ defmodule Menard.Lang do
     lint: [~w(shellcheck -f json -x -P SCRIPTDIR FILE)]
   }
 
-  # biome exits 1 on a biome.json it cannot read, which says nothing of the file: `syntax` is what
-  # a refusal must say for the write to be refused
+  # `syntax` is what a refusal must say for the write to be refused: a tool that fails any other way
+  # (biome on a biome.json it cannot read, rustfmt on a bad edition) says nothing of the file. The
+  # rows without one are bash's and zsh's, whose `-n` fails only on syntax.
   @biome %{
     parse: ~w(biome format --colors=off --stdin-file-path FILE),
     syntax: ~r/ parse ━/u,
@@ -44,10 +48,16 @@ defmodule Menard.Lang do
   # rustfmt alone reads no Cargo.toml and takes 2015, where an `async fn` does not parse: the
   # newest edition parses nearly all the older ones hold, and a file its style would change is not
   # in that style at HEAD, so is left alone
-  @rust %{parse: ~w(rustfmt --edition 2024), format: ~w(rustfmt --edition 2024), lint: []}
+  @rust %{
+    parse: ~w(rustfmt --edition 2024),
+    syntax: ~r/^ *--> <stdin>:\d+:\d+/m,
+    format: ~w(rustfmt --edition 2024),
+    lint: []
+  }
 
   @yaml %{
     parse: ~w(yamlfmt -in),
+    syntax: ~r/^yaml: /m,
     config: ~w(.yamlfmt .yamlfmt.yaml .yamlfmt.yml yamlfmt.yaml yamlfmt.yml),
     format: ~w(yamlfmt -in),
     lint: []
@@ -65,24 +75,46 @@ defmodule Menard.Lang do
     },
     ".py" => @ruff,
     ".pyi" => @ruff,
-    ".go" => %{parse: ~w(gofmt), format: ~w(gofmt), lint: []},
+    ".go" => %{
+      parse: ~w(gofmt),
+      syntax: ~r/^<standard input>:\d+:\d+: /m,
+      format: ~w(gofmt),
+      lint: []
+    },
     ".rs" => @rust,
-    ".gd" => %{parse: ~w(gdparse -), format: ~w(gdformat -), lint: [~w(gdlint FILE)]},
-    ".toml" => %{parse: ~w(taplo fmt -), format: ~w(taplo fmt -), lint: []},
+    ".gd" => %{
+      parse: ~w(gdparse -),
+      syntax: ~r/at line \d+, column \d+/,
+      format: ~w(gdformat -),
+      lint: [~w(gdlint FILE)]
+    },
+    ".toml" => %{
+      parse: ~w(taplo fmt -),
+      syntax: ~r/^error: invalid TOML/m,
+      format: ~w(taplo fmt -),
+      lint: []
+    },
     ".zsh" => @zsh,
     # biome knows the files whose JSON may hold comments (tsconfig.json) by their names
     ".json" => @biome,
     ".jsonc" => @biome,
     ".nix" => %{
       parse: ~w(nix-instantiate --parse -),
+      syntax: ~r/^error: /m,
       format: ~w(nixfmt -),
       lint: [~w(statix check -s -o json), ~w(nil diagnostics -- -)]
     },
-    ".lua" => %{parse: ~w(luac -p -), format: ~w(stylua -), lint: []},
+    ".lua" => %{
+      parse: ~w(luac -p -),
+      syntax: ~r/^luac: \S+:\d+: /m,
+      format: ~w(stylua -),
+      lint: []
+    },
     # ast-check refuses an unused local, which is a change half made, so it is the linter and
     # zig fmt, which refuses only bad syntax, is the parse check
     ".zig" => %{
       parse: ~w(zig fmt --stdin),
+      syntax: ~r/^<stdin>:\d+:\d+: error: /m,
       format: ~w(zig fmt --stdin),
       lint: [~w(zig ast-check --color off)]
     },
@@ -156,19 +188,37 @@ defmodule Menard.Lang do
 
     row = row(file, code) || %{lint: []}
 
-    issues =
+    ran =
       for [exe | _] = argv <- unconfigured_lint(row, file),
-          {out, _status} <- List.wrap(tool(argv, file, code, lint_redirect(exe))),
-          issue <- issues(exe, out, base),
-          do: issue
+          {out, status} <- List.wrap(tool(argv, file, code, lint_redirect(exe))),
+          do: {exe, issues(exe, out, base), crashed?(exe, out, status)}
 
-    if issues == [] do
-      []
-    else
-      dir = Path.dirname(file)
-      for i <- Lint.only_changed(issues, dir), do: %{i | at: Path.join(dir, i.at)}
-    end
+    dir = Path.dirname(file)
+    found = Enum.flat_map(ran, &elem(&1, 1))
+
+    found =
+      if found == [],
+        do: [],
+        else: Enum.map(Lint.only_changed(found, dir), &%{&1 | at: Path.join(dir, &1.at)})
+
+    # a linter that did not report is no clean file: said, with no line, as it is the file's
+    found ++
+      for {exe, _, true} <- ran,
+          do: %{kind: exe, message: "#{exe} did not report, so this file was not linted", at: file}
   end
+
+  # a clean run says nothing (statix) or an empty report; anything else that is no report, or a stop
+  # at the deadline, is a tool that did not get to say
+  defp crashed?(_exe, _out, 124), do: true
+  defp crashed?(_exe, "", 0), do: false
+
+  defp crashed?(exe, out, _status) when exe in ~w(ruff shellcheck),
+    do: not match?({:ok, found} when is_list(found), JSON.decode(out))
+
+  defp crashed?("biome", out, _status), do: not match?({:ok, %{"diagnostics" => _}}, JSON.decode(out))
+  defp crashed?("statix", out, _status), do: not match?({:ok, %{"report" => _}}, JSON.decode(out))
+  defp crashed?(exe, out, status) when exe in ~w(zig gdlint), do: status != 0 and issues(exe, out, "") == []
+  defp crashed?(_exe, _out, _status), do: false
 
   # biome's a11y group is for HTML: on GTK or terminal JSX its findings cannot be satisfied. Where
   # the repo has no biome config to say otherwise, they are left out
@@ -325,12 +375,13 @@ defmodule Menard.Lang do
         Path.join(System.tmp_dir!(), "menard-lang-#{System.pid()}-#{System.unique_integer([:positive])}")
 
       argv = Enum.map(argv, &if(&1 == "FILE", do: Path.expand(file), else: &1))
+      limit = Integer.to_string(@tool_seconds)
       dir = Path.dirname(Path.expand(file))
       cd = if File.dir?(dir), do: dir, else: System.tmp_dir!()
       File.write!(input, code)
 
       try do
-        System.cmd("sh", ["-c", ~s(exec "$@" <"$0" #{redirect}), input | argv], cd: cd)
+        System.cmd("sh", ["-c", ~s(exec timeout #{limit} "$@" <"$0" #{redirect}), input | argv], cd: cd)
       after
         File.rm(input)
       end
