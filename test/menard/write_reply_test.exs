@@ -292,14 +292,28 @@ defmodule Menard.WriteReplyTest do
       assert Path.wildcard(file <> ".menard-lock*") == []
     end
 
-    test "writers clearing a killed breaker's stale guard still take the lock one at a time", %{tmp_dir: dir} do
+    test "a lock whose directory looks old but whose owner is live is not broken", %{tmp_dir: dir} do
       file = write_file(dir, "v9.ex", "x\n")
       lock = file <> ".menard-lock"
+      owner = Path.join(lock, "owner.live")
+      File.mkdir!(lock)
+      File.touch!(lock, System.os_time(:second) - 30)
+      File.write!(owner, "")
+      keeper = Task.async(fn -> keep_fresh(owner) end)
 
-      for dir <- [lock, lock <> ".break"] do
-        File.mkdir!(dir)
-        File.touch!(dir, System.os_time(:second) - 30)
-      end
+      assert {:error, message} = Menard.locked(file, fn -> flunk("ran without the lock") end, stale_ms: 1000)
+      assert message =~ "held by another writer"
+      assert File.exists?(owner)
+
+      send(keeper.pid, :stop)
+      Task.await(keeper)
+    end
+
+    test "writers breaking one stale lock and one stale empty lock take it one at a time", %{tmp_dir: dir} do
+      file = write_file(dir, "v10.ex", "x\n")
+      lock = file <> ".menard-lock"
+      File.mkdir!(lock)
+      File.touch!(lock, System.os_time(:second) - 30)
 
       {:ok, counter} = Agent.start_link(fn -> {0, 0} end)
 

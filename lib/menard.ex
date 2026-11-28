@@ -293,11 +293,10 @@ defmodule Menard do
 
   @doc """
   Run `fun` as the one writer of `file` across menard processes: a lock directory beside it (mkdir
-  is atomic) holding its owner's token. A lock older than `:stale_ms` (10 s) is a killed writer's.
-  It is removed under a second lock directory, `.break`, after looking again, so a live lock is never
-  moved or taken for a dead one; only a breaker killed within its few microseconds can leave that
-  one, which is cleared by renaming it away and looking at it again. A writer that cannot get the lock in `:stale_ms` + 2 s returns an error and
-  does not run `fun`.
+  is atomic) holding a file named for its owner's token. A lock older than `:stale_ms` (10 s) is a
+  killed writer's: a waiter removes that one token file by name, then `rmdir`s the lock, which a
+  newer writer's token file makes fail, so a live lock is never taken for a dead one. A writer that
+  cannot get the lock in `:stale_ms` + 2 s returns an error and does not run `fun`.
   """
   @spec locked(String.t(), (-> result), keyword()) :: result | {:error, String.t()} when result: var
   def locked(file, fun, opts \\ []) do
@@ -630,22 +629,11 @@ defmodule Menard do
 
   defp locked(file, fun, stale, deadline) do
     lock = file <> ".menard-lock"
-    token = Integer.to_string(System.unique_integer([:positive]))
+    token = "owner.#{System.os_time(:nanosecond)}-#{System.pid()}-#{System.unique_integer([:positive])}"
 
     case File.mkdir(lock) do
       :ok ->
-        case File.write(Path.join(lock, "owner"), token) do
-          :ok ->
-            try do
-              fun.()
-            after
-              release(lock, token)
-            end
-
-          {:error, reason} ->
-            File.rm_rf(lock)
-            {:error, "cannot be written: lock not taken: #{:file.format_error(reason)}"}
-        end
+        taken(file, fun, stale, deadline, lock, token)
 
       {:error, :eexist} ->
         if System.monotonic_time(:millisecond) < deadline do
@@ -661,8 +649,42 @@ defmodule Menard do
     end
   end
 
+  defp taken(file, fun, stale, deadline, lock, token) do
+    case File.write(Path.join(lock, token), "") do
+      :ok -> sole(file, fun, stale, deadline, lock, token)
+      # a breaker's rmdir took the lock between our mkdir and this write: not ours, take it again
+      {:error, :enoent} -> locked(file, fun, stale, deadline)
+      {:error, reason} -> not_taken(lock, reason)
+    end
+  end
+
+  # Our write may have gone into a newer taker's directory (ours was rmdir'd and made again between
+  # the mkdir and the write); the lock is ours only with no token beside ours, and anyone writing
+  # later sees ours.
+  defp sole(file, fun, stale, deadline, lock, token) do
+    if File.ls(lock) == {:ok, [token]} do
+      held(lock, token, fun)
+    else
+      release(lock, token)
+      Process.sleep(:rand.uniform(10))
+      locked(file, fun, stale, deadline)
+    end
+  end
+
+  defp held(lock, token, fun) do
+    fun.()
+  after
+    release(lock, token)
+  end
+
+  defp not_taken(lock, reason) do
+    File.rmdir(lock)
+    {:error, "cannot be written: lock not taken: #{:file.format_error(reason)}"}
+  end
+
   defp release(lock, token) do
-    if File.read(Path.join(lock, "owner")) == {:ok, token}, do: File.rm_rf(lock)
+    File.rm(Path.join(lock, token))
+    File.rmdir(lock)
   end
 
   defp stale?(lock, stale) do
@@ -672,34 +694,23 @@ defmodule Menard do
     end
   end
 
+  # Nothing here acts on a name it only looked at: the age is the token file's own, the rm names
+  # that one file (no other writer's has its name), and rmdir fails on a lock with any file in it.
+  # A taker's lock emptied between its mkdir and its write is its to take again.
   defp break_stale(lock, stale) do
-    breaking = lock <> ".break"
+    case File.ls(lock) do
+      {:ok, [token]} ->
+        stale?(Path.join(lock, token), stale) and File.rm(Path.join(lock, token)) == :ok and rmdir(lock)
 
-    case File.mkdir(breaking) do
-      :ok ->
-        try do
-          stale?(lock, stale) and match?({:ok, _}, File.rm_rf(lock))
-        after
-          File.rmdir(breaking)
-        end
+      {:ok, []} ->
+        stale?(lock, stale) and rmdir(lock)
 
-      {:error, _} ->
-        clear_guard(breaking, stale)
+      _ ->
+        false
     end
   end
 
-  # A killed breaker's `.break`. Removing it by name could take the fresh one a second waiter made
-  # after the same look, so it is renamed to a name of its own and looked at again: a live guard is
-  # given back.
-  defp clear_guard(breaking, stale) do
-    dead = breaking <> ".dead." <> Integer.to_string(System.unique_integer([:positive]))
-
-    if stale?(breaking, stale) and File.rename(breaking, dead) == :ok do
-      if stale?(dead, stale) or File.rename(dead, breaking) != :ok, do: File.rmdir(dead)
-    end
-
-    false
-  end
+  defp rmdir(lock), do: File.rmdir(lock) == :ok
 
   # a rename ignores the file's own mode: a read-only file stays refused, as File.write was
   defp writable(file) do
