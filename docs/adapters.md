@@ -22,10 +22,10 @@ Everything harness-specific is wiring. The Claude Code plugin is one adapter, no
   `oldText`/`newText`), so an edit that only changes text inside a string passes. Claude Code's
   `PreToolUse` hook is then only payload parsing; another harness's pre-edit hook calls the same
   verb.
-- **The advice is two scripts:** `hooks/shell-edits.sh` (a module a shell command changed) and
-  `hooks/read-hint.sh` (a big module read whole) read Claude Code's hook payload and say their piece
-  on stderr with exit 2; `MENARD_TOOL_PREFIX` names the harness's MCP tools. pi feeds them the same
-  payload shape.
+- **The advice:** in Claude Code, `Menard.Hook` (the `mcp_tool` hooks of `hooks/hooks.json`) says it
+  as `additionalContext`. pi still feeds `hooks/shell-edits.sh` (a module a shell command changed)
+  and `hooks/read-hint.sh` (a big module read whole) the same payload shape; they say their piece on
+  stderr with exit 2, and `MENARD_TOOL_PREFIX` names the harness's MCP tools.
 - **Format after a write:** `menard hook`, the harness's hook payload on stdin (`Menard.Hook`: format, report, credo on the lines changed), or `menard run format --in DIR FILE` alone; both work on a broken host. A harness whose hooks can call an MCP tool calls the server's `hook` tool instead, and starts no process.
 - **MCP:** `menard mcp`, with `MENARD_ROOT` set to the project the harness is working in.
 - **The language server:** `bin/lsp` starts the Elixir LSP on stdio (`MENARD_LSP`: `expert`, the
@@ -38,7 +38,7 @@ Everything harness-specific is wiring. The Claude Code plugin is one adapter, no
 
 | harness | MCP | guard | advice | reference |
 |---|---|---|---|---|
-| Claude Code | the `menard` plugin (.claude-plugin/plugin.json), its tools loaded on demand | none since bench5: the plugin formats instead (`Menard.Hook`, a `mcp_tool` hook into the server) | the hook's report, as `additionalContext` | the plugin's skill |
+| Claude Code | the `menard` plugin (.claude-plugin/plugin.json), its tools loaded on demand | `Menard.Hook` denies `Edit`/`MultiEdit`/`Write` of a parseable `.ex`/`.exs` (for `edit`), and formats what is written (a `mcp_tool` hook into the server) | the hook's report, as `additionalContext` | the plugin's skill |
 | pi | `mcp.json` mcpServers.menard (`mise run install:pi`) | `tool_call` extension → `menard guard` (pi/extension.ts) | `tool_result` → the same scripts (pi/advice.ts) | the skill, wired by install:pi |
 | Cursor, opencode, … | their MCP config | whatever pre-edit hook they have, or none | whatever post-tool hook they have | their rules mechanism |
 

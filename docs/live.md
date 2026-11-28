@@ -1,7 +1,9 @@
 # Menard as a server: "LiveView for Claude Code, if you squint"
 
-Status: design, not built. Written 2026-09-25 from a conversation with Andrew; open questions at
-the bottom.
+Status: written 2026-09-25 as a design; most of it is built (versions, the stages in every writing
+verb's reply, `write/3`, the stale-version check). Not built: a `:diagnostics` stage as described
+in Phase 4: lint and credo findings come back under `lint` and `credo` in the reply. Open
+questions at the bottom.
 
 ## The mapping
 

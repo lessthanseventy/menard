@@ -93,7 +93,8 @@ defmodule Menard.Scripts do
     "Every Elixir file written, by an edit or a shell command, is formatted after with the " <>
       "project's own formatter, and what it changed is said: there is no separate format step. " <>
       "`edit` is for any file: Nix, shell (bash and zsh), Lua, Zig, TypeScript, JavaScript, JSON, " <>
-      "TOML, YAML, GDScript, Python, Go, Rust and C# are parse-checked too, and linted on the " <>
+      "TOML, YAML, GDScript, Python, Go, Rust and C# are parse-checked too, and, where a linter " <>
+      "exists (Nix, shell, TypeScript, JavaScript, JSON, GDScript, Python, Zig), linted on the " <>
       "lines changed. " <>
       "There is no python, perl, ruby or node in this session: a command that runs one is refused. " <>
       instead(menard) <>

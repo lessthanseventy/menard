@@ -43,7 +43,7 @@ defmodule Menard.Verbs.Run do
 
       A `test` of FILE:LINE names what the line ran in `ran`: ExUnit takes the closest test at or
       before it. Every verb answers `failures` in one shape: `{kind, message, at}` — `kind` is `test`, `error`,
-      `warning`, `format` or `credo`, `message` says why, `at` is `file:line`. A test failure adds `name`,
+      `warning`, `format`, `credo`, `compile`, `build`, `e2e`, `excluded`, `lock`, `step` or `timeout`, `message` says why, `at` is `file:line`. A test failure adds `name`,
       `module`, `source` (the test as written) and, for an assertion, `code`, `left`, `right`; past
       the third, a failure is `{kind, name, at, message}` and the `log` has the rest. A failed test
       runs once more: one that passes is in `flaky`, not `failures`. A run whose tests were all

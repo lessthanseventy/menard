@@ -16,7 +16,8 @@ defmodule Mix.Tasks.Menard.Run do
                                           # menard keeps: the files can be edited while it runs
 
   Every verb's `failures` is one shape: `{kind, message, at}`, where `kind` is `test`, `error`,
-  `warning`, `format` or `credo`, `message` says why, and `at` is `file:line` (a file, for `format`). A test
+  `warning`, `format`, `credo`, `compile`, `build`, `e2e`, `excluded`, `lock`, `step` or `timeout`,
+  `message` says why, and `at` is `file:line` (a file, for `format`). A test
   failure adds `name`, `module`, `source` (its body as written) and, for an assertion, `code`,
   `left` and `right`.
 

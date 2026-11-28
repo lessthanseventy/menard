@@ -39,8 +39,10 @@ defmodule Menard.Verbs.Guard do
     Blocked: #{path} is an Elixir module.
 
     A module is edited with menard's verbs — they parse the file, change the tree and parse-check
-    what they write — not with text substitution:
+    what they write — not with text substitution. Text that is no function's body (several
+    replacements, across files) is `edit`:
 
+      #{m} edit --then test -                  SEARCH/REPLACE blocks on stdin, all written or none
       #{m} outline FILE                        what is in the file
       #{m} clause replace|rewrite|delete|insert_after FILE name/arity HEAD [CODE]
       #{m} clause move FILE a/1,b/2,… --to NEW_FILE --delegate    a split: one call per new module
@@ -59,7 +61,8 @@ defmodule Menard.Verbs.Guard do
     Blocked: #{path} is an Elixir module.
 
     A module is edited with menard's MCP tools — they parse the file, change the tree and parse-check
-    what they write — not with text substitution. `file` is relative to the project.
+    what they write — not with text substitution. `file` is relative to the project. Text in
+    several places or files is `#{p}edit {edits: [{file, old, new}, …]}`.
 
       #{p}outline    {file}                                        what is in the file
       #{p}clause     {verb: replace|rewrite|insert_after|delete, file, name_arity, head, code}

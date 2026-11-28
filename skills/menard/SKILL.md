@@ -24,11 +24,13 @@ Elixir (an EEx template under `priv/templates`, which `edit` would refuse as not
   verb as an argument.
 - **pi**: `mcp({ tool: "menard__<tool>", args: {…} })`, the same arguments.
 - **CLI**, where there is no MCP: `menard <tool> <verb> FILE …`, the same fields in order; a
-  wrong call prints the usage. CODE full of quotes goes in a file, passed with `--stdin`. Run it
-  by its path (`<the plugin's directory>/bin/menard`, as menard's own messages name it): a bare
-  `menard` is whichever one the PATH holds first, which in Claude Code is not the plugin's.
+  wrong call prints the usage. CODE full of quotes goes on stdin: `-` in its place, or `--stdin`
+  with the launcher. In Claude Code the session's PATH starts with the plugin's `bin/`, so a bare
+  `menard` is the plugin's; anywhere else run it by its path (`<the plugin's directory>/bin/menard`,
+  as menard's own messages name it), since a bare `menard` is whichever one the PATH holds first.
 
-`file` is relative to the project.
+A relative `file` is from the shell's directory (a `cd` carries to the next call), which in an MCP
+call is the project's root.
 
 ## Which tool
 
@@ -85,6 +87,13 @@ or an `apply` comes back as `kind: "reference"`, which the AST alone cannot see.
 says what answered: the server's name, or which calls the AST's hits leave out while it is still
 indexing or where there
 is none (the CLI keeps none).
+
+Also taken, and not in the table above: `edit --retry N` (CLI: takes refused edit N of the batch
+again, corrected, the rest as they were; `--all` there applies to every block, while MCP's `all` is
+per edit), `outline {verb: "where" | "map"}` (the function a `file:line` is in; every module of the
+project), `outline` with `json: true` (a map, not text), `force` (a write over a file that changed
+since its `version`), `rename` with `versions`, `module {verb: "add" | "layout" | "list"}`, and
+`block {verb: "list"}`.
 
 - **An empty LSP answer in a server's first half-minute is not "no callers".** Until it has
   indexed, a server answers nothing, or a short list. Ask `find` before deleting a function
@@ -148,7 +157,7 @@ line, and a refusal is the same sentence at either.
 
 While you work, `run {verb: "test", args: [FILES]}` with the test files of what you changed; `run
 {verb: "check"}` once, when the change is done. `check` is format, warnings-as-errors and the tests in one JSON line: green, `ok`
-and the counts; red, the failures. Every `run` verb answers `failures` in one shape: `kind` (`test`, `error`, `warning`, `format`, `credo`, and `step`: a precommit step nothing else read, named in `step`), `message`
+and the counts; red, the failures. Every `run` verb answers `failures` in one shape: `kind` (`test`, `error`, `warning`, `format`, `credo`, `compile`, `build` (a Zig build error outside any file), `excluded` (every test excluded by the project's tags), `lock` (a Zig cache lock another process holds), `timeout` (a run or a test that did not finish), `e2e`, and `step`: a precommit step nothing else read, named in `step`), `message`
 (why) and `at` (`file:line`); a test failure adds its `source` and the assertion's `left`/`right`. `mix test`'s own flags pass through `args`, and what they would print is data in the reply: `--slowest 10` answers `slowest`, `--slowest-modules 10` answers `slowest_modules` (either makes ExUnit run one test at a time, so the run is far longer than the suite's). `run {verb: "test", args: [FILE, "--repeat-until-failure", "50"]}` hunts a flake
 and answers with the failing run's `seed`. `run {verb: "e2e"}` runs only the repo's `e2e` mise task (each failing step is `{kind: "e2e", name, screen}`); no such task, it refuses at once. One test or one describe, when you are editing the file
 its line would drift in: go by name, `args: [FILE, "--only", "test:test NAME"]` (inside a describe,
@@ -161,8 +170,10 @@ Outside Elixir, `edit` and `write` work on any file. Nix, shell, Lua, Zig, TypeS
 JSON, TOML, YAML, GDScript, Python, Go, Rust and C# (`.nix`, `.sh`, `.bash`, `.zsh`, `.lua`,
 `.zig`, `.ts`/`.tsx`/`.js`/`.jsx` and their `m`/`c` kin, `.json`/`.jsonc`, `.toml`,
 `.yaml`/`.yml`, `.gd`, `.py`/`.pyi`, `.go`, `.rs`, `.cs`, a script by its shebang) are also
-parse-checked, formatted if already in their formatter's style at HEAD, and linted on the lines
-changed (`lint` in the reply; a tool not installed is named in `skipped`). A file that did not
+parse-checked, formatted if already in their formatter's style at HEAD, and, for Nix, shell,
+TypeScript, JavaScript, JSON, GDScript, Python and Zig (not `.zsh`, Lua, TOML, YAML, Go, Rust or
+C#, which have no linter), linted on the lines changed (`lint` in the reply; a tool not installed
+is named in `skipped`). A file that did not
 parse before the edit (a Helm template named `.yaml`) is not refused for staying so. In a
 repo with no `mix.exs`, `run` and `then` take `check`, `test` and `compile` to its mise task of that name.
 A Zig project (a `build.zig`) with no such task runs `zig build` for them, and answers as mix's

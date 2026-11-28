@@ -23,8 +23,10 @@ defmodule Menard.Verbs.Edit do
       that is not there, or is there twice, refuses the whole call and says which: nothing is
       written unless all of it is. Elixir is parse-checked, and every file formatted with its
       project's formatter: the reply says what the formatter changed, and nothing of what you
-      wrote. Nix and shell are parse-checked too, formatted if already in their formatter's style,
-      and linted on the lines changed (`lint` in the reply). `then` runs `test` (the tests of what it changed, or `test FILE…` those files), `check`
+      wrote. Nix, shell, Lua, Zig, TypeScript, JavaScript, JSON, TOML, YAML, GDScript, Python, Go,
+      Rust and C# are parse-checked too, formatted if already in their formatter's style, and (Nix,
+      shell, TypeScript, JavaScript, JSON, GDScript, Python, Zig) linted on the lines changed
+      (`lint` in the reply). `then` runs `test` (the tests of what it changed, or `test FILE…` those files), `check`
       or `compile` after, its answer in `run`, and credo's findings on the lines changed in `credo`.
       `no_format: true` writes the files as you patched them, no formatter run, for a file whose
       lines must stay where they are.
