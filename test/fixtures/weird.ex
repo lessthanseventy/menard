@@ -309,3 +309,25 @@ defmodule Weird.Templates do
 
   def go, do: @other
 end
+
+# combining marks and emoji before a node on the same line, and the three macros the rest lacks
+defmodule Weird.Hooks do
+  @moduledoc "é and 👩‍👩‍👧 in a moduledoc"
+
+  defmacro __using__(_opts), do: quote(do: @before_compile(Weird.Hooks))
+
+  @on_definition Weird.Hooks
+  @before_compile Weird.Hooks
+
+  def __on_definition__(_env, _kind, _name, _args, _guards, _body), do: :ok
+  defmacro __before_compile__(_env), do: nil
+
+  def combining, do: {"é", :a, "🇳🇴", :b}
+  def emoji, do: {"👩‍👩‍👧", :c, 1}
+  def after_emoji, do: "😀" <> "x"
+
+  def overridden(a), do: a
+  defoverridable overridden: 1
+
+  def overridden(a), do: {:over, super(a)}
+end
