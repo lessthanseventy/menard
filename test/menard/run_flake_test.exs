@@ -75,8 +75,14 @@ defmodule Menard.RunFlakeTest do
     end
     """)
 
-    assert %{ok: false, flaky: [%{name: "once", at: "test/flaky_test.exs:6"}], failures: [%{name: "broken"}]} =
-             Run.lean(Run.result(dir, "test", []))
+    assert %{
+             ok: false,
+             flaky: [%{name: "once", at: "test/flaky_test.exs:6", message: why}],
+             failures: [%{name: "broken"}]
+           } = Run.lean(Run.result(dir, "test", []))
+
+    # why it failed the first time is in no later run
+    assert why =~ "got true"
 
     # every failure passing on its rerun: green, the flakes named
     File.rm!(Path.join(dir, "test/ran"))

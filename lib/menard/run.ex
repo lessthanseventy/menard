@@ -556,7 +556,10 @@ defmodule Menard.Run do
         failures: stood,
         exit: if(stood == [], do: 0, else: first.exit)
     }
-    |> Map.put(:flaky, if(flaked != [], do: Enum.map(flaked, &Map.take(&1, [:name, :at]))))
+    |> Map.put(
+      :flaky,
+      if(flaked != [], do: Enum.map(flaked, &Map.take(&1, [:name, :at, :message, :left, :right])))
+    )
   end
 
   defp flakes(first, _again), do: first
