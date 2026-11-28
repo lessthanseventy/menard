@@ -162,7 +162,7 @@ defmodule Menard.Source do
     if String.contains?(source, "\r\n") do
       source
       |> String.replace("\r\n", "\n")
-      |> patch_lf(patches)
+      |> patch_lf(Enum.map(patches, &%{&1 | change: String.replace(&1.change, "\r\n", "\n")}))
       |> String.replace("\n", "\r\n")
     else
       patch_lf(source, patches)
