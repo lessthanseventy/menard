@@ -309,10 +309,13 @@ defmodule Menard.WriteReplyTest do
       Task.await(keeper)
     end
 
-    test "writers breaking one stale lock and one stale empty lock take it one at a time", %{tmp_dir: dir} do
+    test "writers breaking a killed writer's stale token file take it one at a time", %{tmp_dir: dir} do
       file = write_file(dir, "v10.ex", "x\n")
       lock = file <> ".menard-lock"
+      dead = Path.join(lock, "owner.dead")
       File.mkdir!(lock)
+      File.write!(dead, "")
+      File.touch!(dead, System.os_time(:second) - 30)
       File.touch!(lock, System.os_time(:second) - 30)
 
       {:ok, counter} = Agent.start_link(fn -> {0, 0} end)
