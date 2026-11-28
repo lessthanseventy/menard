@@ -311,14 +311,14 @@ defmodule Menard.Run.Zig do
   end
 
   defp left_behind?(entry) do
-    case File.read_link("/proc/#{entry}/cwd") do
+    case proc_link("/proc/#{entry}/cwd") do
       {:ok, cwd} -> cwd =~ ~r{/menard-zigc-[^/]* \(deleted\)$} or orphan_compiler?(entry)
       {:error, _} -> false
     end
   end
 
   defp orphan_compiler?(entry) do
-    with {:ok, cmdline} <- File.read("/proc/#{entry}/cmdline"),
+    with {:ok, cmdline} <- proc_read("/proc/#{entry}/cmdline"),
          [exe | args] <- String.split(cmdline, <<0>>, trim: true),
          true <- Path.basename(exe) == "zig" and "--listen=-" in args do
       adopted?(parent(entry))
@@ -330,7 +330,7 @@ defmodule Menard.Run.Zig do
   # an orphan goes to the nearest subreaper, which in a systemd session is the user's manager, not init
   defp adopted?(1), do: true
   defp adopted?(nil), do: false
-  defp adopted?(pid), do: File.read("/proc/#{pid}/comm") == {:ok, "systemd\n"}
+  defp adopted?(pid), do: proc_read("/proc/#{pid}/comm") == {:ok, "systemd\n"}
 
   defp parent(pid) do
     case stat(pid) do
@@ -341,7 +341,7 @@ defmodule Menard.Run.Zig do
 
   # the fields after `(comm)`, which may itself hold spaces
   defp stat(pid) do
-    case File.read("/proc/#{pid}/stat") do
+    case proc_read("/proc/#{pid}/stat") do
       {:ok, text} -> text |> String.split(") ") |> List.last() |> String.split(" ")
       {:error, _} -> nil
     end
@@ -378,7 +378,7 @@ defmodule Menard.Run.Zig do
   # waiter => holder, from /proc/locks: a waiter's line is its holder's number with `->`
   defp lock_waits do
     locks =
-      case File.read("/proc/locks") do
+      case proc_read("/proc/locks") do
         {:ok, text} -> Regex.scan(~r/^(\d+): (-> )?\S+\s+\S+\s+\S+\s+(\d+) /m, text)
         {:error, _} -> []
       end
@@ -416,8 +416,8 @@ defmodule Menard.Run.Zig do
 
   defp descendants(pid) do
     children =
-      for task <- Path.wildcard("/proc/#{pid}/task/*/children"),
-          {:ok, text} <- [File.read(task)],
+      for task <- proc_ls("/proc/#{pid}/task"),
+          {:ok, text} <- [proc_read("/proc/#{pid}/task/#{task}/children")],
           child <- String.split(text, " ", trim: true),
           do: String.to_integer(child)
 
@@ -425,7 +425,7 @@ defmodule Menard.Run.Zig do
   end
 
   defp cwd(pid) do
-    case File.read_link("/proc/#{pid}/cwd") do
+    case proc_link("/proc/#{pid}/cwd") do
       {:ok, cwd} -> cwd
       {:error, _} -> nil
     end
@@ -443,7 +443,7 @@ defmodule Menard.Run.Zig do
   end
 
   defp command(pid) do
-    case File.read("/proc/#{pid}/cmdline") do
+    case proc_read("/proc/#{pid}/cmdline") do
       {:ok, cmdline} ->
         cmdline |> String.split(<<0>>, trim: true) |> Enum.take(2) |> Enum.map_join(" ", &Path.basename/1)
 
@@ -458,9 +458,19 @@ defmodule Menard.Run.Zig do
     for file <- Path.wildcard(Path.join(dir, "{src,test}/**/*.zig")), do: Path.relative_to(file, dir)
   end
 
-  defp proc_entries do
-    case File.ls("/proc") do
-      {:ok, entries} -> entries
+  defp proc_entries, do: proc_ls("/proc")
+
+  # /proc read in the calling process: `File` queues every call behind the VM's one file server, and
+  # a scan of every process on a busy machine, behind an async suite's file calls, took minutes
+  defp proc_read(path), do: :prim_file.read_file(path)
+
+  defp proc_link(path) do
+    with {:ok, link} <- :prim_file.read_link(path), do: {:ok, to_string(link)}
+  end
+
+  defp proc_ls(path) do
+    case :prim_file.list_dir(path) do
+      {:ok, entries} -> Enum.map(entries, &to_string/1)
       {:error, _} -> []
     end
   end
