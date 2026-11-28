@@ -310,6 +310,7 @@ defmodule Menard.RunZigTest do
       theirs =
         Port.open({:spawn_executable, System.find_executable("sh")}, [
           :exit_status,
+          env: [{~c"MENARD_RUN", false}],
           args: ["-c", ~s(cd "$1" && rm -rf "$1" && exec sleep 300), "sh", unmarked_dir]
         ])
 
@@ -358,7 +359,7 @@ defmodule Menard.RunZigTest do
       end
 
       orphan = spawn_orphan.([{"MENARD_RUN", "1"}], pid_file)
-      theirs = spawn_orphan.([], Path.join(dir, "theirs"))
+      theirs = spawn_orphan.([{"MENARD_RUN", nil}], Path.join(dir, "theirs"))
 
       runner =
         Port.open({:spawn_executable, zig}, [:exit_status, args: ["-c", "sleep 300; :", "zig", "--listen=-"]])
