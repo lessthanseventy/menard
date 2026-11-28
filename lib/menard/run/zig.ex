@@ -67,7 +67,8 @@ defmodule Menard.Run.Zig do
         fn ->
           Menard.host_cmd(dir, ["zig", "build"] ++ steps ++ ["--summary", "all" | args],
             timeout: left,
-            label: ran
+            label: ran,
+            slot: true
           )
         end
       )
@@ -309,7 +310,7 @@ defmodule Menard.Run.Zig do
 
   defp zig(%{dir: dir} = run, args, label) do
     left = if at = run.deadline, do: max(at - System.monotonic_time(:millisecond), 1_000)
-    Menard.host_cmd(dir, ["zig" | args], timeout: left, label: label)
+    Menard.host_cmd(dir, ["zig" | args], timeout: left, label: label, slot: true)
   end
 
   defp left_behind?(entry) do

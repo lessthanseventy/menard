@@ -10,6 +10,7 @@ defmodule Menard.Run do
   alias Menard.Run.Lint
   alias Menard.Run.Lock
   alias Menard.Run.Output
+  alias Menard.Run.Slot
   alias Menard.Run.Zig
 
   @keep 40
@@ -52,7 +53,8 @@ defmodule Menard.Run do
           verb(run, verb, args)
       end
 
-    if File.exists?(run.log), do: Map.put(reply, :log, run.log), else: reply
+    reply = if File.exists?(run.log), do: Map.put(reply, :log, run.log), else: reply
+    if waited = Slot.take_waited(), do: Map.put(reply, :waited_s, waited), else: reply
   end
 
   @doc """
@@ -616,7 +618,7 @@ defmodule Menard.Run do
     {env, host} = Keyword.pop(host, :env, [])
     # the session's id or MENARD_ROOT, set, has every MCP call in the run resolve by the session's directory
     env = [{"MIX_ENV", nil}, {"CLAUDE_CODE_SESSION_ID", nil}, {"MENARD_ROOT", nil} | env]
-    {out, status} = Menard.host_mix(run.dir, args, [env: env, timeout: left] ++ host)
+    {out, status} = Menard.host_mix(run.dir, args, [env: env, timeout: left, slot: true] ++ host)
     File.write!(run.log, "$ mix #{Enum.join(args, " ")}\n#{out}\n", [:append])
     # uncoloured, once, for every parser: `config :elixir, :ansi_enabled, true` colours ExUnit's
     # report even into this pipe, and `mix format --check-formatted` colours its list anyway
@@ -678,7 +680,12 @@ defmodule Menard.Run do
       left = if at = run.deadline, do: max(at - System.monotonic_time(:millisecond), 1_000)
 
       cmd = fn ->
-        Menard.host_cmd(dir, [mise, "run", verb | args], timeout: left, label: "mise run #{verb}", env: env)
+        Menard.host_cmd(dir, [mise, "run", verb | args],
+          timeout: left,
+          label: "mise run #{verb}",
+          env: env,
+          slot: true
+        )
       end
 
       {{out, status}, stuck} = if zig?(dir), do: Zig.watched(dir, cmd), else: {cmd.(), []}

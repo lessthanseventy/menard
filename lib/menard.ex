@@ -10,6 +10,8 @@ defmodule Menard do
   `--in DIR` (default: the caller's directory).
   """
 
+  alias Menard.Run.Slot
+
   @first ~w(ok did tests failed)
 
   @last ~w(file version log)
@@ -196,18 +198,26 @@ defmodule Menard do
   `[exe | args]` run in `dir` on the host's toolchain, as `host_mix/3` runs its mix: `elixir` for
   the formatter, which must not evaluate the host's `mix.exs`. `timeout:` is its deadline in ms;
   past it the process is killed and the status is 124 (137 when it would not stop); `label:` names
-  it in the line that says so.
+  it in the line that says so. `slot: true` starts it behind the machine's job pool (`Menard.Run.Slot`).
   """
   @spec host_cmd(String.t(), [String.t(), ...], keyword()) :: {String.t(), non_neg_integer()}
   def host_cmd(dir, [exe | args], opts \\ []) do
     {timeout, opts} = Keyword.pop(opts, :timeout)
     {label, opts} = Keyword.pop(opts, :label, exe)
+    {slot?, opts} = Keyword.pop(opts, :slot, false)
     opts = Keyword.merge([cd: dir, stderr_to_stdout: true], opts)
     opts = Keyword.update(opts, :env, [{"MENARD_RUN", "1"}], &[{"MENARD_RUN", "1"} | &1])
 
     case host_argv(dir, [exe | args]) do
-      {:refused, why} -> {"menard: #{why}\n", 1}
-      {argv, note} -> run_host(argv, opts, timeout, label, note)
+      {:refused, why} ->
+        {"menard: #{why}\n", 1}
+
+      {argv, note} when slot? ->
+        {out, status} = run_host(Slot.wrap(argv), opts, timeout, label, note)
+        {Slot.strip(out), status}
+
+      {argv, note} ->
+        run_host(argv, opts, timeout, label, note)
     end
   end
 
