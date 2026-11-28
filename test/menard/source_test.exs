@@ -120,6 +120,15 @@ defmodule Menard.SourceTest do
       assert done - start < 20_000_000
     end
 
+    test "patch on a CRLF file lands on the range's own line and keeps the CRLFs" do
+      src = "a = 1\r\nb = 2\r\nc = 3\r\nd = 4\r\n"
+      {:ok, ast} = Source.parse(src)
+      {:__block__, _, [_, b, _, _]} = ast
+      range = Source.range(b, src)
+
+      assert Source.patch(src, range, "b = 20") == "a = 1\r\nb = 20\r\nc = 3\r\nd = 4\r\n"
+    end
+
     test "render is Sourceror's to_string, reading no .formatter.exs of the cwd's" do
       # Sourceror reads the cwd's .formatter.exs through Mix.Tasks.Format on every call, and under
       # load that stalls

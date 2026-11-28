@@ -157,8 +157,17 @@ defmodule Menard.Source do
   @spec patch(String.t(), [%{range: Sourceror.Range.t(), change: String.t()}]) :: String.t()
   def patch(source, []), do: source
 
-  def patch(source, patches),
-    do: Sourceror.patch_string(source, Enum.map(patches, &Map.put(&1, :preserve_indentation, false)))
+  def patch(source, patches) do
+    # Sourceror's newline split matches "\r" before "\r\n", so a CRLF counts as two lines
+    if String.contains?(source, "\r\n") do
+      source
+      |> String.replace("\r\n", "\n")
+      |> patch_lf(patches)
+      |> String.replace("\n", "\r\n")
+    else
+      patch_lf(source, patches)
+    end
+  end
 
   @doc "`source` without lines `a` through `b` (1-based, inclusive)."
   @spec delete_lines(String.t(), pos_integer(), pos_integer()) :: String.t()
@@ -441,4 +450,7 @@ defmodule Menard.Source do
   end
 
   defp excerpt(_content, _line), do: ""
+
+  defp patch_lf(source, patches),
+    do: Sourceror.patch_string(source, Enum.map(patches, &Map.put(&1, :preserve_indentation, false)))
 end
