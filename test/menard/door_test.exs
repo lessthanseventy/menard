@@ -249,6 +249,21 @@ defmodule Menard.DoorTest do
     assert Menard.Door.served() == 1
   end
 
+  test "a door directory or file that is not the user's is not used: the verb runs in its own VM", ctx do
+    start_supervised!({Menard.Door, key: System.pid(), dir: ctx.tmp})
+    stub = Path.join(ctx.dir, "stub")
+    File.mkdir_p!(stub)
+    File.write!(Path.join(stub, "id"), "#!/bin/sh\necho 4242\n")
+    File.chmod!(Path.join(stub, "id"), 0o755)
+    foreign = Path.join(Path.dirname(ctx.tmp), "menard-4242")
+    File.rename!(ctx.tmp, foreign)
+    env = [{"PATH", stub <> ":" <> System.get_env("PATH")} | ctx.env]
+
+    assert {out, 0} = edit(ctx.dir, env)
+    assert out =~ ~r/^\{"did":"edit a.ex: 1 replacement"/
+    assert Menard.Door.served() == 0
+  end
+
   test "a door another build of menard opened is not used: the verb runs in this build's VM", ctx do
     start_supervised!({Menard.Door, key: System.pid(), dir: ctx.tmp})
     file = Path.join(ctx.tmp, "menard-door-#{System.pid()}")

@@ -18,6 +18,7 @@ fi
 
 doors="${TMPDIR:-/tmp}/menard-$(id -u)"
 door="$doors/menard-door-$session"
+mine() { [[ -n "$(find "$1" -maxdepth 0 -user "$(id -u)" 2>/dev/null)" ]]; }
 # a session whose id changed under its server (`/clear`): the door is under the harness's pid too
 p=$PPID
 while [[ ! -r "$door" && -n "$p" && "$p" -gt 1 ]]; do
@@ -37,7 +38,7 @@ alive() {
     read -t 2 -r greeting <&3 && read -t 2 -r answer <&3 && [[ "$greeting" == menard && -n "$answer" && "$answer" != 1 ]]
   ) 2>/dev/null
 }
-[[ -r "$door" ]] && alive "$door" && exit 0
+[[ -r "$door" ]] && mine "$doors" && mine "$door" && alive "$door" && exit 0
 
 touch "$said"
 read -r -d '' ctx <<TEXT

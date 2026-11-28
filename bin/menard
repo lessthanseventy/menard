@@ -137,11 +137,14 @@ set -- ${args[@]+"${args[@]}"}
 door_stdin=
 door_stdin_read=0
 connect() { exec 3<>"/dev/tcp/127.0.0.1/$1"; }
+# a door of another user's is theirs to point anywhere: only the user's own directory and file are read
+mine() { [[ -n "$(find "$1" -maxdepth 0 -user "$(id -u)" 2>/dev/null)" ]]; }
 door() {
   case "$verb" in run | mcp | hook | guard | version | help | map) return 1 ;; esac
   [[ "$MENARD_CWD" == "$PWD" || "$MENARD_CWD" == "$PWD/"* ]] && return 1
   local p=$PPID file='' port token hello a len out err status doors
   doors="${TMPDIR:-/tmp}/menard-$(id -u)"
+  mine "$doors" || return 1
   [[ -n "${CLAUDE_CODE_SESSION_ID:-}" && -r "$doors/menard-door-$CLAUDE_CODE_SESSION_ID" ]] &&
     file="$doors/menard-door-$CLAUDE_CODE_SESSION_ID"
   while [[ -z "$file" && -n "$p" && "$p" -gt 1 ]]; do
@@ -152,7 +155,7 @@ door() {
       p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ')
     fi
   done
-  [[ -n "$file" && -r "$file" ]] || return 1
+  [[ -n "$file" && -r "$file" ]] && mine "$file" || return 1
   port=$(head -n1 "$file")
   [[ "$port" =~ ^[0-9]+$ ]] || return 1
   # another checkout's server (the installed plugin's, for a dev checkout run from a project) would
