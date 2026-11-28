@@ -18,6 +18,7 @@ defmodule Menard.Verbs.Outline do
   def noun do
     %{
       name: "outline",
+      usage: "mix menard.outline [--json] FILE...",
       doc: """
       A file as an outline (`file`): modules, defs with arity/kind/head/spec/doc and a component's
       attr/slot lines, line spans, and a

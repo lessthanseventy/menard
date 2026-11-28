@@ -32,7 +32,7 @@ defmodule Mix.Tasks.Menard.Find do
         )
 
       _ ->
-        usage("mix menard.find (calls TARGET|defs NAME[/ARITY]|aliases MOD) [--json] FILE...")
+        usage(Verbs.Find.noun().usage)
     end
   end
 

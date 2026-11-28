@@ -36,11 +36,7 @@ defmodule Mix.Tasks.Menard.Deps do
         answer(Verbs.Deps.run(%{verb: "refs", file: file, name_arity: name_arity, module: opts[:module]}))
 
       _ ->
-        usage(
-          "mix menard.deps FILE name/arity [--module Mod]        what a function references\n" <>
-            "       mix menard.deps add [--in DIR] SPEC|NAME              a dependency, fetched and compiled\n" <>
-            "       mix menard.deps upgrade [--in DIR] [APPS] [--to REQ]  updated, with its upgraders"
-        )
+        usage(Verbs.Deps.noun().usage)
     end
   end
 end

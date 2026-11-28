@@ -60,6 +60,20 @@ defmodule Menard.HelpTest do
     assert why =~ "no verb nope"
   end
 
+  test "a verb with a hand-written task lists its calls and flags too" do
+    for {verb, flag} <- [
+          {"run", "--committed"},
+          {"find", "--json"},
+          {"edit", "--retry"},
+          {"deps", "--in"},
+          {"outline", "--json"}
+        ] do
+      assert {:ok, %{text: text}} = Help.run(%{verb: verb})
+      assert text =~ "calls:", "#{verb} --help lists no calls"
+      assert text =~ flag, "#{verb} --help does not name #{flag}"
+    end
+  end
+
   test "a verb named in an example's call is one its noun takes" do
     for verbs <- Noun.modules(), noun = Noun.of(verbs), noun[:cli], noun.name in Help.verbs() do
       {:ok, %{text: text}} = Help.run(%{verb: noun.name})

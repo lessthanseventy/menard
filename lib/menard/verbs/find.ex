@@ -12,6 +12,7 @@ defmodule Menard.Verbs.Find do
   def noun do
     %{
       name: "find",
+      usage: "mix menard.find (calls TARGET|defs NAME[/ARITY]|aliases MOD) [--json] FILE...",
       doc: """
       grep that knows the code: `kind` is `calls` (target: "fun" or "Mod.fun", alias-aware), `defs`
       (target: "name" or "name/arity") or `aliases` (target: "Mod.Sub"). Strings and comments never

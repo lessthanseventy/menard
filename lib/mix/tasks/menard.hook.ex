@@ -16,11 +16,11 @@ defmodule Mix.Tasks.Menard.Hook do
   def run([]) do
     case JSON.decode(IO.read(:stdio, :eof)) do
       {:ok, %{} = payload} -> say(Verbs.Hook.run(%{payload: payload}))
-      _ -> usage("mix menard.hook < PAYLOAD (the harness's hook payload, a JSON object)")
+      _ -> usage(Menard.Verbs.Hook.noun().usage)
     end
   end
 
-  def run(_argv), do: usage("mix menard.hook < PAYLOAD (the harness's hook payload, a JSON object)")
+  def run(_argv), do: usage(Menard.Verbs.Hook.noun().usage)
 
   defp say({:ok, %{context: text, event: event}}), do: IO.puts(JSON.encode!(Menard.Hook.context(text, event)))
 

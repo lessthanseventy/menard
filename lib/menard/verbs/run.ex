@@ -17,6 +17,8 @@ defmodule Menard.Verbs.Run do
   def noun do
     %{
       name: "run",
+      usage:
+        "mix menard.run [--in DIR] [--committed] (check [--strict]|test [FILE[:LINE]] [MIX TEST FLAGS]|format [FILES]|compile|credo [FILES] [--strict] [--changed]|e2e [--only REGEX])",
       doc: """
       In a directory with no mix.exs, `check`, `test` and `compile` run its mise task of that name
       and answer with its tail; with a build.zig and no such task, `zig build` (`test`, and for `check`

@@ -30,8 +30,7 @@ defmodule Mix.Tasks.Menard.Edit do
 
   import Menard.CLI
 
-  @usage "mix menard.edit [--then test [FILE…]|check|compile] [--all] [--no-format] [--retry N] BLOCKS   (BLOCKS of `-` reads stdin)\n" <>
-           "       a block: FILE, `<<<<<<< SEARCH`, the text to find, `=======`, the text to put there, `>>>>>>> REPLACE`"
+  @usage Menard.Verbs.Edit.noun().usage
 
   @impl true
   def run([flag | _]) when flag in ["--help", "-h"], do: Menard.CLI.help("edit")

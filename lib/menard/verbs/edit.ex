@@ -12,6 +12,9 @@ defmodule Menard.Verbs.Edit do
   def noun do
     %{
       name: "edit",
+      usage:
+        "mix menard.edit [--then test [FILE…]|check|compile] [--all] [--no-format] [--retry N] BLOCKS   (BLOCKS of `-` reads stdin)\n" <>
+          "       a block: FILE, `<<<<<<< SEARCH`, the text to find, `=======`, the text to put there, `>>>>>>> REPLACE`",
       doc: """
       Replace text, several times and in several files, in ONE call: what you would write a
       script for (`s.replace(old, new)`, file after file). `edits` is a list of `{file, old,

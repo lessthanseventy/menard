@@ -43,9 +43,7 @@ defmodule Mix.Tasks.Menard.Run do
         finish(Verbs.Run.run(%{verb: verb, args: rest, dir: dir, committed: committed}))
 
       _ ->
-        usage(
-          "mix menard.run [--in DIR] [--committed] (check [--strict]|test [FILE[:LINE]] [MIX TEST FLAGS]|format [FILES]|compile|credo [FILES] [--strict] [--changed]|e2e [--only REGEX])"
-        )
+        usage(Verbs.Run.noun().usage)
     end
   end
 

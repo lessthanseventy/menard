@@ -21,7 +21,9 @@ defmodule Menard.Verbs.Noun do
   with none) and the arguments that follow it, in order: a field, `{:optional, field}` last, or
   `{:rest, field}` for every argument left. Every field is also a flag (`--name-arity`), its type
   the field's; `flags` names the ones that differ, `flag: {type, field}`. `stdin` lists the fields
-  that read stdin when given as `-`.
+  that read stdin when given as `-`. A noun with a hand-written mix task has no `cli`; its `usage`
+  (the text `--help` lists as `calls:` and the task raises on a call it does not take) is the one
+  place its flags are named.
   """
 
   alias Menard.Verbs
@@ -33,6 +35,7 @@ defmodule Menard.Verbs.Noun do
           required(:doc) => String.t(),
           required(:fields) => [field()],
           optional(:deadline) => pos_integer(),
+          optional(:usage) => String.t(),
           optional(:cli) => %{
             required(:shapes) => [shape()],
             optional(:flags) => keyword(),

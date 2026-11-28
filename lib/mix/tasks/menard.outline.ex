@@ -16,7 +16,7 @@ defmodule Mix.Tasks.Menard.Outline do
 
   def run(argv) do
     {opts, files} = options(argv, json: :boolean)
-    if files == [], do: usage("mix menard.outline [--json] FILE...")
+    if files == [], do: usage(Verbs.Outline.noun().usage)
 
     # every file that parses is outlined; one that does not fails the verb, or a caller going by
     # the exit status took a file it never got for one with nothing in it

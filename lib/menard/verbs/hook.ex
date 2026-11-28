@@ -13,6 +13,7 @@ defmodule Menard.Verbs.Hook do
   def noun do
     %{
       name: "hook",
+      usage: "mix menard.hook < PAYLOAD (the harness's hook payload, a JSON object)",
       doc: """
       The harness calls this after a tool ran, not you: it formats the Elixir files the call wrote and
       answers with what the formatter changed.

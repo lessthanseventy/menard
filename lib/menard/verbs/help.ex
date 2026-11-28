@@ -108,6 +108,7 @@ defmodule Menard.Verbs.Help do
   end
 
   defp shapes(%{cli: _} = noun), do: "calls:\n  " <> Menard.CLI.as_run(Noun.usage(noun)) <> "\n\n"
+  defp shapes(%{usage: usage}), do: "calls:\n  " <> Menard.CLI.as_run(usage) <> "\n\n"
   defp shapes(_noun), do: ""
 
   # as a project's dependency there is no bin/menard, and a mix task takes no --help
