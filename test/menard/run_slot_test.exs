@@ -84,10 +84,14 @@ defmodule Menard.RunSlotTest do
       pool = Path.join(dir, "pool")
       System.put_env("JOB_SLOT_DIR", pool)
       System.put_env("JOB_SLOTS", "1")
+      # a suite run behind a slot (`run check` itself) inherits JOB_SLOT, and the pool skips its wait
+      held = System.get_env("JOB_SLOT")
+      System.delete_env("JOB_SLOT")
 
       on_exit(fn ->
         System.delete_env("JOB_SLOT_DIR")
         System.delete_env("JOB_SLOTS")
+        if held, do: System.put_env("JOB_SLOT", held)
       end)
 
       holder = Task.async(fn -> System.cmd("job-slot", ["sleep", "4"], env: [{"JOB_SLOT", nil}]) end)
