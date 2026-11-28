@@ -3,7 +3,7 @@
 # under tmp/ assert shfmt's own defaults
 root = true
 
-[{hooks,eval/pile}/*.sh]
+[{hooks,pi/hooks,eval/pile}/*.sh]
 indent_style = space
 indent_size = 2
 

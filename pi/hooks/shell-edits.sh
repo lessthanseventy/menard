@@ -17,8 +17,8 @@ p=${MENARD_TOOL_PREFIX:-mcp__plugin_menard_menard__}
 mark=$(session_file shell-edits)
 
 if [[ "$event" == "PreToolUse" ]]; then
-	touch "$mark"
-	exit 0
+  touch "$mark"
+  exit 0
 fi
 
 [[ -f "$mark" ]] || exit 0
@@ -27,9 +27,9 @@ cmd=$(jq -r '.tool_input.command // empty' <<<"$payload")
 grep -qE '(^|[[:space:];&|/])(menard|git)[[:space:]]|mix[[:space:]]+format' <<<"$cmd" && exit 0
 
 changed=$(find "$dir" "${prune[@]}" \
-	\( -name '*.ex' -o -name '*.exs' \) -newer "$mark" -print0 2>/dev/null |
-	xargs -0 -r grep -lE '^[[:space:]]*defmodule\b' 2>/dev/null |
-	while IFS= read -r f; do printf '%s\n' "${f#"$dir"/}"; done)
+  \( -name '*.ex' -o -name '*.exs' \) -newer "$mark" -print0 2>/dev/null |
+  xargs -0 -r grep -lE '^[[:space:]]*defmodule\b' 2>/dev/null |
+  while IFS= read -r f; do printf '%s\n' "${f#"$dir"/}"; done)
 [[ -n "$changed" ]] || exit 0
 
 cat >&2 <<MSG
