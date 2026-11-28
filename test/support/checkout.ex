@@ -17,7 +17,7 @@ defmodule Menard.Test.Checkout do
     dev = Path.join(@root, "_build/dev")
 
     # a gate's worktree runs the test env and may carry no dev build: compile one in the copy
-    if File.dir?(dev), do: cp_a!(dev, Path.join(copy, "_build/dev")), else: compile_dev!(copy)
+    if File.dir?(dev), do: copy_dev!(dev, Path.join(copy, "_build/dev")), else: compile_dev!(copy)
     copy
   end
 
@@ -65,6 +65,16 @@ defmodule Menard.Test.Checkout do
     case System.cmd("mix", ["compile"], cd: copy, env: [{"MIX_ENV", "dev"}], stderr_to_stdout: true) do
       {_, 0} -> :ok
       {out, status} -> flunk("MIX_ENV=dev mix compile in #{copy} exited #{status}: #{out}")
+    end
+  end
+
+  # without bin/menard's `.menard-last-ebin.PID`: a build running in this checkout makes and removes
+  # it, and `cp -a` of a file that vanished mid-copy exits 1
+  defp copy_dev!(dev, dest) do
+    File.mkdir_p!(dest)
+
+    for entry <- File.ls!(dev), not String.starts_with?(entry, ".menard-last-ebin.") do
+      cp_a!(Path.join(dev, entry), Path.join(dest, entry))
     end
   end
 end
