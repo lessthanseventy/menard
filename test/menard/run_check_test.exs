@@ -4,6 +4,7 @@ defmodule Menard.RunCheckTest do
   use ExUnit.Case, async: true
 
   alias Menard.Run
+  alias Menard.Run.Lock
   alias Menard.Test.Host
 
   # real mix runs in a tmp project, stretched by the box's load (see Menard.RunTest)
@@ -176,7 +177,6 @@ defmodule Menard.RunCheckTest do
 
   @tag :tmp_dir
   test "a run still held past this one's deadline is said, nothing run and the lock left", %{tmp_dir: dir} do
-    Host.mix_project(dir, :outwaited)
     lock = Path.join(dir, "_build/.menard-check.lock")
     File.mkdir_p!(Path.dirname(lock))
 
@@ -184,7 +184,12 @@ defmodule Menard.RunCheckTest do
     {:os_pid, pid} = Port.info(holder, :os_pid)
     File.write!(lock, to_string(pid))
 
-    assert %{ok: false, failures: [%{message: message}]} = Run.result(dir, "check", [], timeout: 1_500)
+    past = System.monotonic_time(:millisecond) - 1
+    ran = fn -> flunk("ran beside a held lock") end
+
+    assert %{ok: false, failures: [%{message: message}]} =
+             Lock.one_at_a_time(%{dir: dir, deadline: past}, ran)
+
     assert message =~ "another run"
     assert File.read!(lock) == to_string(pid)
     Port.close(holder)

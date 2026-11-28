@@ -49,13 +49,13 @@ defmodule Menard.HostMixTest do
     assert out =~ ":eof"
   end
 
-  test "a deadline a millisecond short of a second is that second, not one less", %{tmp_dir: dir} do
+  test "a deadline a millisecond short of a second is that second, not one less" do
     # a verb's deadline is what is left of it when each mix starts: 10_000ms given, 9_999 left a
     # millisecond later, and the kill came at 9s
-    Host.mix_project(dir, :waits)
-
-    {out, _status} = Menard.host_mix(dir, ["run", "-e", "Process.sleep(:infinity)"], timeout: 1_999)
-    assert out =~ "did not finish in 2s"
+    assert Menard.deadline_secs(9_999) == 10
+    assert Menard.deadline_secs(1_999) == 2
+    assert Menard.deadline_secs(1_000) == 1
+    assert Menard.deadline_secs(1) == 1
   end
 
   test "an orphan that holds the output pipe does not hold the command: it returns with its output", %{

@@ -211,6 +211,13 @@ defmodule Menard do
   end
 
   @doc """
+  A deadline in ms as the whole seconds `timeout` is given: the nearest, at least one. Rounded down,
+  10_000ms given and 9_999 left a millisecond later was 9s.
+  """
+  @spec deadline_secs(non_neg_integer()) :: pos_integer()
+  def deadline_secs(ms), do: max(div(ms + 500, 1000), 1)
+
+  @doc """
   `term` as JSON can carry it. JSON has no tuple, and the library answers with them (`lines: {3, 9}`):
   encoding one crashed the MCP tool call and `outline --json` alike.
 
@@ -398,8 +405,7 @@ defmodule Menard do
   defp bounded_cmd(exe, argv, opts, nil, _label), do: System.cmd(exe, argv, opts)
 
   defp bounded_cmd(exe, argv, opts, ms, label) do
-    # to the nearest second: rounded down, 10_000ms given and 9_999 left a millisecond later was 9s
-    secs = max(div(ms + 500, 1000), 1)
+    secs = deadline_secs(ms)
 
     case System.find_executable("timeout") do
       nil ->
