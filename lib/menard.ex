@@ -273,6 +273,20 @@ defmodule Menard do
     end
   end
 
+  @doc """
+  Run `fun` as the one writer of `file` across menard processes: a lock directory beside it (mkdir
+  is atomic) holding its owner's token. A lock older than `:stale_ms` (10 s) is a killed writer's.
+  It is removed under a second lock directory, `.break`, after looking again, so a live lock is never
+  moved or taken for a dead one; only a breaker killed within its few microseconds can leave that
+  one to be waited out. A writer that cannot get the lock in `:stale_ms` + 2 s returns an error and
+  does not run `fun`.
+  """
+  @spec locked(String.t(), (-> result), keyword()) :: result | {:error, String.t()} when result: var
+  def locked(file, fun, opts \\ []) do
+    stale = Keyword.get(opts, :stale_ms, @lock_stale)
+    locked(file, fun, stale, System.monotonic_time(:millisecond) + stale + 2_000)
+  end
+
   # :formatter is what `mix format` alone changed; :plugins, when the host has any, what they
   # (Styler) rewrote after it — so an agent can tell a rewrite it did not ask for from its own edit
   defp stages(original, patched, formatted, nil),
@@ -597,29 +611,29 @@ defmodule Menard do
 
   defp current(file), do: if(File.regular?(file), do: File.read!(file), else: "")
 
-  # One writer at a time per file between the re-check and the rename, across menard processes: a
-  # lock directory (mkdir is atomic) holding its owner's token. A lock older than @lock_stale ms is a
-  # killed writer's; it is broken by renaming it away, which only one breaker can win, and the wait is
-  # as long, so a dead lock is broken within the wait rather than written past.
-  defp locked(file, fun, deadline \\ nil) do
+  defp locked(file, fun, stale, deadline) do
     lock = file <> ".menard-lock"
-    deadline = deadline || System.monotonic_time(:millisecond) + @lock_stale + 1_000
     token = Integer.to_string(System.unique_integer([:positive]))
 
     case File.mkdir(lock) do
       :ok ->
-        File.write(Path.join(lock, "owner"), token)
+        case File.write(Path.join(lock, "owner"), token) do
+          :ok ->
+            try do
+              fun.()
+            after
+              release(lock, token)
+            end
 
-        try do
-          fun.()
-        after
-          release(lock, token)
+          {:error, reason} ->
+            File.rm_rf(lock)
+            {:error, "cannot be written: lock not taken: #{:file.format_error(reason)}"}
         end
 
       {:error, :eexist} ->
         if System.monotonic_time(:millisecond) < deadline do
-          break_stale(lock) || Process.sleep(10)
-          locked(file, fun, deadline)
+          break_stale(lock, stale) || Process.sleep(10)
+          locked(file, fun, stale, deadline)
         else
           {:error, "cannot be written: #{Path.relative_to_cwd(lock)} is held by another writer"}
         end
@@ -634,23 +648,26 @@ defmodule Menard do
     if File.read(Path.join(lock, "owner")) == {:ok, token}, do: File.rm_rf(lock)
   end
 
-  defp stale?(lock) do
+  defp stale?(lock, stale) do
     case File.stat(lock, time: :posix) do
-      {:ok, %{mtime: mtime}} -> mtime < System.os_time(:second) - div(@lock_stale, 1000)
+      {:ok, %{mtime: mtime}} -> mtime < System.os_time(:second) - div(stale, 1000)
       {:error, _} -> false
     end
   end
 
-  defp break_stale(lock) do
-    with true <- stale?(lock),
-         grave = lock <> ".stale-" <> Integer.to_string(System.unique_integer([:positive])),
-         :ok <- File.rename(lock, grave) do
-      # the lock seen stale may have been replaced by a live one before the rename: put that back
-      if stale?(grave), do: File.rm_rf(grave), else: File.rename(grave, lock)
+  defp break_stale(lock, stale) do
+    breaking = lock <> ".break"
 
-      true
-    else
-      _ -> false
+    case File.mkdir(breaking) do
+      :ok ->
+        try do
+          stale?(lock, stale) and match?({:ok, _}, File.rm_rf(lock))
+        after
+          File.rmdir(breaking)
+        end
+
+      {:error, _} ->
+        stale?(breaking, stale) and File.rmdir(breaking) == :ok
     end
   end
 

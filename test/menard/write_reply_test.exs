@@ -7,6 +7,16 @@ defmodule Menard.WriteReplyTest do
 
   @moduletag :tmp_dir
 
+  defp keep_fresh(lock) do
+    File.touch!(lock)
+
+    receive do
+      :stop -> :ok
+    after
+      100 -> keep_fresh(lock)
+    end
+  end
+
   defp write_file(dir, name, content) do
     path = Path.join(dir, name)
     File.write!(path, content)
@@ -258,7 +268,50 @@ defmodule Menard.WriteReplyTest do
       assert {:ok, _} = Menard.write(file, "defmodule V do\n  def go, do: :c\nend\n")
       assert File.read!(file) =~ ":c"
       refute File.exists?(lock)
-      assert Path.wildcard(file <> ".menard-lock.stale-*") == []
+      assert Path.wildcard(file <> ".menard-lock.*") == []
+    end
+
+    test "writers breaking one stale lock take it one at a time", %{tmp_dir: dir} do
+      file = write_file(dir, "v6.ex", "x\n")
+      lock = file <> ".menard-lock"
+      File.mkdir!(lock)
+      File.touch!(lock, System.os_time(:second) - 30)
+      {:ok, counter} = Agent.start_link(fn -> {0, 0} end)
+
+      hold = fn ->
+        Agent.update(counter, fn {now, max} -> {now + 1, max(max, now + 1)} end)
+        Process.sleep(15)
+        Agent.update(counter, fn {now, max} -> {now - 1, max} end)
+      end
+
+      1..12
+      |> Task.async_stream(fn _ -> Menard.locked(file, hold) end, max_concurrency: 12, timeout: 30_000)
+      |> Enum.each(fn {:ok, result} -> assert result == :ok end)
+
+      assert {0, 1} = Agent.get(counter, & &1)
+      assert Path.wildcard(file <> ".menard-lock*") == []
+    end
+
+    test "a lock that is no longer the writer's own is left alone on release", %{tmp_dir: dir} do
+      file = write_file(dir, "v7.ex", "x\n")
+      lock = file <> ".menard-lock"
+
+      Menard.locked(file, fn -> File.write!(Path.join(lock, "owner"), "someone-else") end)
+
+      assert File.read!(Path.join(lock, "owner")) == "someone-else"
+    end
+
+    test "a lock kept live past the wait is an error and fun does not run", %{tmp_dir: dir} do
+      file = write_file(dir, "v8.ex", "x\n")
+      lock = file <> ".menard-lock"
+      File.mkdir!(lock)
+      keeper = Task.async(fn -> keep_fresh(lock) end)
+
+      assert {:error, message} = Menard.locked(file, fn -> flunk("ran without the lock") end, stale_ms: 1000)
+      assert message =~ "held by another writer"
+
+      send(keeper.pid, :stop)
+      Task.await(keeper)
     end
 
     test "force writes over a stale version", %{tmp_dir: dir} do
