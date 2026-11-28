@@ -4,7 +4,6 @@ Found and not yet fixed. Fix it, or write it here, never just "noted". Delete a 
 commit lands.
 
 
-
 - In a whole suite held to one core (`systemd-run --user --scope -p CPUQuota=100%`, 2026-11-27),
   identity_test's move.ex stmt check took 384 s and passed under its then 300 s `@moduletag
   timeout`. ExUnit's timeout does fire under that cap (16 spinning tests at 2 s, all stopped), so
