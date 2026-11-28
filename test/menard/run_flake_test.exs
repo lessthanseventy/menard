@@ -194,8 +194,8 @@ defmodule Menard.RunFlakeTest do
     )
 
     assert %{ok: true, tests: 2} = Run.lean(Run.result(dir, "test", []))
-    Process.sleep(1_100)
     File.write!(Path.join(dir, "lib/a.ex"), "defmodule A do\n  def a, do: 1 + 0\nend\n")
+    File.touch!(Path.join(dir, "lib/a.ex"), System.os_time(:second) + 10)
     assert %{ok: true, tests: 1} = Run.lean(Run.result(dir, "test", ["--stale"]))
   end
 

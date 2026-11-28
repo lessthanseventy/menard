@@ -36,8 +36,10 @@ defmodule Menard.HooksTest do
     end
 
     Menard.Hook.run(payload.("PreToolUse"), state_dir: dir)
-    # past the mark's own second, or `find -newer` says nothing was written after it
-    Process.sleep(1_100)
+    # dated before `run`'s write, or `find -newer` says nothing was written after it
+    for mark <- Path.wildcard(Path.join(dir, "menard-format-*")),
+        do: File.touch!(mark, System.os_time(:second) - 10)
+
     run.()
     Menard.Hook.run(payload.("PostToolUse"), state_dir: dir)
   end
