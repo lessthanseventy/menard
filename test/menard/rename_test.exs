@@ -153,6 +153,34 @@ defmodule Menard.RenameTest do
     assert why =~ "defined inside Shop"
   end
 
+  test "a module of the same last segment defined deeper under the parent is left alone" do
+    src = """
+    defmodule Shop do
+      defmodule Cart do
+        def add(c), do: c
+      end
+
+      defmodule Other do
+        defmodule Inner do
+          defmodule Cart do
+            def add(c), do: c
+          end
+
+          def y, do: Cart.add(1)
+        end
+      end
+
+      def x, do: Cart.add(1)
+    end
+    """
+
+    out = Rename.run(src, "Shop.Cart", "Shop.Basket")
+    assert out =~ "  defmodule Basket do"
+    assert out =~ "def x, do: Basket.add(1)"
+    assert out =~ "      defmodule Cart do"
+    assert out =~ "def y, do: Cart.add(1)"
+  end
+
   test "renames def heads, calls and captures; leaves strings and comments" do
     out = Rename.run(@src, "author_workspaces", "live_workspaces")
     assert out =~ "def live_workspaces(state), do: Map.get(state, :author_workspaces, [])"

@@ -101,13 +101,14 @@ defmodule Menard.Rename do
 
     defined = MapSet.new(inside, fn {:defmodule, meta, _} -> {meta[:line], meta[:column]} end)
     scopes = if last_old == last_new, do: MapSet.new(), else: binding_scopes(ast, old, defined)
+    shadows = shadowing_scopes(ast, last_old, defined)
     moved = Enum.flat_map(Macro.prewalker(ast), &List.wrap(leaving_patch(&1, source, old, new)))
 
     patches =
       ast
       |> Zipper.zip()
       |> Zipper.traverse([], fn z, acc ->
-        short? = bound?(z, scopes)
+        short? = bound?(z, scopes, shadows)
         {z, List.wrap(module_patch(Zipper.node(z), source, {old, new}, {last_old, last_new, short?})) ++ acc}
       end)
       |> elem(1)
@@ -150,14 +151,38 @@ defmodule Menard.Rename do
     end
   end
 
-  defp bound?(z, scopes), do: :root in scopes or inside_bound?(z, scopes)
+  # the `defmodule`s, by position, that define a bare `last` other than the one being renamed: the
+  # bare name means that one inside them
+  defp shadowing_scopes(ast, last, defined) do
+    modules = Menard.Tree.modules(ast)
 
-  defp inside_bound?(nil, _scopes), do: false
+    for {full, {:defmodule, meta, [name | _]}} <- modules,
+        spelled(name) == last,
+        {meta[:line], meta[:column]} not in defined,
+        {_, {:defmodule, parent_meta, _}} <- Enum.filter(modules, fn {n, _} -> n == parent_name(full) end),
+        into: MapSet.new(),
+        do: {parent_meta[:line], parent_meta[:column]}
+  end
 
-  defp inside_bound?(z, scopes) do
+  defp parent_name(full), do: full |> String.split(".") |> Enum.drop(-1) |> Enum.join(".")
+
+  defp bound?(z, scopes, shadows), do: inside_bound?(z, scopes, shadows, :root in scopes)
+
+  defp inside_bound?(nil, _scopes, _shadows, root), do: root
+
+  defp inside_bound?(z, scopes, shadows, root) do
     case Zipper.node(z) do
-      {:defmodule, meta, _} -> {meta[:line], meta[:column]} in scopes or inside_bound?(Zipper.up(z), scopes)
-      _ -> inside_bound?(Zipper.up(z), scopes)
+      {:defmodule, meta, _} ->
+        at = {meta[:line], meta[:column]}
+
+        cond do
+          at in shadows -> false
+          at in scopes -> true
+          true -> inside_bound?(Zipper.up(z), scopes, shadows, root)
+        end
+
+      _ ->
+        inside_bound?(Zipper.up(z), scopes, shadows, root)
     end
   end
 
