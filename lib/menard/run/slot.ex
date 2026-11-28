@@ -6,6 +6,7 @@ defmodule Menard.Run.Slot do
   """
 
   @key {__MODULE__, :waited_s}
+  @queued {__MODULE__, :queued}
   @got ~r/^job-slot: got slot \d+ after (\d+)s\n/m
   @said ~r/^job-slot: all \d+ slots busy, waiting\n/m
 
@@ -24,10 +25,20 @@ defmodule Menard.Run.Slot do
     for [_, secs] <- Regex.scan(@got, out),
         do: Process.put(@key, (Process.get(@key) || 0) + String.to_integer(secs))
 
+    if out =~ @said and not (out =~ @got), do: Process.put(@queued, true)
     out |> String.replace(@got, "") |> String.replace(@said, "")
   end
 
-  @doc "The seconds this process's runs waited for a slot since the last call, or `nil` for none."
-  @spec take_waited() :: non_neg_integer() | nil
-  def take_waited, do: Process.delete(@key)
+  @doc """
+  What this process's runs say of the pool since the last call, for the reply: `waited_s` when they
+  waited for a slot, `queued: true` when one was still waiting for it when it ended (a deadline
+  killed it in the queue: nothing ran).
+  """
+  @spec take() :: %{optional(:waited_s) => non_neg_integer(), optional(:queued) => true}
+  def take do
+    waited = Process.delete(@key)
+    queued = Process.delete(@queued)
+
+    for {key, value} <- [waited_s: waited, queued: queued], value != nil, into: %{}, do: {key, value}
+  end
 end

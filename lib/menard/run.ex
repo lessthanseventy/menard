@@ -54,7 +54,7 @@ defmodule Menard.Run do
       end
 
     reply = if File.exists?(run.log), do: Map.put(reply, :log, run.log), else: reply
-    if waited = Slot.take_waited(), do: Map.put(reply, :waited_s, waited), else: reply
+    Map.merge(reply, Slot.take())
   end
 
   @doc """
@@ -134,7 +134,10 @@ defmodule Menard.Run do
     # mix's task trace on (priv/mix_debug.exs): it names each task it runs and each it finished, so
     # the alias step that failed is the one it never finished. Read here, out of every parser's way.
     {out, status, fetched} =
-      mix_fetching(run, ["precommit"], require: Application.app_dir(:menard, "priv/mix_debug.exs"))
+      mix_fetching(run, ["precommit"],
+        require: Application.app_dir(:menard, "priv/mix_debug.exs"),
+        slot: true
+      )
 
     {out, failed_step} = untrace(out)
 
@@ -209,7 +212,7 @@ defmodule Menard.Run do
 
   defp verb(run, "compile", _args) do
     # no --force: the Elixir mix.exs requires reports, and fails on, warnings an earlier compile stored
-    {out, status, fetched} = mix_fetching(run, ["compile", "--warnings-as-errors"])
+    {out, status, fetched} = mix_fetching(run, ["compile", "--warnings-as-errors"], slot: true)
 
     %{
       ok: status == 0,
@@ -364,7 +367,7 @@ defmodule Menard.Run do
     reply =
       steps
       |> Enum.reduce_while({"", 0, []}, fn step, {_out, _status, fetched} ->
-        {out, status, more} = mix_fetching(run, step)
+        {out, status, more} = mix_fetching(run, step, slot: true)
         next = {out, status, fetched ++ more}
         if status == 0, do: {:cont, next}, else: {:halt, next}
       end)
@@ -398,7 +401,8 @@ defmodule Menard.Run do
 
     host = [
       require: Application.app_dir(:menard, "priv/ex_unit_formatter.exs"),
-      env: [{"MENARD_EXUNIT_OUT", held}]
+      env: [{"MENARD_EXUNIT_OUT", held}],
+      slot: true
     ]
 
     {out, status, fetched} = mix_fetching(run, ["test" | formatters ++ args], host)
@@ -496,7 +500,7 @@ defmodule Menard.Run do
       )
 
     Enum.reduce_while(rest, green, fn step, acc ->
-      case mix(run, OptionParser.split(step), []) do
+      case mix(run, OptionParser.split(step), slot: true) do
         {_out, 0} ->
           {:cont, acc}
 
@@ -618,7 +622,7 @@ defmodule Menard.Run do
     {env, host} = Keyword.pop(host, :env, [])
     # the session's id or MENARD_ROOT, set, has every MCP call in the run resolve by the session's directory
     env = [{"MIX_ENV", nil}, {"CLAUDE_CODE_SESSION_ID", nil}, {"MENARD_ROOT", nil} | env]
-    {out, status} = Menard.host_mix(run.dir, args, [env: env, timeout: left, slot: true] ++ host)
+    {out, status} = Menard.host_mix(run.dir, args, [env: env, timeout: left] ++ host)
     File.write!(run.log, "$ mix #{Enum.join(args, " ")}\n#{out}\n", [:append])
     # uncoloured, once, for every parser: `config :elixir, :ansi_enabled, true` colours ExUnit's
     # report even into this pipe, and `mix format --check-formatted` colours its list anyway
@@ -684,7 +688,7 @@ defmodule Menard.Run do
           timeout: left,
           label: "mise run #{verb}",
           env: env,
-          slot: true
+          slot: verb in ["check", "test", "compile"]
         )
       end
 

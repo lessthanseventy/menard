@@ -60,4 +60,48 @@ defmodule Menard.RunSlotTest do
     assert reply.ok
     refute Map.has_key?(reply, :waited_s)
   end
+
+  test "a run killed by its deadline while queued says it was queued", %{tmp_dir: dir, bin: bin} do
+    fake_slot(bin, """
+    echo "job-slot: all 3 slots busy, waiting" >&2
+    exec sleep 30
+    """)
+
+    project = Path.join(dir, "p")
+    File.mkdir_p!(project)
+    Host.mix_project(project, :queued)
+
+    reply = Menard.Run.result(project, "compile", [], timeout: 2_000)
+
+    refute reply.ok
+    assert reply.queued
+    refute Map.has_key?(reply, :waited_s)
+  end
+
+  # the pool itself, on machines that have it
+  test "a run behind a held slot waits and says so", %{tmp_dir: dir} do
+    if System.find_executable("job-slot") do
+      pool = Path.join(dir, "pool")
+      System.put_env("JOB_SLOT_DIR", pool)
+      System.put_env("JOB_SLOTS", "1")
+
+      on_exit(fn ->
+        System.delete_env("JOB_SLOT_DIR")
+        System.delete_env("JOB_SLOTS")
+      end)
+
+      holder = Task.async(fn -> System.cmd("job-slot", ["sleep", "4"], env: [{"JOB_SLOT", nil}]) end)
+      Process.sleep(500)
+
+      project = Path.join(dir, "p")
+      File.mkdir_p!(project)
+      Host.mix_project(project, :pooled)
+
+      reply = Menard.Run.result(project, "compile", [])
+      Task.await(holder, 10_000)
+
+      assert reply.ok
+      assert reply.waited_s >= 1
+    end
+  end
 end
