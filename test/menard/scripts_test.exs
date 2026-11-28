@@ -137,6 +137,14 @@ defmodule Menard.ScriptsTest do
       assert Scripts.delegated(prompt, @menard) == nil, prompt
     end
 
+    # a brief that only mentions callers or references is no search for them
+    for prompt <- [
+          "Check Billing.charge/2 for bugs and make sure its callers still compile",
+          "Review Billing.charge/2: the references in the docs may be stale, tell me what looks wrong"
+        ] do
+      assert Scripts.delegated(prompt, @menard) == nil, prompt
+    end
+
     # a build brief that TELLS the subagent to use find calls is no search
     assert Scripts.delegated(
              "Fix the bug in Server.Staffing.explain/1 and add a test. To find its callers use " <>

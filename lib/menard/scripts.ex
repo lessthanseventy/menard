@@ -115,8 +115,10 @@ defmodule Menard.Scripts do
   """
   @spec delegated(String.t(), String.t()) :: String.t() | nil
   def delegated(prompt, menard) when byte_size(prompt) < 2_000 do
+    # the prompt opens as a search: a brief that only mentions callers is some other job
     asks? =
-      String.match?(prompt, ~r/\b(references?|usages?|uses of|callers?|call sites?|calls? (to|it|of))\b/i)
+      String.match?(prompt, ~r/\A\s*(please\s+)?(search|find|list|grep|locate|look\s+for|show|who|what)\b/i) and
+        String.match?(prompt, ~r/\b(references?|usages?|uses of|callers?|call sites?|calls? (to|it|of))\b/i)
 
     target =
       ~r/\b((?:[A-Z]\w*\.)+[a-z_]\w*[?!]?)/
