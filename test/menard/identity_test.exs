@@ -32,8 +32,9 @@ for {n, {_bytes, paths}} <- buckets do
 
     # The slowest case, clause.ex's stmt check (635 edits), takes ~6s alone at load 4 (15.6s before
     # the oracle stopped holding every output), 30 s for move.ex at load 10 run beside the rest; a
-    # gate at load ~40 stretched that 4x. 300 s still stops a hang.
-    @moduletag timeout: 300_000
+    # gate at load ~40 stretched that 4x, and the suite held to one core's worth of CPU took it to
+    # 95-384 s. 600 s still stops a hang.
+    @moduletag timeout: 600_000
 
     alias Menard.Test.Identity
 
