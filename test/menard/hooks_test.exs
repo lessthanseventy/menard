@@ -1695,9 +1695,8 @@ defmodule Menard.HooksTest do
   end
 
   @tag :tmp_dir
-  test "a session whose hooks server is not running is told so, once, after its first prompt", %{tmp_dir: dir} do
-    # three sessions in a month ran with the server's connection timed out, no hooks, and no word
-    # of it. The door (Menard.Door) is the server's sign of life: a port that answers
+  test "a session whose hooks server is not running is told so, once, at its second prompt", %{tmp_dir: dir} do
+    # the door (Menard.Door) is the server's sign of life: a port that answers
     prompt = fn session ->
       payload = Path.join(dir, "payload.json")
       File.write!(payload, ~s({"hook_event_name":"UserPromptSubmit","session_id":"#{session}"}))
@@ -1710,15 +1709,12 @@ defmodule Menard.HooksTest do
       out
     end
 
-    aged = fn session ->
-      File.touch!(Path.join(dir, "menard-first-prompt-#{session}"), System.os_time(:second) - 120)
-    end
-
-    # the first prompt is before the servers connect; the second, 90 s on, finds no door
+    # the first prompt is before the servers connect; the second finds no door and names what is off
     assert prompt.("down") == ""
-    assert prompt.("down") == ""
-    aged.("down")
-    assert prompt.("down") =~ "hooks server is not running"
+    out = prompt.("down")
+    assert out =~ "hooks server is not running"
+    assert out =~ "formatted"
+    assert out =~ "python"
     assert prompt.("down") == ""
 
     # a door that greets and says its MCP session is alive is a server up; a door whose port
@@ -1726,13 +1722,11 @@ defmodule Menard.HooksTest do
     {listen, port} = door("0")
     File.write!(Path.join(dir, "menard-door-up"), "#{port}\n#{dir}\ntoken\n")
     prompt.("up")
-    aged.("up")
     assert prompt.("up") == ""
 
     # a session's id changed under its server: the door is under the harness's pid, an ancestor's
     File.write!(Path.join(dir, "menard-door-#{System.pid()}"), "#{port}\n#{dir}\ntoken\n")
     prompt.("cleared")
-    aged.("cleared")
     assert prompt.("cleared") == ""
     File.rm!(Path.join(dir, "menard-door-#{System.pid()}"))
 
@@ -1742,7 +1736,6 @@ defmodule Menard.HooksTest do
       {_listen, port} = door(answer)
       File.write!(Path.join(dir, "menard-door-#{session}"), "#{port}\n#{dir}\ntoken\n")
       prompt.(session)
-      aged.(session)
       assert prompt.(session) =~ "hooks server is not running"
     end
 
@@ -1750,7 +1743,6 @@ defmodule Menard.HooksTest do
     {_listen, port} = door(~s(** \(Mix.NoTaskError\) The task "menard.alive" could not be found))
     File.write!(Path.join(dir, "menard-door-older"), "#{port}\n#{dir}\ntoken\n")
     prompt.("older")
-    aged.("older")
     assert prompt.("older") == ""
 
     :gen_tcp.close(listen)
