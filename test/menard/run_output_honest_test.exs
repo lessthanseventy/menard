@@ -38,6 +38,21 @@ defmodule Menard.RunOutputHonestTest do
     assert [%{at: "test/spec/it_spec.exs:7"}] = Output.parse_test(out, 2).failures
   end
 
+  test "a setup_all's location is its test file, not the project frame it raised in" do
+    out = """
+      1) MyTest: failure on setup_all callback, all tests have been invalidated
+         ** (RuntimeError) boom
+         stacktrace:
+           lib/my.ex:3: My.boom/0
+           test/spec/it_spec.exs:5: MyTest.__ex_unit_setup_all_0/1
+
+    Finished in 0.1 seconds
+    1 test, 0 failures, 1 invalid
+    """
+
+    assert [%{name: "setup_all", at: "test/spec/it_spec.exs:5"}] = Output.parse_test(out, 2).failures
+  end
+
   test "a source lookup survives a path with a colon" do
     assert %{failures: [%{at: "weird:dir/a_test.exs:3"}]} =
              Output.with_sources(

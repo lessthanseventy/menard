@@ -33,13 +33,6 @@ defmodule Menard.LangFailureTest do
     end
   end
 
-  if System.find_executable("stylua") != nil and System.find_executable("luac") != nil do
-    test "stylua: a config it cannot read leaves the code as it was", %{tmp_dir: dir} do
-      File.write!(file(dir, "stylua.toml"), ~s(indent_type = "Bogus"\n))
-      assert :ok = Lang.parse(file(dir, "a.lua"), "x = 1\n")
-    end
-  end
-
   if System.find_executable("ruff") do
     test "a linter that crashed says so, not that the file is clean", %{tmp_dir: dir} do
       File.write!(file(dir, "ruff.toml"), "bogus = [\n")

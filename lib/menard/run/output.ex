@@ -320,14 +320,14 @@ defmodule Menard.Run.Output do
           module: module,
           message:
             "setup_all failed, so none of the module's tests ran: " <> (error_of(body) || headline(body)),
-          at: first(~r/^\s*(\S+\.exs?:\d+):/m, body)
+          at: first(~r/^\s*(\S+\.exs:\d+):/m, body)
         }
 
       [_, name, module, _, body] ->
         %{
           kind: "test",
           message: error_of(body) || headline(body),
-          at: first(~r/^\s*(\S+\.exs?:\d+)\s*$/m, body),
+          at: first(~r/^\s*(\S+\.exs:\d+)\s*$/m, body),
           name: name,
           module: module,
           code: first(~r/^\s*code:\s+(.+)$/m, body),
@@ -344,7 +344,7 @@ defmodule Menard.Run.Output do
     body
     |> String.split("\n")
     |> Enum.map(&String.trim/1)
-    |> Enum.drop_while(&(&1 == "" or &1 =~ ~r/^\S+\.exs?:\d+$/))
+    |> Enum.drop_while(&(&1 == "" or &1 =~ ~r/^\S+\.exs:\d+$/))
     |> Enum.take_while(&(not Regex.match?(~r/^(code|left|right|stacktrace|doctest):/, &1)))
     |> Enum.reject(&(&1 == ""))
     |> Enum.join("\n")
@@ -486,6 +486,4 @@ defmodule Menard.Run.Output do
   # an exit with no counts read: `ok` is the exit's word alone, and the reply says so
   defp unparsed(reply, nil), do: Map.put(reply, :parsed, false)
   defp unparsed(reply, _tests), do: reply
-
-  # a red exit whose output matched no failure shape: its last lines, not an empty list
 end

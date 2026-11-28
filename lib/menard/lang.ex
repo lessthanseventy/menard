@@ -10,7 +10,8 @@ defmodule Menard.Lang do
 
   alias Menard.Run.Lint
 
-  # a hung tool stalls the write that waits on it; `timeout` ends it with status 124
+  # a hung tool stalls the write that waits on it; `timeout` ends it with status 124. With none
+  # (macOS without coreutils) the tool runs unbounded rather than failing as not found
   @tool_seconds 20
 
   # shellcheck on the file, not its stdin, so `-x` follows what it sources beside it (lib.sh of the
@@ -375,13 +376,13 @@ defmodule Menard.Lang do
         Path.join(System.tmp_dir!(), "menard-lang-#{System.pid()}-#{System.unique_integer([:positive])}")
 
       argv = Enum.map(argv, &if(&1 == "FILE", do: Path.expand(file), else: &1))
-      limit = Integer.to_string(@tool_seconds)
+      limit = if System.find_executable("timeout"), do: "timeout #{@tool_seconds} ", else: ""
       dir = Path.dirname(Path.expand(file))
       cd = if File.dir?(dir), do: dir, else: System.tmp_dir!()
       File.write!(input, code)
 
       try do
-        System.cmd("sh", ["-c", ~s(exec timeout #{limit} "$@" <"$0" #{redirect}), input | argv], cd: cd)
+        System.cmd("sh", ["-c", ~s(exec #{limit}"$@" <"$0" #{redirect}), input | argv], cd: cd)
       after
         File.rm(input)
       end
