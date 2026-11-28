@@ -38,6 +38,7 @@ defmodule Menard.Test.Identity do
   # Bytes first — formatting both sides is the slow part, and most writes are byte-identical. The
   # source's own format is the same for every edit of it, so it is made once, and only if needed:
   # made per edit, it was most of the hex corpus benchmark's time.
+  defp outcome(:skipped, _source, _formatted), do: :skipped
   defp outcome(out, _source, _formatted) when not is_binary(out), do: :refused
   defp outcome(source, source, _formatted), do: :same
   defp outcome(out, _source, formatted), do: if(fmt(out) == formatted.(), do: :formatted, else: :changed)
@@ -209,10 +210,10 @@ defmodule Menard.Test.Identity do
       {na,
        fn ->
          with {:ok, there} <- Move.plan(source, @probe_module, [na], module: "Menard.IdentityProbe"),
-              true <- clean?(there.report),
+              :clean <- clean?(there.report),
               # the probe holds one module, so the function is named bare there
               {:ok, back} <- Move.plan(there.dest, there.source, ["#{name}/#{arity}"], module: mod) do
-           same_but_placed(source, back.dest)
+           same_but_placed(source, back, na)
          end
        end}
     end
@@ -228,20 +229,32 @@ defmodule Menard.Test.Identity do
   end
 
   # A move puts the function where its module's rule says (after the last public or private one),
-  # not where it was, so what must come back is every line: the same ones in any order, and a file
-  # with no run of blank lines.
-  defp same_but_placed(source, out) do
-    lines = fn text -> text |> String.split("\n", trim: true) |> Enum.reject(&(&1 == "")) |> Enum.sort() end
-    if lines.(source) == lines.(out) and not String.contains?(out, "\n\n\n"), do: source, else: out
+  # not where it was, so the file is compared in two parts, each byte for byte: what is left with
+  # the function's lines (its attributes and comments too) cut out of both, and those lines
+  # themselves. The probe must be as it was made: nothing left behind in it.
+  defp same_but_placed(source, %{dest: out, source: probe}, na) do
+    with {:ok, was} <- Clause.spans(source, na),
+         {:ok, is} <- Clause.spans(out, na),
+         true <- probe == @probe_module,
+         true <- Clause.cut(source, was) == Clause.cut(out, is),
+         true <- lines_of(source, was) == lines_of(out, is) do
+      source
+    else
+      _different -> out
+    end
   end
 
-  # A move that took nothing with it and changed nothing around it is the only one a move back
-  # can undo: a helper made public, an alias added or a call requalified stays so.
+  defp lines_of(text, spans) do
+    lines = String.split(text, "\n")
+    for {a, b} <- spans, do: Enum.slice(lines, a..b//1)
+  end
+
+  # Only a move that took nothing with it and changed nothing around it can be undone by a move
+  # back: a helper made public, an alias added or a call requalified stays so. The rest is
+  # :skipped, counted apart from a refusal.
   defp clean?(report) do
-    Enum.all?(
-      ~w(carried attributes directives qualified published delegated)a,
-      &(report[&1] in [nil, [], %{}])
-    )
+    keys = ~w(carried attributes directives qualified published delegated)a
+    if Enum.all?(keys, &(report[&1] in [nil, [], %{}])), do: :clean, else: :skipped
   end
 
   # Every edit made, in parallel: each parses the whole source (clause.ex's stmt check is 573 of

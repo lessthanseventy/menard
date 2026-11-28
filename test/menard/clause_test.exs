@@ -248,6 +248,11 @@ defmodule Menard.ClauseTest do
     end
     """
 
+    test "into a module holding only a comment, a blank line apart from it" do
+      out = Clause.insert_at("defmodule M do\n  # about M\nend\n", nil, nil, "def one, do: 1")
+      assert out == "defmodule M do\n  # about M\n\n  def one, do: 1\nend\n"
+    end
+
     test "a defp lands after the last private function" do
       out = Clause.insert_at(@mixed, nil, nil, "defp fresh, do: :f")
 

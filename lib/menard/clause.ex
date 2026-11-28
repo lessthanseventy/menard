@@ -760,11 +760,14 @@ defmodule Menard.Clause do
     patch(source, at, "\n\n" <> indented(code, col))
   end
 
-  # Nothing to anchor to at all: just inside the module's own `end`, one level in from it.
+  # Nothing to anchor to at all: just inside the module's own `end`, one level in from it, a blank
+  # line under whatever the module holds already (its attributes, a comment).
   defp insert_inside_empty(source, node, code) do
     %{start: [line: _, column: col], end: [line: line, column: _]} = Sourceror.get_range(node)
+    above = source |> String.split("\n") |> Enum.at(line - 2, "") |> String.trim()
+    gap = if above == "" or String.ends_with?(above, " do"), do: "", else: "\n"
     at = %{start: [line: line, column: 1], end: [line: line, column: 1]}
-    patch(source, at, indented(code, col + 2) <> "\n")
+    patch(source, at, gap <> indented(code, col + 2) <> "\n")
   end
 
   # A head with no body (`def run(edits, opts \\ [])`, there for its defaults) is no clause to get or
