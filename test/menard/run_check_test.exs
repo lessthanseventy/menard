@@ -124,6 +124,7 @@ defmodule Menard.RunCheckTest do
     assert Run.lean(Menard.Run.result(dir, "check", [])) == %{
              ok: true,
              failures: [],
+             v: 1,
              tests: 1,
              failed: 0,
              skipped: 1

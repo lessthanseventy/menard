@@ -1,0 +1,1 @@
+{"ok":false,"exit":2,"tests":3,"failed":1,"failures":[{"kind":"test","name":"test adds","message":"Assertion with == failed","at":"test/a_test.exs:7","file":"test/a_test.exs","line":7,"left":"1","right":"2"}],"seed":"0","v":1}

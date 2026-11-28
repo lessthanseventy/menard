@@ -508,7 +508,7 @@ defmodule Menard.RunTest do
         0
       )
 
-    assert Run.lean(Map.put(green, :fetched, [])) == %{ok: true, tests: 2, failed: 0, failures: []}
+    assert Run.lean(Map.put(green, :fetched, [])) == %{ok: true, v: 1, tests: 2, failed: 0, failures: []}
 
     red = Output.parse_test(@out, 2)
     lean = Run.lean(red)
@@ -528,7 +528,11 @@ defmodule Menard.RunTest do
   end
 
   test "a green compile is ok and nothing else" do
-    assert Run.lean(%{ok: true, exit: 0, failures: [], tail: "", fetched: []}) == %{ok: true, failures: []}
+    assert Run.lean(%{ok: true, exit: 0, failures: [], tail: "", fetched: []}) == %{
+             ok: true,
+             v: 1,
+             failures: []
+           }
   end
 
   test "at is relative to the project, whichever way mix printed it", %{tmp_dir: dir} do
@@ -807,6 +811,7 @@ defmodule Menard.RunTest do
 
     assert Run.lean(Menard.Run.result(dir, "test", [])) == %{
              ok: true,
+             v: 1,
              failures: [],
              tests: 1,
              failed: 0,
@@ -897,6 +902,7 @@ defmodule Menard.RunTest do
     assert Run.lean(Run.result(dir, "test", ["test/fast_test.exs"])) == %{
              ok: true,
              failures: [],
+             v: 1,
              tests: 1,
              failed: 0,
              excluded: 1
@@ -969,6 +975,7 @@ defmodule Menard.RunTest do
     assert Run.lean(Run.result(dir, "test", ["test/two_test.exs:4"])) == %{
              ok: true,
              failures: [],
+             v: 1,
              tests: 1,
              failed: 0,
              ran: [%{name: "one", at: "test/two_test.exs:4"}]
@@ -992,7 +999,16 @@ defmodule Menard.RunTest do
     lean = Run.lean(%{ok: false, exit: 2, tests: 5, failed: 5, failures: Enum.map(1..5, failure), log: "/l"})
 
     assert [%{source: "test"}, %{source: "test"}, %{source: "test"}, fourth, fifth] = lean.failures
-    assert fourth == %{kind: "test", name: "t4", at: "test/a_test.exs:4", message: "boom 4"}
+
+    assert fourth == %{
+             kind: "test",
+             name: "t4",
+             at: "test/a_test.exs:4",
+             file: "test/a_test.exs",
+             line: 4,
+             message: "boom 4"
+           }
+
     assert fifth.name == "t5"
     assert lean.log == "/l"
   end

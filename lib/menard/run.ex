@@ -14,6 +14,7 @@ defmodule Menard.Run do
 
   @keep 40
   @page 2_000
+  @reply_version 1
   # what a repo with no mix.exs answers through its mise task of that name
   @tasks ~w(check test compile)
 
@@ -119,7 +120,8 @@ defmodule Menard.Run do
       _ -> false
     end)
     |> Map.new()
-    |> Map.update(:failures, [], &brief/1)
+    |> Map.update(:failures, [], fn failures -> failures |> brief() |> Enum.map(&located/1) end)
+    |> Map.put(:v, @reply_version)
   end
 
   defp verb(%{dir: dir} = run, "check", args) do
@@ -735,6 +737,16 @@ defmodule Menard.Run do
         |> Map.reject(fn {_k, v} -> v == nil end)
       end)
   end
+
+  # `at` stays for the eye; a reader that wants the place as data takes `file` and `line`
+  defp located(%{at: at} = failure) when is_binary(at) do
+    case Regex.run(~r/^(.+):(\d+)$/, at) do
+      [_, file, line] -> Map.merge(failure, %{file: file, line: String.to_integer(line)})
+      nil -> failure
+    end
+  end
+
+  defp located(failure), do: failure
 
   # an inspected value of pages (the map a KeyError missed in) is its start: the log has it whole
   defp cut(failure) do
