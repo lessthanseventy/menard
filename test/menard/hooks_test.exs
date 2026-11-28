@@ -1721,29 +1721,31 @@ defmodule Menard.HooksTest do
 
     # a door that greets and says its MCP session is alive is a server up; a door whose port
     # refuses is a server killed
+    doors = Menard.Door.dir(dir)
+    File.mkdir_p!(doors)
     {listen, port} = door("0")
-    File.write!(Path.join(dir, "menard-door-up"), "#{port}\n#{dir}\ntoken\n")
+    File.write!(Path.join(doors, "menard-door-up"), "#{port}\n#{dir}\ntoken\n")
     prompt.("up")
     assert prompt.("up") == ""
 
     # a session's id changed under its server: the door is under the harness's pid, an ancestor's
-    File.write!(Path.join(dir, "menard-door-#{System.pid()}"), "#{port}\n#{dir}\ntoken\n")
+    File.write!(Path.join(doors, "menard-door-#{System.pid()}"), "#{port}\n#{dir}\ntoken\n")
     prompt.("cleared")
     assert prompt.("cleared") == ""
-    File.rm!(Path.join(dir, "menard-door-#{System.pid()}"))
+    File.rm!(Path.join(doors, "menard-door-#{System.pid()}"))
 
     # a port that takes the connection and says nothing (a wedged VM), and a door whose MCP session
     # ended: neither answers a hook
     for {session, answer} <- [{"wedged", nil}, {"expired", "1"}] do
       {_listen, port} = door(answer)
-      File.write!(Path.join(dir, "menard-door-#{session}"), "#{port}\n#{dir}\ntoken\n")
+      File.write!(Path.join(doors, "menard-door-#{session}"), "#{port}\n#{dir}\ntoken\n")
       prompt.(session)
       assert prompt.(session) =~ "hooks server is not running"
     end
 
     # a server started before the door knew `alive` answers that it has no such task: it is up
     {_listen, port} = door(~s(** \(Mix.NoTaskError\) The task "menard.alive" could not be found))
-    File.write!(Path.join(dir, "menard-door-older"), "#{port}\n#{dir}\ntoken\n")
+    File.write!(Path.join(doors, "menard-door-older"), "#{port}\n#{dir}\ntoken\n")
     prompt.("older")
     assert prompt.("older") == ""
 

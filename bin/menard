@@ -140,11 +140,12 @@ connect() { exec 3<>"/dev/tcp/127.0.0.1/$1"; }
 door() {
   case "$verb" in run | mcp | hook | guard | version | help | map) return 1 ;; esac
   [[ "$MENARD_CWD" == "$PWD" || "$MENARD_CWD" == "$PWD/"* ]] && return 1
-  local p=$PPID file='' port token hello a len out err status
-  [[ -n "${CLAUDE_CODE_SESSION_ID:-}" && -r "${TMPDIR:-/tmp}/menard-door-$CLAUDE_CODE_SESSION_ID" ]] &&
-    file="${TMPDIR:-/tmp}/menard-door-$CLAUDE_CODE_SESSION_ID"
+  local p=$PPID file='' port token hello a len out err status doors
+  doors="${TMPDIR:-/tmp}/menard-$(id -u)"
+  [[ -n "${CLAUDE_CODE_SESSION_ID:-}" && -r "$doors/menard-door-$CLAUDE_CODE_SESSION_ID" ]] &&
+    file="$doors/menard-door-$CLAUDE_CODE_SESSION_ID"
   while [[ -z "$file" && -n "$p" && "$p" -gt 1 ]]; do
-    [[ -r "${TMPDIR:-/tmp}/menard-door-$p" ]] && file="${TMPDIR:-/tmp}/menard-door-$p" && break
+    [[ -r "$doors/menard-door-$p" ]] && file="$doors/menard-door-$p" && break
     if [[ -r "/proc/$p/stat" ]]; then
       p=$(sed 's/^.*) //' "/proc/$p/stat" | awk '{print $2}')
     else

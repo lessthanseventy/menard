@@ -25,7 +25,8 @@ defmodule Menard.DoorTest do
     Mix.shell(Shell.Process)
     on_exit(fn -> Mix.shell(shell) end)
     dir = Path.join(System.tmp_dir!(), "menard-door-#{System.pid()}-#{System.unique_integer([:positive])}")
-    tmp = Path.join(dir, "tmp")
+    base = Path.join(dir, "tmp")
+    tmp = Menard.Door.dir(base)
     File.mkdir_p!(Path.join(dir, "lib"))
     File.mkdir_p!(tmp)
     on_exit(fn -> File.rm_rf!(dir) end)
@@ -34,7 +35,13 @@ defmodule Menard.DoorTest do
     File.write!(Path.join(dir, "lib/a.ex"), "defmodule A do\n  def one, do: 1\nend\n")
     # this VM was started by bin/menard under mise: its MENARD_CWD and MISE_ORIGINAL_CWD name
     # menard's own root, which the launcher would take for the caller's directory
-    env = [{"TMPDIR", tmp}, {"MIX_ENV", "dev"}, {"MENARD_CWD", nil}, {"MISE_ORIGINAL_CWD", nil}, {"PWD", nil}]
+    env = [
+      {"TMPDIR", base},
+      {"MIX_ENV", "dev"},
+      {"MENARD_CWD", nil},
+      {"MISE_ORIGINAL_CWD", nil},
+      {"PWD", nil}
+    ]
 
     {:ok, dir: dir, tmp: tmp, env: env}
   end
@@ -58,6 +65,13 @@ defmodule Menard.DoorTest do
 
     GenServer.stop(door)
     refute Enum.any?(files, &File.exists?/1)
+  end
+
+  test "the door's directory is private to the user, so its file is never readable by another", ctx do
+    File.chmod!(ctx.tmp, 0o755)
+    start_supervised!({Menard.Door, key: System.pid(), dir: ctx.tmp})
+    assert %{mode: mode} = File.stat!(ctx.tmp)
+    assert Bitwise.band(mode, 0o777) == 0o700
   end
 
   test "a door starting removes the files of doors nothing listens at, and no other", ctx do

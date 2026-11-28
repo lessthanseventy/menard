@@ -5,7 +5,7 @@ defmodule Menard.Door do
   Every `bin/menard VERB` started a VM of its own: mise and mix, menard's compile check, then the
   host formatter's VM. Idle that is 1.4 s, and far more under load, where the MCP door's `edit`,
   warm, takes 1 s. The hooks server (`mcp --hooks`) runs for the whole session with the formatters warm, so it listens on
-  a port of localhost's and leaves the port, then its checkout's root, in `$TMPDIR/menard-door-KEY`, KEY the session's id
+  a port of localhost's and leaves the port, then its checkout's root, in `$TMPDIR/menard-UID/menard-door-KEY`, KEY the session's id
   (`CLAUDE_CODE_SESSION_ID`, which the harness gives its servers and its shells alike) or, without
   one, its parent's PID (the harness). `bin/menard` looks for the session's file, then walks up its
   ancestors, and sends the verb there over bash's `/dev/tcp`: no VM of its own.
@@ -49,6 +49,10 @@ defmodule Menard.Door do
   @spec open(keyword()) :: Supervisor.on_start_child()
   def open(opts \\ []), do: Supervisor.start_child(Menard.Supervisor, {__MODULE__, opts})
 
+  @doc "The user's own directory for door files under `tmp`, which `bin/menard` finds the same way."
+  @spec dir(Path.t()) :: Path.t()
+  def dir(tmp), do: Path.join(tmp, "menard-#{uid()}")
+
   @doc "Stop listening and remove the door file."
   @spec close() :: :ok
   def close do
@@ -76,7 +80,9 @@ defmodule Menard.Door do
     keys =
       List.wrap(opts[:key] || Enum.uniq([System.get_env("CLAUDE_CODE_SESSION_ID"), parent_pid()] -- [nil]))
 
-    dir = opts[:dir] || System.tmp_dir!()
+    dir = opts[:dir] || dir(System.tmp_dir!())
+
+    private!(dir)
     files = for key <- keys, do: Path.join(dir, "menard-door-#{key}")
     sweep(dir)
     # the checkout this server runs from (bin/menard starts it there): a launcher of another build
@@ -127,8 +133,18 @@ defmodule Menard.Door do
     :gen_tcp.close(listen)
   end
 
-  # created by this call alone (O_EXCL does not follow a link planted at the path), then private
-  # before the token is in it
+  # the directory is the user's alone before any file in it exists, so no file is readable by
+  # another user at any moment; one that is another user's (or a link) is refused
+  defp private!(dir) do
+    File.mkdir_p!(dir)
+    File.chmod!(dir, 0o700)
+    uid = uid()
+    %{type: :directory, uid: ^uid} = File.lstat!(dir)
+  end
+
+  defp uid, do: "id" |> System.cmd(["-u"]) |> elem(0) |> String.trim() |> String.to_integer()
+
+  # created by this call alone (O_EXCL does not follow a link planted at the path)
   defp write_file(file, content) do
     File.rm(file)
     {:ok, io} = File.open(file, [:write, :exclusive])

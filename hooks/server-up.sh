@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # UserPromptSubmit: a session whose hooks server is not running is told so, once, on the first
-# prompt after it is found down. The server leaves its door ($TMPDIR/menard-door-SESSION,
+# prompt after it is found down. The server leaves its door ($TMPDIR/menard-UID/menard-door-SESSION,
 # Menard.Door) while it listens and takes it with it when it stops, so a door that answers is a
 # server up, and a door whose port refuses is a server killed. The harness connects its servers at
 # the first prompt, not at SessionStart, so the first prompt says nothing.
@@ -16,11 +16,12 @@ if [[ ! -e "$first" ]]; then
   exit 0
 fi
 
-door="${TMPDIR:-/tmp}/menard-door-$session"
+doors="${TMPDIR:-/tmp}/menard-$(id -u)"
+door="$doors/menard-door-$session"
 # a session whose id changed under its server (`/clear`): the door is under the harness's pid too
 p=$PPID
 while [[ ! -r "$door" && -n "$p" && "$p" -gt 1 ]]; do
-  [[ -r "${TMPDIR:-/tmp}/menard-door-$p" ]] && door="${TMPDIR:-/tmp}/menard-door-$p" && break
+  [[ -r "$doors/menard-door-$p" ]] && door="$doors/menard-door-$p" && break
   p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ')
 done
 # A port that takes the connection is no server that answers: a wedged VM's kernel still accepts,
