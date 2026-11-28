@@ -142,6 +142,7 @@ defmodule Menard.Run do
           |> Output.parse_check(status, fetched, dir)
           |> credo_named(out, run, "--strict" in args)
           |> step_named(failed_step)
+          |> Output.explain_red(out)
 
     # its failed tests once more, as `run test` does: a flake is not the change's
     reply = check_flakes(run, reply, failed_step)
@@ -363,7 +364,7 @@ defmodule Menard.Run do
       end)
       |> case do
         {_out, 0, fetched} -> Map.update!(tested(run, [], run.log <> ".exunit"), :fetched, &(fetched ++ &1))
-        {out, status, fetched} -> Output.parse_check(out, status, fetched, dir)
+        {out, status, fetched} -> out |> Output.parse_check(status, fetched, dir) |> Output.explain_red(out)
       end
 
     lint =

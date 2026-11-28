@@ -39,6 +39,7 @@ defmodule Menard.Run.Output do
       runs: length(runs) - suites,
       seed: seed(last)
     }
+    |> unparsed(tests)
   end
 
   @doc """
@@ -100,7 +101,8 @@ defmodule Menard.Run.Output do
         failures: problems(out, dir),
         tail: summary(out),
         fetched: fetched
-      },
+      }
+      |> unparsed(tests),
       dir
     )
   end
@@ -108,6 +110,17 @@ defmodule Menard.Run.Output do
   @doc "The last lines of `out`: what a verb with nothing parsed has to show."
   @spec tail(String.t()) :: String.t()
   def tail(out), do: out |> String.split("\n") |> Enum.take(-12) |> Enum.join("\n")
+
+  @doc "`reply`, a red one with no failures, given the failure its `out` holds: a refusal, else its tail."
+  @spec explain_red(map(), String.t()) :: map()
+  def explain_red(%{ok: false, failures: []} = reply, out) do
+    case refusal(out) do
+      [] -> %{reply | failures: [%{kind: "error", message: tail(out)}]}
+      refused -> %{reply | failures: refused}
+    end
+  end
+
+  def explain_red(reply, _out), do: reply
 
   @doc "The files changed since HEAD, tracked and untracked, from `dir`; `:unknown` outside git."
   @spec changed_tests(String.t()) :: MapSet.t(String.t()) | :unknown
@@ -125,7 +138,7 @@ defmodule Menard.Run.Output do
   @doc "Whether the file of `at` (`FILE:LINE`) is among `changed`, what `changed_tests/1` answered."
   @spec changed?(String.t() | nil, MapSet.t(String.t()) | :unknown) :: boolean()
   def changed?(_at, :unknown), do: false
-  def changed?(at, changed) when is_binary(at), do: MapSet.member?(changed, at |> String.split(":") |> hd())
+  def changed?(at, changed) when is_binary(at), do: MapSet.member?(changed, at |> split_at() |> hd())
   def changed?(_at, _changed), do: false
 
   @doc """
@@ -180,10 +193,18 @@ defmodule Menard.Run.Output do
     end
   end
 
+  # `FILE:LINE`, split at the last colon: a path may hold one
+  defp split_at(at) do
+    case Regex.run(~r/^(.+):(\d+)$/, at) do
+      [_, file, line] -> [file, line]
+      nil -> [at, "0"]
+    end
+  end
+
   defp source_of(nil, _root), do: nil
 
   defp source_of(at, root) do
-    [file, line] = String.split(at, ":")
+    [file, line] = split_at(at)
     path = Path.expand(file, root)
 
     with true <- File.exists?(path),
@@ -298,14 +319,14 @@ defmodule Menard.Run.Output do
           module: module,
           message:
             "setup_all failed, so none of the module's tests ran: " <> (error_of(body) || headline(body)),
-          at: first(~r/^\s*(\S+_test\.exs:\d+):/m, body)
+          at: first(~r/^\s*(\S+\.exs?:\d+):/m, body)
         }
 
       [_, name, module, _, body] ->
         %{
           kind: "test",
           message: error_of(body) || headline(body),
-          at: first(~r/^\s*(\S+_test\.exs:\d+)\s*$/m, body),
+          at: first(~r/^\s*(\S+\.exs?:\d+)\s*$/m, body),
           name: name,
           module: module,
           code: first(~r/^\s*code:\s+(.+)$/m, body),
@@ -322,7 +343,7 @@ defmodule Menard.Run.Output do
     body
     |> String.split("\n")
     |> Enum.map(&String.trim/1)
-    |> Enum.drop_while(&(&1 == "" or &1 =~ ~r/^\S+_test\.exs:\d+$/))
+    |> Enum.drop_while(&(&1 == "" or &1 =~ ~r/^\S+\.exs?:\d+$/))
     |> Enum.take_while(&(not Regex.match?(~r/^(code|left|right|stacktrace|doctest):/, &1)))
     |> Enum.reject(&(&1 == ""))
     |> Enum.join("\n")
@@ -460,4 +481,10 @@ defmodule Menard.Run.Output do
             message: "still running when the run was stopped at its deadline"
           })
   end
+
+  # an exit with no counts read: `ok` is the exit's word alone, and the reply says so
+  defp unparsed(reply, nil), do: Map.put(reply, :parsed, false)
+  defp unparsed(reply, _tests), do: reply
+
+  # a red exit whose output matched no failure shape: its last lines, not an empty list
 end
