@@ -15,7 +15,8 @@ defmodule Menard.Test.Identity do
 
   @doc """
   Every identity edit of `check` on `source`, as `{label, outcome}`: `:same` (byte for byte),
-  `:formatted` (different bytes that format the same), `:changed` (a miss) or `:refused`.
+  `:formatted` (different bytes that format the same), `:changed` (a miss), `:refused`, or
+  `:skipped` (a move that carried something along, which a move back does not undo).
   """
   def run(source, check) do
     formatted = formatted(source)
@@ -213,7 +214,7 @@ defmodule Menard.Test.Identity do
               :clean <- clean?(there.report),
               # the probe holds one module, so the function is named bare there
               {:ok, back} <- Move.plan(there.dest, there.source, ["#{name}/#{arity}"], module: mod) do
-           same_but_placed(source, back, na)
+           same_but_placed(source, back, {mod, name, arity})
          end
        end}
     end
@@ -231,22 +232,94 @@ defmodule Menard.Test.Identity do
   # A move puts the function where its module's rule says (after the last public or private one),
   # not where it was, so the file is compared in two parts, each byte for byte: what is left with
   # the function's lines (its attributes and comments too) cut out of both, and those lines
-  # themselves. The probe must be as it was made: nothing left behind in it.
-  defp same_but_placed(source, %{dest: out, source: probe}, na) do
-    with {:ok, was} <- Clause.spans(source, na),
-         {:ok, is} <- Clause.spans(out, na),
-         true <- probe == @probe_module,
-         true <- Clause.cut(source, was) == Clause.cut(out, is),
-         true <- lines_of(source, was) == lines_of(out, is) do
+  # themselves. The probe must be as it was made: nothing left behind in it. The lines are found
+  # here, from Sourceror's ranges, not by the clause verbs the move itself runs on.
+  defp same_but_placed(source, %{dest: out, source: probe}, {mod, name, arity}) do
+    with true <- probe == @probe_module,
+         {rest, own, was} <- own_lines(source, mod, name, arity),
+         {^rest, ^own, now} <- own_lines(out, mod, name, arity),
+         true <- length(was) == length(now),
+         true <- Enum.zip(was, now) |> Enum.all?(fn {w, n} -> not w.above or n.above end),
+         true <- Enum.zip(was, now) |> Enum.all?(fn {w, n} -> not w.below or n.below end) do
       source
     else
       _different -> out
     end
   end
 
-  defp lines_of(text, spans) do
-    lines = String.split(text, "\n")
-    for {a, b} <- spans, do: Enum.slice(lines, a..b//1)
+  # {the file without the function, the function's lines, how each group of clauses sits}: each
+  # clause with the attributes written right above it and the comment lines above those. The rest
+  # has its blank lines normalised (a run is one; none under a `do` or over an `end`), as where the
+  # function was leaves a gap the move closes its own way; what the function sat against is
+  # compared on its own: where it had a blank line above or under it, it must again.
+  defp own_lines(source, mod, name, arity) do
+    lines = String.split(source, "\n")
+    {_, node} = Enum.find(modules(source), fn {m, _} -> m == mod end)
+    body = Tree.module_body(node)
+
+    spans =
+      for {{kind, _meta, [head | _]} = clause, i} <- Enum.with_index(body),
+          kind in @kinds,
+          {^name, ^arity, _args} <- [head_of(head)],
+          %{start: [line: from, column: _], end: [line: to, column: _]} <- [Sourceror.get_range(clause)] do
+        first = body |> Enum.take(i) |> Enum.reverse() |> attributes_from(from)
+        {comments_from(lines, first), to}
+      end
+
+    # clauses written one under the other are one group
+    groups =
+      Enum.reduce(spans, [], fn
+        {a, b}, [{pa, pb} | more] when a <= pb + 1 -> [{pa, max(b, pb)} | more]
+        span, acc -> [span | acc]
+      end)
+      |> Enum.reverse()
+
+    dropped = MapSet.new(Enum.flat_map(groups, fn {a, b} -> Enum.to_list((a - 1)..(b - 1)) end))
+    rest = for {line, i} <- Enum.with_index(lines), not MapSet.member?(dropped, i), do: line
+
+    sits =
+      for {a, b} <- groups do
+        above = if a >= 2, do: String.trim(Enum.at(lines, a - 2)), else: ""
+        below = String.trim(Enum.at(lines, b, ""))
+        %{above: above == "" or String.ends_with?(above, " do"), below: below in ["", "end"]}
+      end
+
+    {normalise(rest), for({a, b} <- groups, do: Enum.slice(lines, (a - 1)..(b - 1))), sits}
+  end
+
+  defp normalise(lines) do
+    padded = ["" | lines] ++ [""]
+
+    padded
+    |> Enum.chunk_every(3, 1, :discard)
+    |> Enum.reject(fn [above, line, below] ->
+      line == "" and (String.ends_with?(above, " do") or String.trim(below) == "end")
+    end)
+    |> Enum.map(fn [_above, line, _below] -> line end)
+    |> Enum.reduce([], fn
+      "", ["" | _] = acc -> acc
+      line, acc -> [line | acc]
+    end)
+    |> Enum.reverse()
+  end
+
+  defp attributes_from(previous, line) do
+    Enum.reduce_while(previous, line, fn
+      {:@, _, [{attr, _, _}]} = node, line when attr in [:doc, :spec, :impl, :deprecated] ->
+        case Sourceror.get_range(node) do
+          %{start: [line: from, column: _], end: [line: to, column: _]} when to == line - 1 -> {:cont, from}
+          _elsewhere -> {:halt, line}
+        end
+
+      _other, line ->
+        {:halt, line}
+    end)
+  end
+
+  defp comments_from(lines, line) do
+    if line >= 2 and String.starts_with?(String.trim_leading(Enum.at(lines, line - 2)), "#"),
+      do: comments_from(lines, line - 1),
+      else: line
   end
 
   # Only a move that took nothing with it and changed nothing around it can be undone by a move
