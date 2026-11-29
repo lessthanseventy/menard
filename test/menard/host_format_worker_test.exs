@@ -16,6 +16,14 @@ defmodule Menard.HostFormatWorkerTest do
     on_exit(fn -> Worker.stop(Path.expand(dir)) end)
   end
 
+  test "the idle worker used longest ago makes room once four are warm; a busy one never does" do
+    [a, b, c, d] = for _ <- 1..4, do: spawn(fn -> :ok end)
+
+    assert Worker.least_used([{a, {:idle, 1}}, {b, {:idle, 2}}, {c, {:idle, 3}}], 4) == nil
+    assert Worker.least_used([{a, {:idle, 5}}, {b, {:idle, 2}}, {c, {:busy, 1}}, {d, {:idle, 9}}], 4) == b
+    assert Worker.least_used(for(pid <- [a, b, c, d], do: {pid, {:busy, 1}}), 4) == nil
+  end
+
   test "a write the format could not finish says so in its reply", %{tmp_dir: dir} do
     # a write the format could not finish said so on stderr only, and the reply looked clean
     host(dir, "[inputs: [\"lib/**/*.ex\"], plugins: [MenardNeverBuiltPlug]]")

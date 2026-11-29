@@ -16,6 +16,9 @@ defmodule Menard.Format.Worker do
   use GenServer, restart: :temporary
 
   @idle 10 * 60_000
+  # A host VM each, 100 MB and its boot: a session that wrote into forty small projects in ten
+  # minutes kept forty.
+  @warm 4
 
   @doc """
   `request` (what `priv/format.exs` takes) answered by `project`'s worker within `ms`: `{:ok,
@@ -52,17 +55,33 @@ defmodule Menard.Format.Worker do
     :ok
   end
 
+  @doc """
+  The worker to stop before another starts: of `workers` (each `{pid, {:idle | :busy, at}}`), the
+  idle one used longest ago, once there are `warm` of them. None while fewer run, or while every
+  one is in a format: a busy worker is someone's call.
+  """
+  @spec least_used([{pid(), {:idle | :busy, integer()}}], pos_integer()) :: pid() | nil
+  def least_used(workers, warm) do
+    idle = for {pid, {:idle, at}} <- workers, do: {at, pid}
+
+    if length(workers) >= warm and idle != [] do
+      {_at, pid} = Enum.min(idle)
+      pid
+    end
+  end
+
   defp worker(project) do
-    case DynamicSupervisor.start_child(Menard.Format.Workers, {__MODULE__, project}) do
-      {:ok, pid} -> {:ok, pid}
-      {:error, {:already_started, pid}} -> {:ok, pid}
-      _ -> :error
+    case Registry.lookup(Menard.Format.Registry, project) do
+      [{pid, _used}] -> {:ok, pid}
+      [] -> start(project)
     end
   end
 
   @doc false
-  def start_link(project),
-    do: GenServer.start_link(__MODULE__, project, name: {:via, Registry, {Menard.Format.Registry, project}})
+  def start_link(project) do
+    name = {:via, Registry, {Menard.Format.Registry, project, {:idle, System.monotonic_time()}}}
+    GenServer.start_link(__MODULE__, project, name: name)
+  end
 
   @impl true
   def init(project) do
@@ -72,15 +91,21 @@ defmodule Menard.Format.Worker do
 
   @impl true
   def handle_call({:format, request, ms}, _from, state) do
-    case state |> current() |> open() do
-      # the host's toolchain refused (Menard.host_argv/2): the one-off format says why
-      %{port: nil} = state ->
-        {:reply, :unavailable, state, @idle}
+    used(state.project, :busy)
 
-      %{port: port} = state ->
-        Port.command(port, :erlang.term_to_binary(request))
-        await(state, System.monotonic_time(:millisecond) + ms)
-    end
+    reply =
+      case state |> current() |> open() do
+        # the host's toolchain refused (Menard.host_argv/2): the one-off format says why
+        %{port: nil} = state ->
+          {:reply, :unavailable, state, @idle}
+
+        %{port: port} = state ->
+          Port.command(port, :erlang.term_to_binary(request))
+          await(state, System.monotonic_time(:millisecond) + ms)
+      end
+
+    used(state.project, :idle)
+    reply
   end
 
   defp await(%{port: port} = state, deadline) do
@@ -191,6 +216,20 @@ defmodule Menard.Format.Worker do
         {:ok, %{mtime: mtime, size: size}} -> {file, mtime, size}
         _ -> nil
       end
+    end
+  end
+
+  defp used(project, what),
+    do: Registry.update_value(Menard.Format.Registry, project, fn _ -> {what, System.monotonic_time()} end)
+
+  defp start(project) do
+    entries = Registry.select(Menard.Format.Registry, [{{:_, :"$1", :"$2"}, [], [{{:"$1", :"$2"}}]}])
+    if pid = least_used(entries, @warm), do: DynamicSupervisor.terminate_child(Menard.Format.Workers, pid)
+
+    case DynamicSupervisor.start_child(Menard.Format.Workers, {__MODULE__, project}) do
+      {:ok, pid} -> {:ok, pid}
+      {:error, {:already_started, pid}} -> {:ok, pid}
+      _ -> :error
     end
   end
 end
