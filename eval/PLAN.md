@@ -81,4 +81,4 @@ Watch the 5-hour window between rounds; stop before it runs out.
 
 `eval/` in this repo: the cases, the fixture, a `mise run eval` task, and a report: per task kind
 and model, A vs B vs C on pass rate, tokens, turns, failures; where menard helps, where it hurts,
-and the list of gap signals, each turned into a TODO.md entry.
+and the list of gap signals, each turned into a babylon ticket with repo `menard`.
