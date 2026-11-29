@@ -635,7 +635,7 @@ defmodule Menard.MCPTest do
     # each file changed carries its own write reply: the version for the next edit, and its stages
     assert [%{"file" => changed, "version" => "sha256:" <> _, "stages" => [_ | _]}] = reply["changed"]
     assert changed == "lib/ok.ex"
-    assert reply["unchanged"] == ["lib/none.ex"]
+    assert reply["unchanged"] == 1
     assert [%{"file" => broken, "why" => why}] = reply["skipped"]
     assert broken == "lib/broken.ex"
     assert why =~ "not parseable"
