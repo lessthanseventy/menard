@@ -10,8 +10,8 @@ defmodule Menard.Lsp do
   on a server that is not ready: it answers from the AST alone and says so.
 
   Ready is generic LSP, not one server's log lines: the server has reported work-done progress,
-  and none is still running. Until its index is built a server answers `null` or a short list,
-  which read as "no callers".
+  and none is still running; one that has reported none at all is taken as ready after 15s. Until
+  its index is built a server answers `null` or a short list, which read as "no callers".
   """
   use GenServer, restart: :temporary
 

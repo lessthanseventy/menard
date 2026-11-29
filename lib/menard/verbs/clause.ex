@@ -103,6 +103,8 @@ defmodule Menard.Verbs.Clause do
   end
 
   @spec run(Menard.Verbs.params()) :: Menard.Verbs.result()
+  # `p[:key]` reads below are a verb's optional parameters (`root`, `module`, `head`, `code`): one
+  # not given is nil, by design.
   # a name with no arity, as an agent first writes it: the one function of that name in the file;
   # of several, their arities
   def run(%{name_arity: na, file: file} = p)

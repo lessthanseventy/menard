@@ -3,6 +3,7 @@
 # between them (as expert does: its engine, then its build), and answers references once asked.
 # Times in ms from `initialized`: phase one 0-300, the gap 300-1300, phase two 1300-1600; the end of
 # phase two touches FAKE_LSP_DONE, so a test can tell an answer taken in the gap from one after.
+# FAKE_LSP_SILENT set: no progress at all, as a server that never sends $/progress.
 defmodule FakeLsp do
   def loop(buffer) do
     case frame(buffer) do
