@@ -136,6 +136,22 @@ defmodule Menard.Block do
     end
   end
 
+  @doc """
+  A label's text: a string as written, or strings joined with `<>` (a test name too long for one
+  line) as the one name ExUnit gives it. nil for anything else.
+  """
+  @spec label_text(Macro.t()) :: String.t() | nil
+  def label_text({:__block__, _meta, [text]}) when is_binary(text), do: text
+  def label_text(text) when is_binary(text), do: text
+
+  def label_text({:<>, _meta, [left, right]}) do
+    with left when is_binary(left) <- label_text(left),
+         right when is_binary(right) <- label_text(right),
+         do: left <> right
+  end
+
+  def label_text(_other), do: nil
+
   @doc "The one do-block (`test`, `describe`, …) labelled `label`, as its node, or why not."
   @spec labelled(String.t(), String.t()) :: {:ok, Macro.t()} | {:error, String.t()}
   def labelled(source, label) do
@@ -546,13 +562,7 @@ defmodule Menard.Block do
   defp call_name({name, _meta, _args}), do: name
 
   # The first string argument, which is how `describe "…"` and `test "…"` are told apart.
-  defp label({_name, _meta, args}) do
-    Enum.find_value(args, fn
-      {:__block__, _meta, [text]} when is_binary(text) -> text
-      text when is_binary(text) -> text
-      _other -> nil
-    end)
-  end
+  defp label({_name, _meta, args}), do: Enum.find_value(args, &label_text/1)
 
   defp body_range({_name, _meta, args}) do
     args

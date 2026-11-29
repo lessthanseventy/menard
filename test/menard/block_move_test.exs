@@ -252,6 +252,58 @@ defmodule Menard.BlockMoveTest do
   end
 
   @tag :tmp_dir
+  test "a created file whose path names a module the project has already is refused, naming the file", %{
+    tmp_dir: dir
+  } do
+    file = project(dir)
+    File.mkdir_p!(Path.join(dir, "test/shop/cart"))
+    File.write!(Path.join(dir, "test/shop/taken_test.exs"), "defmodule Shop.Cart.TotalTest do\nend\n")
+    dest = Path.join(dir, "test/shop/cart/total_test.exs")
+
+    assert {:error, why} = Menard.Move.blocks(file, dest, ["goes"])
+    assert why =~ "would be module Shop.Cart.TotalTest, which test/shop/taken_test.exs defines already"
+    assert File.read!(file) == @src
+    refute File.exists?(dest)
+  end
+
+  @tag :tmp_dir
+  test "a test whose label is strings joined with <> moves by the name they make", %{tmp_dir: dir} do
+    file = project(dir)
+    File.write!(file, String.replace(@grouped, ~s(test "goes too"), ~s(test "goes " <> "too")))
+    dest = Path.join(dir, "test/shop/cart_total_test.exs")
+
+    assert {:ok, reply} = Menard.Move.blocks(file, dest, ["goes too"], in: "group")
+    assert reply.moved == [~s(test "goes too")]
+    assert File.read!(dest) =~ ~s(test "goes " <> "too")
+  end
+
+  @tag :tmp_dir
+  test "a call the source's own use answers is not unresolved in a file created with that use", %{
+    tmp_dir: dir
+  } do
+    Host.mix_project(dir, :shop)
+    File.mkdir_p!(Path.join(dir, "test/shop"))
+    file = Path.join(dir, "test/shop/cased_test.exs")
+
+    File.write!(file, """
+    defmodule Shop.CasedTest do
+      use Shop.Case
+
+      test "stays" do
+        assert true
+      end
+
+      test "goes" do
+        assert from_the_case() == 1
+      end
+    end
+    """)
+
+    assert {:ok, reply} = Menard.Move.blocks(file, Path.join(dir, "test/shop/cased_goes_test.exs"), ["goes"])
+    assert reply.unresolved == []
+  end
+
+  @tag :tmp_dir
   test "a label that is no test of the module is refused with the ones there are", %{tmp_dir: dir} do
     file = project(dir)
     assert {:error, why} = Menard.Move.blocks(file, Path.join(dir, "test/x_test.exs"), ["nope"])

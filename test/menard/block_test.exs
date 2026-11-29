@@ -72,6 +72,11 @@ defmodule Menard.BlockTest do
     assert Enum.any?(found, &match?({:test, "a", _}, &1))
   end
 
+  test "list names a test labelled with strings joined by <> as ExUnit does" do
+    src = ~s(defmodule T do\n  test "a long " <>\n         "name" do\n    :ok\n  end\nend\n)
+    assert Block.list(src) == [{:test, "a long name", 2}]
+  end
+
   test "def and defmodule are not blocks — they have their own verbs" do
     names = @src |> Block.list() |> Enum.map(&elem(&1, 0))
     refute :defmodule in names

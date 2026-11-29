@@ -955,7 +955,8 @@ defmodule Menard.Move do
   # answers its list, exactly. What an import without one brings, or a `use`, the AST cannot say:
   # such an import is taken to answer the rest only when it is the one directive that could, and
   # otherwise none is, and the rest is `open`, with the directives it may come from. A created test
-  # module gets the source's `use` lines copied (`uses_copied`), so they are not what is missing.
+  # module gets the source's `use` lines copied (`uses_copied`), so they are not what is missing:
+  # with no bare import either, the rest is theirs to answer there as it was here, and none is open.
   defp answering(source, mod, calls, uses_copied) do
     {bare, listed} =
       source
@@ -971,6 +972,7 @@ defmodule Menard.Move do
     case {open, bare, uses} do
       {[], _, _} -> %{imports: by_list, open: [], from: []}
       {_, [one], []} -> %{imports: by_list ++ [one], open: [], from: []}
+      {_, [], []} when uses_copied -> %{imports: by_list, open: [], from: []}
       _ -> %{imports: by_list, open: open, from: uses ++ Enum.map(bare, &directive_text/1)}
     end
   end
@@ -1093,13 +1095,20 @@ defmodule Menard.Move do
         {:ok, "defmodule #{as} do\nend\n", as}
 
       true ->
-        case derive_module(file, dest) do
-          {:ok, mod} ->
-            {:ok, "defmodule #{mod} do\nend\n", mod}
+        derived(file, dest)
+    end
+  end
 
-          :error ->
-            {:error, "#{dest} does not exist and is not inside a mix project — name it with --as Mod.Name"}
-        end
+  defp derived(file, dest) do
+    with {:ok, mod} <- derive_module(file, dest),
+         :ok <- unused(mod, dest) do
+      {:ok, "defmodule #{mod} do\nend\n", mod}
+    else
+      :error ->
+        {:error, "#{dest} does not exist and is not inside a mix project — name it with --as Mod.Name"}
+
+      taken ->
+        taken
     end
   end
 
@@ -1118,6 +1127,25 @@ defmodule Menard.Move do
     else
       _ -> ""
     end
+  end
+
+  # Two test files of one module name both run, the second redefining the first with a warning
+  # that fails a build held to none: `test/a/limits_test.exs` beside `test/a/b/limits_test.exs`
+  # where the first already names itself `A.B.LimitsTest`.
+  defp unused(mod, dest) do
+    {:ok, root} = project_root(Path.dirname(dest))
+
+    taken =
+      Enum.find(Path.wildcard(Path.join(root, "{lib,test}/**/*.{ex,exs}")), fn file ->
+        file |> File.read!() |> String.contains?("defmodule #{mod} do")
+      end)
+
+    if taken,
+      do:
+        {:error,
+         "#{dest} would be module #{mod}, which #{Path.relative_to(taken, root)} defines already: " <>
+           "name it with as (as: \"Mod.Name\", the CLI's --as), or another path"},
+      else: :ok
   end
 
   defp by_path(path) do
@@ -1334,8 +1362,7 @@ defmodule Menard.Move do
     end
   end
 
-  defp text({:__block__, _, [label]}) when is_binary(label), do: label
-  defp text(label), do: Source.render(label)
+  defp text(label), do: Menard.Block.label_text(label) || Source.render(label)
 
   defp helpers_unshared(taking, graph) do
     shared =
