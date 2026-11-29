@@ -1714,12 +1714,10 @@ defmodule Menard.HooksTest do
     # the first prompt is before the servers connect; the second finds no door and names what is off
     assert prompt.("down") == ""
     out = prompt.("down")
-    assert out =~ "No door answers"
+    assert out =~ "has no door of its own"
+    assert out =~ "connected, only the door is missing"
     assert out =~ "formatted"
     assert out =~ "python"
-    # a server up without a door (it could not start one) is not told to reconnect
-    assert out =~ "connected"
-    assert out =~ "only"
     assert prompt.("down") == ""
 
     # a door that greets and says its MCP session is alive is a server up; a door whose port
@@ -1743,7 +1741,9 @@ defmodule Menard.HooksTest do
       {_listen, port} = door(answer)
       File.write!(Path.join(doors, "menard-door-#{session}"), "#{port}\n#{dir}\ntoken\n")
       prompt.(session)
-      assert prompt.(session) =~ "No door answers"
+      out = prompt.(session)
+      assert out =~ "hooks server is not running"
+      refute out =~ "only the door is missing"
     end
 
     # a server started before the door knew `alive` answers that it has no such task: it is up
@@ -1753,7 +1753,7 @@ defmodule Menard.HooksTest do
     assert prompt.("older") == ""
 
     :gen_tcp.close(listen)
-    assert prompt.("up") =~ "No door answers"
+    assert prompt.("up") =~ "hooks server is not running"
   end
 
   @tag :tmp_dir
@@ -1780,7 +1780,7 @@ defmodule Menard.HooksTest do
     end
 
     assert prompt.() == ""
-    assert prompt.() =~ "No door answers"
+    assert prompt.() =~ "only the door is missing"
     :gen_tcp.close(listen)
   end
 
