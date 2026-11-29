@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.8.24
+
+- A running server takes up a newly installed plugin version between calls, so a session no
+  longer keeps the menard it started with. A version whose build fails is tried once, not on
+  every call. Releases before this one do not have it: a session whose server started from one
+  needs a restart.
+- `mise run install` makes main the installed plugin with no release, as babylon runs it after a
+  landing.
+- Writes are safer: a file is written to a temp file and renamed over, a versioned write
+  re-checks the file under a lock just before the rename, and a stale write lock is broken by
+  its owner's token. A fetched Hex package is not reformatted, and a shell command's sweep
+  leaves another session's repo alone.
+- `edit`: an old text that overlaps itself counts as found more than once; a CRLF file is patched
+  as LF and its CRLFs restored; only a syntax error refuses a write, and a linter that did not
+  report is said. A Claude Code workflow script parses as the function body it is.
+- Moving code: `module split` puts each module of a file into the file its name names;
+  `block move` takes tests out of a describe with `in`; moved code calls the module it moves
+  into bare; a move of a function with a statement between its clauses is refused; a module
+  rename leaves alone a nested module that defines its own bare last segment.
+- `run`: the reply carries a version and each failure's file and line; an umbrella's check
+  counts every app; a test that passes on its rerun is appended to `flakes.jsonl`;
+  `run test|check|compile` start behind the machine's job-slot pool when it is on PATH;
+  `credo --changed` keeps a def-line finding when a line inside that def changed.
+- Zig: `run test --test-filter NAME`, `run e2e --only REGEX`, a test that crashed is a failure of
+  its own, and the reaper ends only processes a menard run started.
+- Hooks: the piped-reply refusal also holds for `rg` and `wc`; under auto mode every rewrite is
+  the refusal that names what to run; the read-once check keeps a hash of each file, not a copy;
+  a down hooks server is said on the next prompt. The door file lives in a 0700 directory of
+  the user's, caps its connections and stops a verb past 15 minutes.
+- `lsp`: the first `find` after the server stopped idle starts it again, and a server that is
+  not installed is said so. A server keeps at most four formatters warm.
+- The gate names each stage that fails and exits 75 when a tool is not installed; `bin/release`
+  pushes main and the tag atomically and undoes its local commit and tag when the push is
+  refused.
+- Inside: `Menard.Hook` and `Menard.Run` are split by job into modules of their own.
+
 ## 0.8.23
 
 - `menard run e2e` on the command line: 0.8.22 was tagged before the CLI took the verb, so
