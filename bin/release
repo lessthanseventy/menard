@@ -30,11 +30,20 @@ for f in mix.exs .claude-plugin/plugin.json .claude-plugin/marketplace.json; do
   grep -q "\"$new\"" "$f" || { echo "release: $f did not take $new" >&2; exit 1; }
 done
 
+base=$(git rev-parse HEAD)
 git add mix.exs .claude-plugin/plugin.json .claude-plugin/marketplace.json CHANGELOG.md
 git commit -q -m "Release $new: $summary"
 git tag -a "v$new" -m "menard $new: $summary"
-# atomic: a refused ref leaves origin with neither the bump nor the tag
-git push -q --atomic origin main "v$new"
+# atomic: a refused ref leaves origin with neither the bump nor the tag; the same for local, so the
+# next try starts clean (the CHANGELOG section stays, as written)
+if ! git push -q --atomic origin main "v$new"; then
+  git tag -d "v$new" >/dev/null
+  git reset -q --hard "$base"
+  git checkout -q ORIG_HEAD -- CHANGELOG.md
+  git reset -q
+  echo "release: the push was refused; the release commit and tag are undone, CHANGELOG.md kept" >&2
+  exit 1
+fi
 
 claude plugin marketplace update menard
 claude plugin update menard@menard --scope user
