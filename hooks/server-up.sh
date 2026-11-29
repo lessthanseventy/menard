@@ -2,7 +2,8 @@
 # UserPromptSubmit: a session whose hooks server is not running is told so, once, on the first
 # prompt after it is found down. The server leaves its door ($TMPDIR/menard-UID/menard-door-SESSION,
 # Menard.Door) while it listens and takes it with it when it stops, so a door that answers is a
-# server up, and a door whose port refuses is a server killed. The harness connects its servers at
+# server up, and a door whose port refuses is a server killed. No door at all is a server down or
+# one up that could not start its door, which this script cannot tell apart. The harness connects its servers at
 # the first prompt, not at SessionStart, so the first prompt says nothing.
 set -uo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -42,6 +43,6 @@ alive() {
 
 touch "$said"
 read -r -d '' ctx <<TEXT
-menard's hooks server is not running in this session (its connection timed out at startup, or it stopped or stopped answering). What is off: no Elixir file is formatted after a write, built-in Edit/Write of .ex is not refused in favour of menard's edit, python/perl/ruby/node are not refused, and menard's verbs run cold. Tell the user, once: /mcp, then reconnect plugin:menard:menard-hooks, restores it.
+No door answers for menard's hooks server in this session: it timed out at startup, stopped, stopped answering, or is up but could not start its door. If /mcp shows plugin:menard:menard-hooks connected, only the door is missing and menard's verbs run cold. If it is not connected: no Elixir file is formatted after a write, built-in Edit/Write of .ex is not refused in favour of menard's edit, and python/perl/ruby/node are not refused. Tell the user, once, which of the two it is; /mcp, then reconnect plugin:menard:menard-hooks, restores a server that is down.
 TEXT
 jq -n --arg ctx "$ctx" '{hookSpecificOutput: {hookEventName: "UserPromptSubmit", additionalContext: $ctx}}'
