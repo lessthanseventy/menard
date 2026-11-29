@@ -748,9 +748,14 @@ defmodule Menard.Hook do
     files
     |> Enum.filter(&(is_binary(&1) and elixir?(&1) and File.regular?(&1)))
     |> Enum.map(&{project(real(&1)), &1})
-    |> Enum.reject(fn {dir, _file} -> is_nil(dir) end)
+    |> Enum.reject(fn {dir, _file} -> is_nil(dir) or fetched?(dir) end)
     |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
   end
+
+  # A package as Hex unpacked it, wherever it was put (deps/, a deps-1.2.0/ beside it): someone
+  # else's published code, read or patched but never reformatted, and no project to keep a
+  # formatter warm for.
+  defp fetched?(dir), do: File.regular?(Path.join(dir, "hex_metadata.config"))
 
   defp real(file) do
     case :file.read_link_all(file) do

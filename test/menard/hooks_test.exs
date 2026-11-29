@@ -17,6 +17,18 @@ defmodule Menard.HooksTest do
     Menard.Hook.run(payload, state_dir: dir)
   end
 
+  @tag :tmp_dir
+  test "a file of a fetched Hex package is left as its author formatted it", %{tmp_dir: dir} do
+    host(dir)
+    File.write!(Path.join(dir, "hex_metadata.config"), "{<<\"name\">>,<<\"host\">>}.\n")
+    file = Path.join(dir, "lib/m.ex")
+    theirs = "defmodule M do\n  def   f(x), do: x\nend\n"
+    File.write!(file, theirs)
+
+    assert written_by_a_tool(file, dir) == :quiet
+    assert File.read!(file) == theirs
+  end
+
   # a Bash call as the hook sees it, around `run` writing what it writes
   defp shell_command(dir, command, run) do
     # its own repo: this one ignores tmp/, and the hook skips what git ignores
