@@ -20,15 +20,12 @@ defmodule Menard.Hook do
   """
 
   alias Menard.Hook.Git
+  alias Menard.Hook.Guards
   alias Menard.Hook.Ownership
-  alias Menard.Hook.Project
-  alias Menard.Piped
-  alias Menard.Run.Lint
+  alias Menard.Hook.Reads
+  alias Menard.Hook.Report
+  alias Menard.Hook.Session
   alias Menard.Scripts
-
-  @prune ~w(_build deps .git node_modules zig-pkg .zig-cache)
-  @diff_lines 40
-  @moved "Edit against these lines as they are now, not as you last read them."
 
   @type answer ::
           :quiet
@@ -38,12 +35,6 @@ defmodule Menard.Hook do
           | {:rewrite, map()}
           | {:rewrite, map(), String.t()}
 
-  # Edits one after another, a model call each, with `edit` called in none. Said at the third of a
-  # run, when it is
-  # what the agent is doing, and once a session: a note at the start of a session, on what it
-  # might do, cost its tokens in every round that tried one and changed nothing.
-  @run 3
-
   @doc """
   The hook for `payload`. `run:` is the run verb it formats and lints with (`Menard.Run.result/3`),
   `compile:` adds the compiler's warnings on the files written (else `MENARD_HOOK_COMPILE`).
@@ -51,7 +42,7 @@ defmodule Menard.Hook do
   @spec run(map(), keyword()) :: answer()
   def run(payload, opts \\ []) do
     hook = Map.merge(call(payload), settings(opts))
-    hook |> tool() |> with_pending(hook)
+    hook |> tool() |> Report.with_pending(hook)
   end
 
   @doc "What goes back to the agent beside the tool's result, as the harness reads it from a hook."
@@ -90,13 +81,11 @@ defmodule Menard.Hook do
   """
   @spec session_dir(String.t(), String.t()) :: String.t() | nil
   def session_dir(session, state \\ System.tmp_dir!()) do
-    case File.read(cwd_path(state, safe(session))) do
+    case File.read(Session.cwd_path(state, Session.safe(session))) do
       {:ok, dir} -> if File.dir?(dir), do: dir
       {:error, _} -> nil
     end
   end
-
-  defp cwd_path(state, session), do: Path.join(state, "menard-cwd-#{session}")
 
   # what the harness said of the call
   defp call(payload) do
@@ -117,7 +106,7 @@ defmodule Menard.Hook do
     }
   end
 
-  defp id(given), do: nonempty(safe(given || ""))
+  defp id(given), do: nonempty(Session.safe(given || ""))
 
   # a tool's input and response are objects; one that is not (a harness's placeholder, a tool
   # answering with a list) is read as none
@@ -137,7 +126,7 @@ defmodule Menard.Hook do
   end
 
   defp tool(%{tool: "mcp__" <> _ = tool, event: "PreToolUse"} = hook) do
-    if tool =~ "menard__", do: File.write!(cwd_path(hook.state, hook.session), hook.root)
+    if tool =~ "menard__", do: File.write!(Session.cwd_path(hook.state, hook.session), hook.root)
     :quiet
   end
 
@@ -150,8 +139,8 @@ defmodule Menard.Hook do
          hook.input["verb"] not in ~w(get list refs) do
       files = [hook.input["file"], hook.input["to"] | List.wrap(hook.input["files"])]
       edits = for %{"file" => file} <- List.wrap(hook.input["edits"]), do: file
-      known(hook, files ++ edits)
-      if hook.input["then"] in [nil, ""], do: linted(hook, files ++ edits), else: :quiet
+      Reads.known(hook, files ++ edits)
+      if hook.input["then"] in [nil, ""], do: Report.linted(hook, files ++ edits), else: :quiet
     else
       :quiet
     end
@@ -164,7 +153,7 @@ defmodule Menard.Hook do
   # it from its start, a compacted one may have lost it
   # its marks gone with its end (see SessionEnd), a resumed session is still one told at its start
   defp tool(%{event: "SessionStart", source: "resume"} = hook) do
-    File.write!(told_path(hook), "")
+    File.write!(Session.told_path(hook), "")
     on_path(hook)
     :quiet
   end
@@ -176,18 +165,18 @@ defmodule Menard.Hook do
   end
 
   # a subagent starts with none of the session's context: what its session was told, it is told
-  defp tool(%{event: "SubagentStart"} = hook), do: {:context, upfront(hook)}
+  defp tool(%{event: "SubagentStart"} = hook), do: {:context, Session.upfront(hook)}
 
   defp tool(%{event: "SessionStart"} = hook) do
     # compacted, what was read is out of the context: a Read of it is no reread
     if hook.source == "compact",
       do: Enum.each(Path.wildcard(Path.join(hook.state, "menard-read-*-#{hook.session}")), &File.rm/1)
 
-    sweep(hook.state)
-    File.write!(told_path(hook), "")
+    Session.sweep(hook.state)
+    File.write!(Session.told_path(hook), "")
     on_path(hook)
 
-    {:context, upfront(hook)}
+    {:context, Session.upfront(hook)}
   end
 
   # A module read whole again unchanged: answered that nothing changed since the read. Changed, a
@@ -195,10 +184,10 @@ defmodule Menard.Hook do
   defp tool(%{tool: "Read", event: "PreToolUse"} = hook) do
     file = hook.input["file_path"]
 
-    with true <- whole?(hook.input) and elixir_file?(file),
-         {:ok, seen} <- File.read(read_path(hook, file)),
+    with true <- Reads.whole?(hook.input) and Reads.elixir_file?(file),
+         {:ok, seen} <- File.read(Session.read_path(hook, file)),
          {:ok, now} <- File.read(file) do
-      reread(hook, file, seen, digest(now))
+      Reads.reread(hook, file, seen, Reads.digest(now))
     else
       _ -> :quiet
     end
@@ -207,26 +196,26 @@ defmodule Menard.Hook do
   defp tool(%{tool: "Read"} = hook) do
     file = hook.input["file_path"]
 
-    if whole?(hook.input) and elixir_file?(file) do
-      with {:ok, text} <- File.read(file), do: File.write!(read_path(hook, file), digest(text))
+    if Reads.whole?(hook.input) and Reads.elixir_file?(file) do
+      with {:ok, text} <- File.read(file), do: File.write!(Session.read_path(hook, file), Reads.digest(text))
     end
 
     :quiet
   end
 
   defp tool(%{tool: tool, event: "PreToolUse"} = hook) when tool in ["Agent", "Task"] do
-    case Scripts.delegated(hook.input["prompt"] || "", menard(hook)) do
+    case Scripts.delegated(hook.input["prompt"] || "", Session.menard(hook)) do
       nil -> :quiet
-      why -> {:deny, told(hook, why)}
+      why -> {:deny, Session.told(hook, why)}
     end
   end
 
   # An Elixir file `edit` can take is `edit`'s: it parse-checks, formats and batches. One it refuses
   # (`Menard.Verbs.resolve/2`), or one in a build or a dep, is left to the harness's own tool.
   defp tool(%{tool: tool, event: "PreToolUse"} = hook) when tool in ["Edit", "MultiEdit", "Write"] do
-    case editable(hook, hook.input["file_path"]) do
+    case Guards.editable(hook, hook.input["file_path"]) do
       nil -> :quiet
-      rel -> {:deny, told(hook, by_edit(hook, tool, rel))}
+      rel -> {:deny, Session.told(hook, Guards.by_edit(hook, tool, rel))}
     end
   end
 
@@ -234,21 +223,21 @@ defmodule Menard.Hook do
     command = hook.input["command"] || ""
     bare = Scripts.unfiltered(command)
 
-    case Scripts.refused(bare || command, menard(hook), hook.root) do
+    case Scripts.refused(bare || command, Session.menard(hook), hook.root) do
       nil when is_binary(bare) ->
-        marked(hook)
-        rewritten(hook, bare, Scripts.unfiltered_note(command, bare))
+        Guards.marked(hook)
+        Guards.rewritten(hook, bare, Scripts.unfiltered_note(command, bare))
 
       nil ->
-        hook |> marked() |> piped(hook)
+        hook |> Guards.marked() |> Guards.piped(hook)
 
       why ->
-        {:deny, told(hook, why)}
+        {:deny, Session.told(hook, why)}
     end
   end
 
   defp tool(%{tool: "Bash"} = hook) do
-    mark = mark(hook)
+    mark = Session.mark(hook)
 
     if File.exists?(mark) do
       # a session standing in ~ or /: every file the user has, stat'ed after every command
@@ -259,7 +248,7 @@ defmodule Menard.Hook do
       |> Ownership.not_anothers(hook)
       |> Git.not_ignored(hook.root)
       |> Ownership.not_menards(hook)
-      |> written(hook, &Git.not_held/2)
+      |> Report.written(hook, &Git.not_held/2)
     else
       :quiet
     end
@@ -267,21 +256,9 @@ defmodule Menard.Hook do
 
   defp tool(hook) do
     file = hook.response["filePath"] || hook.input["file_path"]
-    answer = written(List.wrap(file), hook, fn files, _dir -> files end)
-    known(hook, List.wrap(file))
-    in_a_run(answer, hook)
-  end
-
-  # menard formatted what it wrote, so credo is all that is left to say of it
-  defp linted(hook, files) do
-    paths = for file <- files, is_binary(file), do: Path.expand(file, hook.root)
-
-    notes =
-      for {dir, written} <- Project.by_project(paths),
-          note <- lint(hook, dir, Enum.map(written, &Path.relative_to(&1, dir))),
-          do: note
-
-    if notes == [], do: :quiet, else: {:context, Enum.join(notes, "\n") <> "\n"}
+    answer = Report.written(List.wrap(file), hook, fn files, _dir -> files end)
+    Reads.known(hook, List.wrap(file))
+    Guards.in_a_run(answer, hook)
   end
 
   # menard's bin/ on the session's PATH, through the env file the harness gives a SessionStart hook:
@@ -292,7 +269,7 @@ defmodule Menard.Hook do
 
     with env when is_binary(env) <- hook.env_file,
          :ok <- File.write(env, Enum.map(others(env, line) ++ [line], &(&1 <> "\n"))) do
-      File.write!(path_mark(hook), "")
+      File.write!(Session.path_mark(hook), "")
     end
   end
 
@@ -310,409 +287,5 @@ defmodule Menard.Hook do
     end
   end
 
-  defp path_mark(hook), do: Path.join(hook.state, "menard-path-#{hook.session}")
-  # A session's first refusal carries what is so in it. A session that started before the plugin
-  # was enabled under it never heard the start-of-session text, and a resumed one is taken to have
-  # it from its start
-  defp told(hook, why) do
-    path = told_path(hook)
-
-    if File.exists?(path) do
-      why
-    else
-      File.write!(path, "")
-      why <> "\n\nWhat is so in this session, said once: " <> upfront(hook)
-    end
-  end
-
-  defp told_path(hook), do: Path.join(hook.state, "menard-told-#{hook.session}")
-
-  defp upfront(hook), do: Scripts.upfront(menard(hook)) <> "\n\n" <> Piped.upfront(menard(hook))
-  # a test run and its pipe, run through `menard run` in their place: the call goes on, as that
-  defp piped(:quiet, hook) do
-    case Piped.rewritten(hook.input["command"] || "", menard(hook)) do
-      command when is_binary(command) -> rewritten(hook, command, nil)
-      nil -> :quiet
-    end
-  end
-
-  # Auto mode reviewed the command as written and gives no verdict on one a hook changed, in words
-  # that send the agent to its user: the call is lost either way, so the refusal is menard's own
-  # and names what to run.
-  defp rewritten(%{mode: "auto"} = hook, command, note) do
-    why =
-      note ||
-        "Run as `#{command}`: a test run is `menard run`'s, its answer read whole, not a filter's cut of mix's."
-
-    {:deny, told(hook, why)}
-  end
-
-  defp rewritten(hook, command, nil), do: {:rewrite, Map.put(hook.input, "command", command)}
-  defp rewritten(hook, command, note), do: {:rewrite, Map.put(hook.input, "command", command), note}
-
-  defp marked(hook) do
-    # written, not touched: File.touch! sets whole seconds, which dates the mark before files written
-    # earlier in its own second, and they read as the command's
-    File.write!(mark(hook), "")
-    # a command between two Edits: they are no run of Edits
-    File.rm(session_file(hook, "edits"))
-    :quiet
-  end
-
-  defp in_a_run(answer, %{tool: tool} = hook) when tool in ["Edit", "MultiEdit"] do
-    count = session_file(hook, "edits")
-    noted = session_file(hook, "batched")
-    File.write!(count, ".", [:append])
-
-    if File.stat!(count).size == @run and not File.exists?(noted) do
-      File.write!(noted, "")
-      note(answer, run_note(hook))
-    else
-      answer
-    end
-  end
-
-  defp in_a_run(answer, _hook), do: answer
-
-  defp run_note(hook) do
-    """
-    That is #{@run} Edits in a row, a call each. menard's `edit` makes several replacements in one \\
-    call, in one file or many, of any language, all written or none, and `--then test` runs the tests of what it changed after:
-      #{menard(hook)} edit --then test - <<'EOF'
-      lib/a.ex
-      <<<<<<< SEARCH
-      the text to find
-      =======
-      the text to put there
-      >>>>>>> REPLACE
-      lib/b.ex
-      <<<<<<< SEARCH
-      …
-      EOF\\
-    """
-  end
-
-  defp written(files, hook, keep) do
-    reports =
-      for {dir, files} <- Project.by_project(files),
-          files = keep.(files, dir),
-          files != [],
-          do: project_report(hook, dir, files)
-
-    reports =
-      reports ++
-        for file <-
-              files
-              |> Enum.filter(&(is_binary(&1) and File.regular?(&1) and Menard.Lang.known?(&1)))
-              |> then(&if(&1 == [], do: [], else: keep.(&1, hook.root))),
-            do: lang_report(hook, file)
-
-    answer(
-      Enum.flat_map(reports, & &1.problems),
-      Enum.flat_map(reports, & &1.changes),
-      Enum.flat_map(reports, & &1.notes)
-    )
-  end
-
-  # by its path, or `menard` where this session's PATH has it (`on_path/1`)
-  defp menard(hook), do: if(File.exists?(path_mark(hook)), do: "menard", else: Menard.bin())
-
-  # What a week-old session left: its marks and reads, and a project's run logs. Once a day: each
-  # start stat'ed every run log there was, thousands, through the VM's one file server
-  defp sweep(state) do
-    swept = Path.join(state, "menard-swept")
-    day_ago = System.os_time(:second) - 24 * 3600
-
-    unless match?({:ok, %{mtime: m}} when m > day_ago, File.stat(swept, time: :posix)) do
-      File.write!(swept, "")
-      sweep_week_old(state)
-    end
-  end
-
-  defp sweep_week_old(state) do
-    week_ago = System.os_time(:second) - 7 * 24 * 3600
-    old? = fn path -> match?({:ok, %{mtime: m}} when m < week_ago, File.stat(path, time: :posix)) end
-
-    for file <- Path.wildcard(Path.join(state, "menard-*")),
-        File.regular?(file),
-        old?.(file),
-        do: File.rm(file)
-
-    for logs <- Path.wildcard(Path.join(Menard.log_dir(), "*")),
-        File.dir?(logs),
-        Enum.all?([logs | Path.wildcard(Path.join(logs, "*"))], old?),
-        do: File.rm_rf(logs)
-  end
-
-  # Unchanged since it was read: what was read is what it holds. Changed, it is read: answered with
-  # the diff, the agent often reads it at once anyway (`cat`), and the diff, the file and a turn are
-  # all paid
-  defp reread(hook, file, seen, now) do
-    rel = Path.relative_to(file, hook.root)
-
-    if seen == now,
-      do:
-        {:deny,
-         told(
-           hook,
-           "This is the Read's answer, not an error: #{rel} is unchanged since you read it, so what you " <>
-             "read is what it holds, and a Read again answers the same. One function of it: " <>
-             "#{menard(hook)} clause get #{rel} NAME; every function's lines: #{menard(hook)} outline #{rel}."
-         )},
-      else: :quiet
-  end
-
-  # the file's path from the session's directory when `edit` would take it, else nil
-  defp editable(hook, file) when is_binary(file) do
-    with true <- Path.extname(file) in [".ex", ".exs"],
-         {:ok, path} <- Menard.Verbs.resolve(file, %{root: hook.root, home: hook.home}),
-         rel = Path.relative_to(path, Path.expand(hook.root)),
-         false <- Enum.any?(Path.split(rel), &(&1 in @prune)),
-         true <- parses?(hook, path) do
-      rel
-    else
-      _ -> nil
-    end
-  end
-
-  defp editable(_hook, _file), do: nil
-
-  # An .ex that is no Elixir (an EEx template under priv/templates) is one `edit` refuses to write:
-  # judged by what a Write would put there, else by the file as it stands
-  defp parses?(%{tool: "Write", input: %{"content" => text}}, _path) when is_binary(text),
-    do: elixir_text?(text)
-
-  defp parses?(%{tool: "Write"}, _path), do: true
-
-  defp parses?(_hook, path) do
-    case File.read(path) do
-      {:ok, text} -> elixir_text?(text)
-      {:error, _} -> true
-    end
-  end
-
-  defp elixir_text?(text), do: match?({:ok, _}, Menard.Source.parse(text))
-
-  defp by_edit(hook, tool, rel) do
-    "This is menard's answer, not an error: nothing was written. #{rel} is Elixir, written with " <>
-      "menard's `edit` (`#{Scripts.edit_tool()}`; a deferred tool is " <>
-      "loaded with ToolSearch first), not #{tool}: `edits: [{file, old, new}]` in one call, each " <>
-      "`old` found exactly once, an empty `old` for a new file, and `then: \"compile\"` checks it " <>
-      "builds. From the shell: `#{menard(hook)} edit --then compile -`, each file's path on a line, " <>
-      "then its `<<<<<<< SEARCH`, `=======`, `>>>>>>> REPLACE` blocks."
-  end
-
-  defp whole?(input), do: input["offset"] == nil and input["limit"] == nil
-  # a Read's file: the hook's own elixir?/1 takes a project's relative path
-  defp elixir_file?(file), do: is_binary(file) and Path.extname(file) in [".ex", ".exs", ".heex"]
-
-  defp read_path(hook, file),
-    do: session_file(hook, "read-" <> Base.encode16(:crypto.hash(:md5, hook.agent <> file)))
-
-  # What the agent wrote, and what the formatter did after it (the write's report told it), it knows:
-  # a module's read snapshot follows its own writes, and a read again is no news
-  # Only a file it has read: one written and never read has no read to follow, and a Read of it
-  # refused as "unchanged since you read it" left the harness's Edit, which wants that Read, no way in
-  defp known(hook, files) do
-    for file <- files,
-        is_binary(file),
-        path = Path.expand(file, hook.root),
-        elixir_file?(path),
-        File.exists?(read_path(hook, path)) do
-      with {:ok, text} <- File.read(path), do: File.write!(read_path(hook, path), digest(text))
-    end
-  end
-
-  defp digest(text), do: :crypto.hash(:sha256, text)
-
-  defp note(:quiet, note), do: {:context, note <> "\n"}
-  defp note({kind, text}, note), do: {kind, text <> note <> "\n"}
-
-  # a problem carries what was reformatted in the same call with it, or the next Edit on those files
-  # is written against a stale read
-  defp answer([], [], []), do: :quiet
-  defp answer([], changes, notes), do: {:context, text(changes ++ notes, changes)}
-  defp answer(problems, changes, notes), do: {:problem, text(problems ++ changes ++ notes, changes)}
-
-  defp text(parts, changes) do
-    body = Enum.map_join(parts, &(&1 <> "\n"))
-    if changes == [], do: body, else: body <> @moved
-  end
-
-  defp project_report(hook, dir, files) do
-    case in_inputs(files, dir) do
-      {:ok, []} ->
-        %{problems: [], changes: [], notes: []}
-
-      {:ok, files} ->
-        report(hook, dir, files)
-
-      {:error, why} ->
-        problems =
-          for f <- files,
-              do:
-                "#{Path.relative_to(f, dir)} was written but its project's .formatter.exs does not evaluate (#{why})"
-
-        %{problems: problems, changes: [], notes: []}
-    end
-  end
-
-  defp report(hook, dir, files) do
-    before = Map.new(files, &{&1, File.read!(&1)})
-    reply = hook.run.(dir, "format", files)
-    failed = Map.new(reply[:failures] || [], &{&1.at, &1.message})
-    rel = &Path.relative_to(&1, dir)
-
-    problems = for f <- files, why = failed[rel.(f)], do: "#{rel.(f)} was written but #{why}"
-    formatted = Enum.reject(files, &failed[rel.(&1)])
-
-    changes =
-      for f <- formatted,
-          diff = diff(before[f], File.read!(f)),
-          diff != "",
-          do: "#{rel.(f)} was reformatted:\n#{diff}"
-
-    rels = Enum.map(formatted, rel)
-    %{problems: problems, changes: changes, notes: lint(hook, dir, rels) ++ compiler(hook, dir, files)}
-  end
-
-  # what a write tool wrote in a language `Menard.Lang` has a row for: the write is done, so a file
-  # that does not parse is named, not refused
-  defp lang_report(hook, file) do
-    code = File.read!(file)
-    rel = Path.relative_to(file, hook.root)
-
-    case Menard.Lang.parse(file, code) do
-      {:error, why} ->
-        %{problems: ["#{rel} was written but #{why}"], changes: [], notes: []}
-
-      :ok ->
-        formatted = Menard.Lang.format(file, code)
-        if formatted != code, do: :ok = Menard.write_file(file, formatted)
-        changes = if formatted != code, do: ["#{rel} was reformatted:\n#{diff(code, formatted)}"], else: []
-        %{problems: [], changes: changes, notes: lang_lint(file, hook.root) ++ lang_missing(hook, file)}
-    end
-  end
-
-  defp lang_lint(file, root) do
-    case Menard.Lang.lint(file) do
-      [] ->
-        []
-
-      found ->
-        lines = Enum.map_join(found, "\n", &"  #{Path.relative_to(&1.at, root)} #{&1.kind}: #{&1.message}")
-        ["lint, on lines you changed:\n#{lines}"]
-    end
-  end
-
-  # a tool not installed is skipped, and a clean run would read as a clean file: said once a session
-  defp lang_missing(hook, file) do
-    new =
-      for tool <- Menard.Lang.missing(file),
-          mark = session_file(hook, "lang-missing-#{tool}"),
-          not File.exists?(mark) do
-        File.write!(mark, "")
-        tool
-      end
-
-    if new == [], do: [], else: ["not installed, so skipped on this write: #{Enum.join(new, ", ")}"]
-  end
-
-  # credo off the call's path: 2 s of CPU and up to 10 s of wall under load, paid at every write.
-  # Under the hooks server its notes come with the session's next
-  # PostToolUse answer (`with_pending/2`); at the CLI door, where no process outlives the call, now
-  defp lint(%{async: true} = hook, dir, rels) do
-    Task.start(fn ->
-      case credo(hook, dir, rels) do
-        [] -> :ok
-        notes -> File.write!(pending_path(hook), Enum.join(notes, "\n"))
-      end
-    end)
-
-    []
-  end
-
-  defp lint(hook, dir, rels), do: credo(hook, dir, rels)
-
-  defp pending_path(hook), do: Path.join(hook.state, "menard-pending-#{hook.session}-#{hook.call}")
-
-  # what an earlier call's lint found, with this answer (this call's own waits for the next)
-  defp with_pending(answer, %{event: "PostToolUse"} = hook) do
-    files =
-      hook.state
-      |> Path.join("menard-pending-#{hook.session}-*")
-      |> Path.wildcard()
-      |> Enum.reject(&String.ends_with?(&1, "-#{hook.call}"))
-
-    notes = Enum.map(files, &File.read!/1)
-    Enum.each(files, &File.rm/1)
-
-    case {notes, answer} do
-      {[], _} -> answer
-      {_, :quiet} -> {:context, Enum.join(notes, "\n")}
-      {_, {kind, text}} -> {kind, Enum.join(notes, "\n") <> "\n" <> text}
-    end
-  end
-
-  defp with_pending(answer, _hook), do: answer
-
-  # credo on what this session changed in the files, when the project lints with it: found at write
-  # time it is one edit; found in CI it is a round trip. Its default level; --strict is the project's.
-  defp credo(_hook, _dir, []), do: []
-
-  defp credo(hook, dir, rels) do
-    case Lint.credo_changed(dir, rels, hook.run) do
-      [] -> []
-      found -> ["credo, on lines you changed:\n" <> Enum.map_join(found, "\n", &"  #{&1[:at]} #{&1.message}")]
-    end
-  end
-
-  # The compile arm: the compiler's warnings in the files this call wrote. 42 red gates in the
-  # operator's sessions were warnings-as-errors, found only when the gate ran; an incremental
-  # compile is under a second.
-  defp compiler(%{compile: false}, _dir, _files), do: []
-
-  defp compiler(hook, dir, files) do
-    mine = MapSet.new(files, &Path.relative_to(&1, dir))
-
-    found =
-      for %{kind: kind, at: at, message: message} <- hook.run.(dir, "compile", [])[:failures] || [],
-          kind in ["warning", "error"],
-          is_binary(at),
-          at |> String.split(":") |> hd() |> then(&(&1 in mine)),
-          do: "  #{at} #{message |> String.split("\n") |> hd()}"
-
-    if found == [], do: [], else: ["the compiler, on files you changed:\n" <> Enum.join(found, "\n")]
-  end
-
-  defp diff(before, now) do
-    lines =
-      Enum.flat_map(Menard.Diff.hunks(before, now), fn %{start: start, removed: removed, added: added} ->
-        ["@@ line #{start} @@"] ++ Enum.map(removed, &("-" <> &1)) ++ Enum.map(added, &("+" <> &1))
-      end)
-
-    case Enum.split(lines, @diff_lines) do
-      {lines, []} -> Enum.join(lines, "\n")
-      {lines, more} -> Enum.join(lines, "\n") <> "\n… #{length(more)} more lines of the diff"
-    end
-  end
-
-  defp mark(hook), do: session_file(hook, "format") <> "-" <> hook.call
-  defp session_file(hook, name), do: Path.join(hook.state, "menard-#{name}-#{hook.session}")
-  defp safe(id), do: String.replace(id, ~r/[^A-Za-z0-9_-]/, "")
   defp nonempty(text), do: if(text not in [nil, ""], do: text)
-
-  # what the project's own `mix format` takes: a file its .formatter.exs inputs leave out (another
-  # project's code kept as a fixture, under eval/) is not the project's to format. No .formatter.exs
-  # to go by: all of them
-  defp in_inputs(files, dir) do
-    if File.regular?(Path.join(dir, ".formatter.exs")) do
-      with {:ok, inputs} <- Menard.Run.read_formatter_inputs(dir) do
-        inputs = MapSet.new(inputs, &Path.expand/1)
-        {:ok, Enum.filter(files, &MapSet.member?(inputs, Path.expand(&1)))}
-      end
-    else
-      {:ok, files}
-    end
-  end
 end
