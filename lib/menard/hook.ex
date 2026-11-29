@@ -19,6 +19,9 @@ defmodule Menard.Hook do
   (`menard-read-*-SESSION`, each a hash of the file as read), and one `menard-format-SESSION-CALL` mark per shell command in flight.
   """
 
+  alias Menard.Hook.Git
+  alias Menard.Hook.Ownership
+  alias Menard.Hook.Project
   alias Menard.Piped
   alias Menard.Run.Lint
   alias Menard.Scripts
@@ -249,9 +252,14 @@ defmodule Menard.Hook do
 
     if File.exists?(mark) do
       # a session standing in ~ or /: every file the user has, stat'ed after every command
-      files = if Path.expand(hook.root) in [hook.home, "/"], do: [], else: newer(hook.root, mark)
+      files = if Path.expand(hook.root) in [hook.home, "/"], do: [], else: Ownership.newer(hook.root, mark)
       File.rm(mark)
-      files |> not_anothers(hook) |> not_ignored(hook.root) |> not_menards(hook) |> written(hook, &not_held/2)
+
+      files
+      |> Ownership.not_anothers(hook)
+      |> Git.not_ignored(hook.root)
+      |> Ownership.not_menards(hook)
+      |> written(hook, &Git.not_held/2)
     else
       :quiet
     end
@@ -269,29 +277,11 @@ defmodule Menard.Hook do
     paths = for file <- files, is_binary(file), do: Path.expand(file, hook.root)
 
     notes =
-      for {dir, written} <- by_project(paths),
+      for {dir, written} <- Project.by_project(paths),
           note <- lint(hook, dir, Enum.map(written, &Path.relative_to(&1, dir))),
           do: note
 
     if notes == [], do: :quiet, else: {:context, Enum.join(notes, "\n") <> "\n"}
-  end
-
-  # a command that is menard's own write: its reply said what it found on these files, and the same
-  # lint a second time, beside it, says nothing. With a `--then`, its reply has the compiler's and
-  # credo's word on its Elixir too. With `--no-format`, its Elixir is to stay as written.
-  defp not_menards(files, hook) do
-    command = hook.input["command"] || ""
-
-    cond do
-      command =~ ~r/(^|[\s\/;&|])menard\s+\w+\s[^\n]*--(then|no-format)\s/ ->
-        Enum.reject(files, &(Menard.Lang.known?(&1) or elixir?(&1)))
-
-      command =~ ~r/\A\s*(\S*\/)?menard\s/ ->
-        Enum.reject(files, &Menard.Lang.known?/1)
-
-      true ->
-        files
-    end
   end
 
   # menard's bin/ on the session's PATH, through the env file the harness gives a SessionStart hook:
@@ -404,7 +394,7 @@ defmodule Menard.Hook do
 
   defp written(files, hook, keep) do
     reports =
-      for {dir, files} <- by_project(files),
+      for {dir, files} <- Project.by_project(files),
           files = keep.(files, dir),
           files != [],
           do: project_report(hook, dir, files)
@@ -712,21 +702,6 @@ defmodule Menard.Hook do
   defp safe(id), do: String.replace(id, ~r/[^A-Za-z0-9_-]/, "")
   defp nonempty(text), do: if(text not in [nil, ""], do: text)
 
-  # The Elixir files under `dir` newer than the mark, and those of the languages `Menard.Lang` has a
-  # row for by name (a script with no extension is no `find` away), builds, deps and git's own skipped.
-  # `find`, for its clock: a stat here is whole seconds, and a command writes within its mark's own.
-  defp newer(dir, mark) do
-    prune = @prune |> Enum.flat_map(&["-o", "-name", &1]) |> tl()
-    # and a file with no extension: a script that is a row's by its shebang (Menard.Lang)
-    names = ["(", "-name", "*.ex", "-o", "-name", "*.exs", "-o", "!", "-name", "*.*"]
-    names = names ++ Enum.flat_map(Menard.Lang.extensions(), &["-o", "-name", "*" <> &1]) ++ [")"]
-    args = [dir, "("] ++ prune ++ [")", "-prune", "-o", "-type", "f"] ++ names ++ ["-newer", mark, "-print0"]
-
-    case System.cmd("find", args, stderr_to_stdout: false) do
-      {out, _status} -> out |> String.split(<<0>>, trim: true) |> Enum.sort()
-    end
-  end
-
   # what the project's own `mix format` takes: a file its .formatter.exs inputs leave out (another
   # project's code kept as a fixture, under eval/) is not the project's to format. No .formatter.exs
   # to go by: all of them
@@ -738,136 +713,6 @@ defmodule Menard.Hook do
       end
     else
       {:ok, files}
-    end
-  end
-
-  defp elixir?(name), do: Path.extname(name) in [".ex", ".exs"]
-
-  # each project's files, the project the nearest mix.exs above the file as the OS follows it
-  defp by_project(files) do
-    files
-    |> Enum.filter(&(is_binary(&1) and elixir?(&1) and File.regular?(&1)))
-    |> Enum.map(&{project(real(&1)), &1})
-    |> Enum.reject(fn {dir, _file} -> is_nil(dir) or fetched?(dir) end)
-    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
-  end
-
-  # A package as Hex unpacked it, wherever it was put (deps/, a deps-1.2.0/ beside it): someone
-  # else's published code, read or patched but never reformatted, and no project to keep a
-  # formatter warm for.
-  defp fetched?(dir), do: File.regular?(Path.join(dir, "hex_metadata.config"))
-
-  defp real(file) do
-    case :file.read_link_all(file) do
-      {:ok, target} -> real(Path.expand(to_string(target), Path.dirname(file)))
-      {:error, _} -> file
-    end
-  end
-
-  defp project(file), do: file |> Path.dirname() |> up()
-  defp up("/"), do: nil
-  defp up(dir), do: if(File.regular?(Path.join(dir, "mix.exs")), do: dir, else: up(Path.dirname(dir)))
-
-  # what git ignores is no one's edit: menard's own test run writes fixtures under tmp/, broken on
-  # purpose, and each was named as a file the agent wrote and could not format. Asked of each file's
-  # own project, not the session's cwd: a suite run from another directory writes into its own repo
-  defp not_ignored(files, root) do
-    ignored =
-      files
-      |> Enum.group_by(&(project(&1) || Path.dirname(&1)))
-      # real, as git's --show-toplevel is: else a repo under /var/folders never reached /private/var/…
-      |> Enum.flat_map(fn {dir, group} -> ignored_in(dir, group, Menard.Verbs.real_path(root)) end)
-      |> MapSet.new()
-
-    Enum.reject(files, &MapSet.member?(ignored, &1))
-  end
-
-  # its own repo's ignores, and those of every repo around it up to the session's directory: a
-  # test's fixture is a repo of its own, under a tmp/ that only the repo around it ignores
-  defp ignored_in(dir, files, root) do
-    # -z: without it git prints a path with a non-ASCII byte quoted and escaped, which matches nothing
-    with {out, status} when status in [0, 1] <-
-           git(dir, ["check-ignore", "-z", "--stdin"], Enum.join(files, <<0>>)),
-         {top, 0} <- git(dir, ["rev-parse", "--show-toplevel"], "") do
-      ignored = String.split(out, <<0>>, trim: true)
-      top = String.trim_trailing(top, "\n")
-      ignored ++ ignored_around(top, files -- ignored, root)
-    else
-      _no_repo -> []
-    end
-  end
-
-  defp ignored_around(_top, [], _root), do: []
-
-  # a linked worktree (its `.git` a file) is a checkout the agent works in, which the checkout it
-  # hangs from ignores wholesale (`.worktrees/`): that ignore is no verdict on its files
-  defp ignored_around(top, files, root) do
-    parent = Path.dirname(top)
-
-    if File.dir?(Path.join(top, ".git")) and (parent == root or String.starts_with?(parent, root <> "/")),
-      do: ignored_in(parent, files, root),
-      else: []
-  end
-
-  # A mark says when a file was written, not who wrote it: a session standing in a folder of repos,
-  # or in a checkout with worktrees under it, saw every other session's writes of that moment as
-  # its own command's, and formatted them. A file in a repo below the session's directory is the
-  # command's only where the command names that repo.
-  defp not_anothers(files, hook) do
-    root = Path.expand(hook.root)
-    command = hook.input["command"] || ""
-
-    Enum.filter(files, fn file ->
-      case repo_below(Path.dirname(file), root) do
-        nil -> true
-        repo -> names?(command, repo, root, hook.home)
-      end
-    end)
-  end
-
-  defp repo_below(dir, root) do
-    cond do
-      dir == root or dir == Path.dirname(dir) -> nil
-      File.exists?(Path.join(dir, ".git")) -> dir
-      true -> repo_below(Path.dirname(dir), root)
-    end
-  end
-
-  defp names?(command, repo, root, home) do
-    spellings = [repo, Path.relative_to(repo, root), "~/" <> Path.relative_to(repo, home || "/")]
-
-    Enum.any?(spellings, fn path ->
-      Regex.match?(~r/(?<![\w.\/~-])#{Regex.escape(path)}(?![\w.-])/, command)
-    end)
-  end
-
-  # What git wrote (a checkout, a reset, a new worktree, a popped stash) is content its repo already
-  # holds: no one's edit, and none to format. Read off the command, `cd D && git …` is not an
-  # edit of every file git checked out, and `git … && sed …` does not hide the sed's. An edit makes
-  # new content; one staged in the same command is left as it was staged.
-  defp not_held(files, dir) do
-    with {hashes, 0} <- git(dir, ["hash-object", "--stdin-paths"], Enum.join(files, "\n")),
-         {held, 0} <- git(dir, ["cat-file", "--batch-check"], hashes),
-         held = String.split(held, "\n", trim: true),
-         true <- length(held) == length(files) do
-      for {file, line} <- Enum.zip(files, held), String.ends_with?(line, " missing"), do: file
-    else
-      # nothing to go by (no repo): format them all
-      _ -> files
-    end
-  end
-
-  # git with `input` on its stdin, which System.cmd cannot give: through a file and sh's redirect
-  defp git(dir, args, input) do
-    path = Path.join(System.tmp_dir!(), "menard-hook-#{System.pid()}-#{System.unique_integer([:positive])}")
-    File.write!(path, input)
-    # sh, not bash: no "${@:3}"
-    script = ~s(dir=$1; input=$2; shift 2; exec git -C "$dir" "$@" <"$input")
-
-    try do
-      System.cmd("sh", ["-c", script, "sh", dir, path | args])
-    after
-      File.rm(path)
     end
   end
 end
