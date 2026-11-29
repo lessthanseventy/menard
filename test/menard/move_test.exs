@@ -50,6 +50,27 @@ defmodule Menard.MoveTest do
     assert File.read!(dest) =~ "defmodule Acme.Capture.Writer do"
   end
 
+  test "moved code that calls its new module by name calls it bare there, with no alias of itself", %{
+    tmp_dir: dir
+  } do
+    File.mkdir_p!(Path.join(dir, "lib/app"))
+    from = Path.join(dir, "lib/app/a.ex")
+    dest = Path.join(dir, "lib/app/b.ex")
+
+    File.write!(
+      from,
+      "defmodule App.A do\n  alias App.B\n  alias App.C\n\n  def go(x), do: B.step(x) + App.B.step(x) + C.other(x)\n\n  def stays, do: B.step(1)\nend\n"
+    )
+
+    File.write!(dest, "defmodule App.B do\n  def step(x), do: x\nend\n")
+
+    assert {:ok, _} = Menard.Move.run(from, dest, "go/1", root: dir)
+    moved = File.read!(dest)
+    assert moved =~ "def go(x), do: step(x) + step(x) + C.other(x)"
+    assert moved =~ "alias App.C"
+    refute moved =~ "alias App.B"
+  end
+
   test "a missing destination outside any mix project is refused, and nothing is written" do
     # off the repo: ExUnit's tmp_dir sits inside menard's own project, whose mix.exs would name it
     dir = Path.join(System.tmp_dir!(), "menard-move-#{System.pid()}-#{System.unique_integer([:positive])}")

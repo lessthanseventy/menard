@@ -248,6 +248,7 @@ defmodule Menard.Move do
 
   defp move(src, dest, opts) do
     with {:ok, needs} <- needs(src, dest.code),
+         needs = own(needs, src, module_name(dest.module)),
          {:ok, ref, qualified, code} <- qualify(src, needs, dest),
          {:ok, dest_out, directives} <- dest(src, dest, code, needs, ref, opts[:module]),
          shared = Enum.map(src.shared, &na/1),
@@ -268,6 +269,28 @@ defmodule Menard.Move do
 
       {:ok, %{source: out, dest: dest_out, report: report}}
     end
+  end
+
+  # The moved code's calls of the module it moves into are its own there: they lose the module's
+  # name, and an alias only they read is not copied, as it would name the module inside itself.
+  defp own(needs, src, name) do
+    aliased =
+      for {:alias, target, args} <- directives(src.source, src.mod),
+          into: %{},
+          do: {short_of(target, args), target}
+
+    own =
+      Enum.filter(needs.scan.remotes, fn {[first | rest], at, dot} ->
+        Enum.join([Map.get(aliased, first, first) | rest], ".") == name and at[:line] == dot[:line]
+      end)
+
+    spare =
+      for {short, calls} <- Enum.frequencies_by(own, fn {[first | _], _, _} -> first end),
+          needs.named[short] == calls,
+          into: MapSet.new(),
+          do: short
+
+    needs |> Map.put(:own, own) |> Map.update!(:aliases, &MapSet.difference(&1, spare))
   end
 
   # -- what moves -----------------------------------------------------------
@@ -447,7 +470,15 @@ defmodule Menard.Move do
   # with where it is written, and where it says `__MODULE__`. A typespec is read for its aliases and
   # `__MODULE__` only: `list(t())` there is a type, not a call to `list/1`.
   defp scan(code) do
-    empty = %{aliases: MapSet.new(), attributes: MapSet.new(), calls: [], modules: [], types: []}
+    empty = %{
+      aliases: MapSet.new(),
+      named: %{},
+      remotes: [],
+      attributes: MapSet.new(),
+      calls: [],
+      modules: [],
+      types: []
+    }
 
     case Menard.Source.quoted(code) do
       {:ok, ast} ->
@@ -470,8 +501,16 @@ defmodule Menard.Move do
   defp scan_node({:@, _, [{name, _, ctx}]} = node, acc) when is_atom(name) and is_atom(ctx),
     do: {node, %{acc | attributes: MapSet.put(acc.attributes, name)}}
 
-  defp scan_node({:__aliases__, _, [first | _]} = node, acc) when is_atom(first),
-    do: {node, %{acc | aliases: MapSet.put(acc.aliases, Atom.to_string(first))}}
+  defp scan_node({{:., dot, [{:__aliases__, at, [first | _] = parts}, fun]}, _, args} = node, acc)
+       when is_atom(first) and is_atom(fun) and is_list(args),
+       do: {node, %{acc | remotes: [{Enum.map(parts, &Atom.to_string/1), at, dot} | acc.remotes]}}
+
+  defp scan_node({:__aliases__, _, [first | _]} = node, acc) when is_atom(first) do
+    short = Atom.to_string(first)
+
+    {node,
+     %{acc | aliases: MapSet.put(acc.aliases, short), named: Map.update(acc.named, short, 1, &(&1 + 1))}}
+  end
 
   defp scan_node({:__MODULE__, meta, ctx} = node, acc) when is_atom(ctx),
     do: {node, %{acc | modules: [meta | acc.modules]}}
@@ -518,6 +557,7 @@ defmodule Menard.Move do
          scan: scan,
          values: values,
          aliases: MapSet.union(scan.aliases, from_values.aliases),
+         named: Map.merge(scan.named, from_values.named, fn _, a, b -> a + b end),
          answered:
            answering(
              src.source,
@@ -610,12 +650,23 @@ defmodule Menard.Move do
       for({{fun, _}, meta} <- back ++ types, do: name_patch(meta, fun, "#{ref.name}.#{fun}")) ++
         for(meta <- needs.scan.modules, do: name_patch(meta, :__MODULE__, ref.name))
 
+    bare =
+      for {_, at, dot} <- needs.own do
+        %{
+          range: %{
+            start: [line: at[:line], column: at[:column]],
+            end: [line: at[:line], column: dot[:column] + 1]
+          },
+          change: ""
+        }
+      end
+
     qualified =
       (back |> Enum.map(&na(elem(&1, 0))) |> Enum.uniq() |> Enum.sort()) ++
         (types |> Enum.map(&"@type #{na(elem(&1, 0))}") |> Enum.uniq() |> Enum.sort()) ++
         if(needs.scan.modules == [], do: [], else: ["__MODULE__"])
 
-    {:ok, if(patches == [], do: nil, else: ref), qualified, Menard.Source.patch(dest.code, patches)}
+    {:ok, if(patches == [], do: nil, else: ref), qualified, Menard.Source.patch(dest.code, patches ++ bare)}
   end
 
   # The types a module defines: `{name, arity} => :type | :typep | :opaque`.
