@@ -825,6 +825,30 @@ defmodule Menard.HooksTest do
     assert File.read!(Path.join(tree, "lib/ok.ex")) =~ "  def f(x), do: x\n"
   end
 
+  test "a shell command's sweep leaves a repo below the session's directory alone unless the command names it" do
+    # two sessions under one folder of repos: the mark says when a file was written, not who wrote it
+    outer = Path.join(System.tmp_dir!(), "menard-hook-#{System.pid()}-#{System.unique_integer([:positive])}")
+    on_exit(fn -> File.rm_rf(outer) end)
+    for name <- ~w(mine mine-too theirs), do: host(Path.join(outer, name))
+    unformatted = "defmodule M do\n  def   f(x), do: x\nend\n"
+
+    bash = %{
+      tool_name: "Bash",
+      session_id: "t#{System.unique_integer([:positive])}",
+      tool_input: %{command: "cd #{outer}/mine && sed -i s/a/b/ lib/m.ex; touch mine-too/lib/m.ex"}
+    }
+
+    {_, 0} = report(Map.put(bash, :hook_event_name, "PreToolUse"), outer)
+    backdate_format_mark(bash, outer)
+    for name <- ~w(mine mine-too theirs), do: File.write!(Path.join(outer, "#{name}/lib/m.ex"), unformatted)
+
+    {out, 0} = report(Map.put(bash, :hook_event_name, "PostToolUse"), outer)
+    assert File.read!(Path.join(outer, "mine/lib/m.ex")) =~ "  def f(x), do: x\n"
+    assert File.read!(Path.join(outer, "mine-too/lib/m.ex")) =~ "  def f(x), do: x\n"
+    assert File.read!(Path.join(outer, "theirs/lib/m.ex")) == unformatted
+    refute out =~ "theirs"
+  end
+
   test "format-report asks each file's own repo what git ignores, not the session's directory" do
     # a session whose cwd is no repo ran menard's suite: every fixture it wrote was named, and the
     # server kept a formatter warm for each
@@ -838,7 +862,7 @@ defmodule Menard.HooksTest do
     bash = %{
       tool_name: "Bash",
       session_id: "t#{System.unique_integer([:positive])}",
-      tool_input: %{command: "mix test"}
+      tool_input: %{command: "cd repo && mix test"}
     }
 
     {_, 0} = report(Map.put(bash, :hook_event_name, "PreToolUse"), outer)

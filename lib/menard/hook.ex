@@ -251,7 +251,7 @@ defmodule Menard.Hook do
       # a session standing in ~ or /: every file the user has, stat'ed after every command
       files = if Path.expand(hook.root) in [hook.home, "/"], do: [], else: newer(hook.root, mark)
       File.rm(mark)
-      files |> not_ignored(hook.root) |> not_menards(hook) |> written(hook, &not_held/2)
+      files |> not_anothers(hook) |> not_ignored(hook.root) |> not_menards(hook) |> written(hook, &not_held/2)
     else
       :quiet
     end
@@ -802,6 +802,38 @@ defmodule Menard.Hook do
     if File.dir?(Path.join(top, ".git")) and (parent == root or String.starts_with?(parent, root <> "/")),
       do: ignored_in(parent, files, root),
       else: []
+  end
+
+  # A mark says when a file was written, not who wrote it: a session standing in a folder of repos,
+  # or in a checkout with worktrees under it, saw every other session's writes of that moment as
+  # its own command's, and formatted them. A file in a repo below the session's directory is the
+  # command's only where the command names that repo.
+  defp not_anothers(files, hook) do
+    root = Path.expand(hook.root)
+    command = hook.input["command"] || ""
+
+    Enum.filter(files, fn file ->
+      case repo_below(Path.dirname(file), root) do
+        nil -> true
+        repo -> names?(command, repo, root, hook.home)
+      end
+    end)
+  end
+
+  defp repo_below(dir, root) do
+    cond do
+      dir == root or dir == Path.dirname(dir) -> nil
+      File.exists?(Path.join(dir, ".git")) -> dir
+      true -> repo_below(Path.dirname(dir), root)
+    end
+  end
+
+  defp names?(command, repo, root, home) do
+    spellings = [repo, Path.relative_to(repo, root), "~/" <> Path.relative_to(repo, home || "/")]
+
+    Enum.any?(spellings, fn path ->
+      Regex.match?(~r/(?<![\w.\/~-])#{Regex.escape(path)}(?![\w.-])/, command)
+    end)
   end
 
   # What git wrote (a checkout, a reset, a new worktree, a popped stash) is content its repo already
