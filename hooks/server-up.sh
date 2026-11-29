@@ -3,8 +3,9 @@
 # prompt after it is found down. The server leaves its door ($TMPDIR/menard-UID/menard-door-SESSION,
 # Menard.Door) while it listens and takes it with it when it stops, so a door that answers is a
 # server up, and a door whose port refuses is a server killed. No door at all is a server down or
-# one up that could not start its door, which this script cannot tell apart, and says both. The harness connects its servers at
-# the first prompt, not at SessionStart, so the first prompt says nothing.
+# one up that could not start its door, which this script cannot tell apart, and says both. The
+# harness connects its servers at the first prompt, not at SessionStart, so the first prompt says
+# nothing.
 set -uo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
