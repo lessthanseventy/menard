@@ -189,10 +189,10 @@ defmodule Menard.Clause do
   def insert_after(source, name_arity, head, code, opts \\ []) do
     with {:ok, found} <- find(source, name_arity, head, opts) do
       {clause, gap} = edge(source, name_arity, found, code, &List.last/1)
-      %{range: %{end: [line: b, column: c]}, indent: indent} = clause
+      %{range: %{end: end_at}, indent: indent} = clause
       body = indent <> reindent(code, indent)
-      at = %{start: [line: b, column: c], end: [line: b, column: c]}
-      patch(source, at, gap <> body)
+      at = Menard.Source.line_end(source, end_at)
+      patch(source, %{start: at, end: at}, gap <> body)
     end
   end
 

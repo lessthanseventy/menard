@@ -99,6 +99,20 @@ defmodule Menard.Source do
   end
 
   @doc """
+  `position` (`[line: l, column: c]`) moved to the end of its line when only blanks or a `#`
+  comment follow it, so text inserted there lands after the comment; as it is when code follows.
+  """
+  @spec line_end(String.t(), keyword()) :: keyword()
+  def line_end(source, [line: line, column: column] = position) do
+    text = source |> String.split("\n") |> Enum.at(line - 1, "")
+    tail = String.slice(text, (column - 1)..-1//1)
+
+    if String.trim(tail) == "" or String.starts_with?(String.trim_leading(tail), "#"),
+      do: [line: line, column: String.length(String.trim_trailing(text, "\r")) + 1],
+      else: position
+  end
+
+  @doc """
   `source` parsed by Sourceror, or `{:error, "not parseable …"}`. The last result is kept in the
   process dictionary: one verb finds a clause, then a statement in it, then patches — all over the
   same bytes — and the parse was most of each call's cost.

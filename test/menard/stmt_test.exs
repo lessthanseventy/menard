@@ -38,6 +38,13 @@ defmodule Menard.StmtTest do
     assert Stmt.list(@src, "solo/1", "x") == ["only_one(x)"]
   end
 
+  test "insert_after leaves a trailing comment on the statement it was written after" do
+    src = "defmodule St do\n  def go do\n    a() # the a call\n    b()\n  end\nend\n"
+
+    assert Stmt.insert_after(src, "go/0", "", "a()", "c()") ==
+             "defmodule St do\n  def go do\n    a() # the a call\n    c()\n    b()\n  end\nend\n"
+  end
+
   test "insert_after puts a new statement below the one named, at its indent" do
     out = Stmt.insert_after(@src, "init/1", "_opts", "subscribe_b()", "Import.run()")
 

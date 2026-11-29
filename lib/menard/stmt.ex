@@ -320,7 +320,7 @@ defmodule Menard.Stmt do
          "`#{match}` is a do: body, which holds one expression: rewrite the clause with a do … end body"}
 
       {role, :after} ->
-        at = stmt.range.end
+        at = if joint(role) == "\n", do: Menard.Source.line_end(source, stmt.range.end), else: stmt.range.end
         patch(source, %{start: at, end: at}, joint(role) <> stmt.indent <> code)
 
       {role, :before} ->

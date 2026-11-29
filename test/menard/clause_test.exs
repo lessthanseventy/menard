@@ -37,6 +37,18 @@ defmodule Menard.ClauseTest do
     assert out == String.replace(@src, "def go(:a), do: 1\n", "def go(:a), do: 1\n  def go(:c), do: 3\n")
   end
 
+  test "insert_after leaves a trailing comment on the clause it was written after" do
+    src = "defmodule H do\n  def h(:a), do: 1 # the a case\nend\n"
+
+    assert Clause.insert_after(src, "h/1", ":a", "def h(:b), do: 2") ==
+             "defmodule H do\n  def h(:a), do: 1 # the a case\n  def h(:b), do: 2\nend\n"
+
+    src = "defmodule H do\n  def k(:a) do\n    1\n  end # k ends\nend\n"
+
+    assert Clause.insert_after(src, "k/1", ":a", "def k(:b), do: 2") ==
+             "defmodule H do\n  def k(:a) do\n    1\n  end # k ends\n  def k(:b), do: 2\nend\n"
+  end
+
   test "insert_after and insert_before take code already at the clause's indent as it is, trailing newline and all" do
     code = "  def go(:c) do\n    3\n  end\n"
 
