@@ -33,7 +33,8 @@ done
 git add mix.exs .claude-plugin/plugin.json .claude-plugin/marketplace.json CHANGELOG.md
 git commit -q -m "Release $new: $summary"
 git tag -a "v$new" -m "menard $new: $summary"
-git push -q origin main "v$new"
+# atomic: a refused ref leaves origin with neither the bump nor the tag
+git push -q --atomic origin main "v$new"
 
 claude plugin marketplace update menard
 claude plugin update menard@menard --scope user
