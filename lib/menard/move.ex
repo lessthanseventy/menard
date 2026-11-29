@@ -41,6 +41,7 @@ defmodule Menard.Move do
   @tests [:test, :describe]
 
   @setups [:setup, :setup_all]
+  @moving " (menard: moving)"
 
   # what moved by its label, the helpers that came along; no delegate stands in for a test
   @exunit for m <- [ExUnit.Assertions, ExUnit.Callbacks, ExUnit.Case],
@@ -96,8 +97,8 @@ defmodule Menard.Move do
 
   @doc """
   `block move`: tests out of one test module into another, as `run/4` moves functions. `labels`
-  name the module's own `test`s and `describe`s (not a test inside a describe). What they need goes
-  with them: the private helpers only they call, the attributes they read and the alias, import and
+  name the module's own `test`s and `describe`s, or with `in: DESCRIBE` tests of that describe, which
+  land in a describe of its label with its setups. What they need goes with them: the private helpers only they call, the attributes they read and the alias, import and
   require lines they use; each one's `@tag` lines and the comment above it. A destination the move
   creates gets the source's `use` lines and its `setup` blocks, copied: the tests ran under them.
 
@@ -111,7 +112,9 @@ defmodule Menard.Move do
 
     with :ok <- apart(file, dest),
          {:ok, dest_source, created} <- dest_source(file, dest, opts[:as], nil),
-         {:ok, plan} <- plan_blocks(File.read!(file), dest_source, labels, created != nil),
+         {:ok, source, labels, restore} <- out_of_describe(File.read!(file), dest_source, labels, opts[:in]),
+         {:ok, plan} <- plan_blocks(source, dest_source, labels, created != nil),
+         plan = restore.(plan),
          {:ok, _} <- Menard.Write.checked(dest, plan.dest),
          {:ok, _} <- Menard.Write.checked(file, plan.source),
          :ok <- File.mkdir_p!(Path.dirname(dest)),
@@ -1171,6 +1174,122 @@ defmodule Menard.Move do
     end
   end
 
+  # Tests inside a describe move as a describe of their own: the describe is cut in two, the second
+  # half holding everything of it but the tests that stay, under a label of the move's own, which
+  # moves as any describe does and is given the describe's label back.
+  defp out_of_describe(source, _dest_source, labels, nil), do: {:ok, source, labels, & &1}
+
+  defp out_of_describe(source, dest_source, labels, label) do
+    with {:ok, ast} <- parse(source),
+         {:ok, _mod, module} <- source_module(ast, []),
+         {:ok, describe} <- describe_of(Tree.module_body(module), label),
+         tests = for({:test, _, [_ | _]} = n <- do_body(describe), do: n),
+         {:ok, going} <- tests_of(tests, labels, label) do
+      cut(source, dest_source, describe, {tests -- going, going}, {label, labels})
+    end
+  end
+
+  # every test of it named: the describe's own move
+  defp cut(source, _dest_source, _describe, {[], _going}, {label, _labels}), do: {:ok, source, [label], & &1}
+
+  defp cut(source, dest_source, describe, {staying, going}, {label, labels}) do
+    with :ok <- no_describe(dest_source, label),
+         {:ok, halved} <- halved(source, describe, staying, going, label) do
+      {:ok, halved, [label <> @moving], &relabelled(&1, label, labels)}
+    end
+  end
+
+  defp describe_of(body, label) do
+    case for({:describe, _, [l | _]} = n <- body, text(l) == label, do: n) do
+      [describe] ->
+        {:ok, describe}
+
+      [] ->
+        there = for {:describe, _, [l | _]} <- body, do: inspect(text(l))
+        {:error, "no describe #{inspect(label)} in this module — there are: #{Enum.join(there, ", ")}"}
+
+      _ ->
+        {:error, "#{inspect(label)} labels several describes of this module: relabel one first"}
+    end
+  end
+
+  defp do_body({_, _, [_ | rest]}) do
+    case List.last(rest) do
+      [{_do, {:__block__, _, statements}}] -> statements
+      [{_do, statement}] -> [statement]
+      _ -> []
+    end
+  end
+
+  defp tests_of(tests, labels, describe) do
+    Enum.reduce_while(labels, {:ok, []}, fn label, {:ok, acc} ->
+      case test_of(tests, label, describe) do
+        {:ok, test} -> {:cont, {:ok, acc ++ [test]}}
+        error -> {:halt, error}
+      end
+    end)
+  end
+
+  defp test_of(tests, label, describe) do
+    case Enum.filter(tests, fn {_, _, [l | _]} -> text(l) == label end) do
+      [test] ->
+        {:ok, test}
+
+      [] ->
+        there = Enum.map_join(tests, ", ", fn {_, _, [l | _]} -> inspect(text(l)) end)
+        {:error, "no test #{inspect(label)} in describe #{inspect(describe)} — there are: #{there}"}
+
+      _ ->
+        {:error, "#{inspect(label)} labels several tests of describe #{inspect(describe)}: relabel one first"}
+    end
+  end
+
+  defp no_describe(dest_source, label) do
+    with {:ok, ast} <- parse(dest_source) do
+      if Enum.any?(Tree.module_bodies(ast), &match?({:ok, _}, describe_of(&1, label))),
+        do:
+          {:error,
+           "the destination already has a describe #{inspect(label)}, and a module holds one of a label: " <>
+             "move them into another file, or relabel one"},
+        else: :ok
+    end
+  end
+
+  defp halved(source, describe, staying, going, label) do
+    lines = String.split(source, "\n")
+    {first, last} = Tree.line_span(describe)
+    {head, rest} = Enum.split(lines, first - 1)
+    {own, tail} = Enum.split(rest, last - first + 1)
+
+    without = fn tests ->
+      drop = for test <- tests, line <- block_lines(test, lines), into: MapSet.new(), do: line
+      for {line, at} <- Enum.with_index(own, first), at not in drop, do: line
+    end
+
+    [header | body] = without.(staying)
+
+    if header =~ ~r/^\s*describe .* do$/ do
+      moving =
+        Regex.replace(~r/describe .* do$/, header, fn _ -> "describe #{inspect(label <> @moving)} do" end)
+
+      {:ok, Enum.join(head ++ without.(going) ++ ["", moving | body] ++ tail, "\n")}
+    else
+      {:error, "describe #{inspect(label)}'s head is not one line: put it on one first"}
+    end
+  end
+
+  # a block's lines, 1-based, with the `@tag` and comment lines above it
+  defp block_lines(node, lines) do
+    {first, last} = Tree.line_span(node)
+    above = lines |> Enum.take(first - 1) |> Enum.reverse() |> Enum.take_while(&attached?/1) |> length()
+    (first - above)..last
+  end
+
+  defp relabelled(plan, label, labels) do
+    dest = String.replace(plan.dest, inspect(label <> @moving), inspect(label))
+    %{plan | dest: dest, report: %{plan.report | moved: Enum.map(labels, &"test #{inspect(&1)}")}}
+  end
+
   # a block's key in the graph: no function's, as no function is named `#block`
   defp block_key(node), do: {:"#block", Tree.start_line(node)}
 
@@ -1193,8 +1312,22 @@ defmodule Menard.Move do
       [] ->
         there = for {_, {kind, _, [l | _]}} <- blocks, kind in @tests, do: inspect(text(l))
 
-        {:error,
-         "no test or describe #{inspect(label)} in this module — there are: #{Enum.join(there, ", ")}"}
+        inside =
+          for {_, {:describe, _, [d | _]} = describe} <- blocks,
+              {:test, _, [l | _]} <- do_body(describe),
+              text(l) == label,
+              do: text(d)
+
+        case inside do
+          [describe | _] ->
+            {:error,
+             "#{inspect(label)} is inside describe #{inspect(describe)}: name it with in " <>
+               "(in: #{inspect(describe)}, the CLI's --in)"}
+
+          [] ->
+            {:error,
+             "no test or describe #{inspect(label)} in this module — there are: #{Enum.join(there, ", ")}"}
+        end
 
       _ ->
         {:error, "#{inspect(label)} labels several tests of this module: relabel one first"}

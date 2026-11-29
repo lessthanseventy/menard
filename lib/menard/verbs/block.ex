@@ -21,7 +21,9 @@ defmodule Menard.Verbs.Block do
       describes (`label`: one, or a list) to the test file `to`, created if missing (as the module
       its path names, or `as`), with the private helpers only they call, the attributes and
       alias/import lines they use, their @tag lines; a created file gets the source's `use` and
-      `setup`. A helper a staying test calls too is refused: it belongs in test/support.
+      `setup`. With `in` (a describe, by its label) the labels are tests of that describe, which land
+      in a describe of that label with its setups. A helper a staying test calls too is refused: it
+      belongs in test/support.
       """,
       fields: [
         {:version, :string, []},
@@ -107,7 +109,7 @@ defmodule Menard.Verbs.Block do
     with :ok <- need(p, [:file, :label, :to], "block move"),
          {:ok, file} <- resolve(p.file, p),
          {:ok, dest} <- resolve(p.to, p),
-         {:ok, moved} <- Menard.Move.blocks(file, dest, labels, as: p[:as]) do
+         {:ok, moved} <- Menard.Move.blocks(file, dest, labels, as: p[:as], in: p[:in]) do
       {:ok, Map.put(moved, :did, "move #{Enum.map_join(labels, ", ", &inspect/1)} to #{Path.basename(dest)}")}
     end
   end

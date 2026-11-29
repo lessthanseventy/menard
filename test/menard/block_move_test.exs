@@ -38,6 +38,33 @@ defmodule Menard.BlockMoveTest do
   end
   """
 
+  @grouped """
+  defmodule Shop.CartTest do
+    use ExUnit.Case, async: true
+
+    describe "group" do
+      setup do
+        {:ok, cart: []}
+      end
+
+      test "stays", %{cart: cart} do
+        assert cart == []
+      end
+
+      @tag :tmp_dir
+      test "goes", %{cart: cart} do
+        assert only_here(cart) == []
+      end
+
+      test "goes too", %{cart: cart} do
+        assert cart == []
+      end
+    end
+
+    defp only_here(x), do: x
+  end
+  """
+
   defp project(dir) do
     Host.mix_project(dir, :shop)
     File.mkdir_p!(Path.join(dir, "test/shop"))
@@ -113,6 +140,115 @@ defmodule Menard.BlockMoveTest do
              ~s(test "there" do\n    assert true\n  end\n\n  describe "group" do\n    test "inner" do)
 
     refute File.read!(file) =~ "group"
+  end
+
+  defp grouped(dir) do
+    file = project(dir)
+    File.write!(file, @grouped)
+    file
+  end
+
+  @tag :tmp_dir
+  test "tests of a describe move into a describe of that label, with its setup, and the rest stay", %{
+    tmp_dir: dir
+  } do
+    file = grouped(dir)
+    dest = Path.join(dir, "test/shop/cart_total_test.exs")
+
+    assert {:ok, reply} = Menard.Move.blocks(file, dest, ["goes", "goes too"], in: "group")
+    assert reply.moved == [~s(test "goes"), ~s(test "goes too")]
+    assert reply.carried == ["only_here/1"]
+
+    assert File.read!(dest) == """
+           defmodule Shop.CartTotalTest do
+             use ExUnit.Case, async: true
+
+             describe "group" do
+               setup do
+                 {:ok, cart: []}
+               end
+
+               @tag :tmp_dir
+               test "goes", %{cart: cart} do
+                 assert only_here(cart) == []
+               end
+
+               test "goes too", %{cart: cart} do
+                 assert cart == []
+               end
+             end
+
+             defp only_here(x), do: x
+           end
+           """
+
+    assert File.read!(file) == """
+           defmodule Shop.CartTest do
+             use ExUnit.Case, async: true
+
+             describe "group" do
+               setup do
+                 {:ok, cart: []}
+               end
+
+               test "stays", %{cart: cart} do
+                 assert cart == []
+               end
+             end
+           end
+           """
+  end
+
+  @tag :tmp_dir
+  test "every test of a describe named is the describe's move", %{tmp_dir: dir} do
+    file = grouped(dir)
+    dest = Path.join(dir, "test/shop/cart_total_test.exs")
+
+    assert {:ok, reply} = Menard.Move.blocks(file, dest, ["stays", "goes", "goes too"], in: "group")
+    assert reply.moved == [~s(describe "group")]
+    refute File.read!(file) =~ "describe"
+  end
+
+  @tag :tmp_dir
+  test "a test the describe does not hold, or a describe the module does not, is refused with what is there",
+       %{
+         tmp_dir: dir
+       } do
+    file = grouped(dir)
+    dest = Path.join(dir, "test/x_test.exs")
+
+    assert {:error, why} = Menard.Move.blocks(file, dest, ["nope"], in: "group")
+    assert why =~ ~s(no test "nope" in describe "group")
+    assert why =~ ~s("stays", "goes", "goes too")
+
+    assert {:error, why} = Menard.Move.blocks(file, dest, ["goes"], in: "other")
+    assert why =~ ~s(no describe "other")
+    assert why =~ ~s("group")
+    assert File.read!(file) == @grouped
+  end
+
+  @tag :tmp_dir
+  test "a destination that has a describe of that label already is refused", %{tmp_dir: dir} do
+    file = grouped(dir)
+    dest = Path.join(dir, "test/shop/other_test.exs")
+
+    File.write!(
+      dest,
+      "defmodule Shop.OtherTest do\n  use ExUnit.Case\n\n  describe \"group\" do\n  end\nend\n"
+    )
+
+    assert {:error, why} = Menard.Move.blocks(file, dest, ["goes"], in: "group")
+    assert why =~ ~s(already has a describe "group")
+    assert File.read!(file) == @grouped
+  end
+
+  @tag :tmp_dir
+  test "a test inside a describe, named without it, is refused saying which describe holds it", %{
+    tmp_dir: dir
+  } do
+    file = grouped(dir)
+    assert {:error, why} = Menard.Move.blocks(file, Path.join(dir, "test/x_test.exs"), ["goes"])
+    assert why =~ ~s("goes" is inside describe "group": name it with in)
   end
 
   @tag :tmp_dir
