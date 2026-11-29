@@ -1,4 +1,4 @@
-defmodule Menard.Run.Mix do
+defmodule Menard.Run.MixRunner do
   @moduledoc """
   The mix verbs' runner: the target project's mix and its log, and the tests' reply read from what
   mix printed.

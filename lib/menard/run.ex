@@ -11,7 +11,7 @@ defmodule Menard.Run do
   alias Menard.Run.FormatterConfig
   alias Menard.Run.Lint
   alias Menard.Run.Lock
-  alias Menard.Run.Mix
+  alias Menard.Run.MixRunner
   alias Menard.Run.Output
   alias Menard.Run.Slot
   alias Menard.Run.Tasks
@@ -118,7 +118,7 @@ defmodule Menard.Run do
     # mix's task trace on (priv/mix_debug.exs): it names each task it runs and each it finished, so
     # the alias step that failed is the one it never finished. Read here, out of every parser's way.
     {out, status, fetched} =
-      Mix.mix_fetching(run, ["precommit"],
+      MixRunner.mix_fetching(run, ["precommit"],
         require: Application.app_dir(:menard, "priv/mix_debug.exs"),
         slot: true
       )
@@ -132,7 +132,7 @@ defmodule Menard.Run do
           out
           |> Output.parse_check(status, fetched, dir)
           |> credo_named(out, run, "--strict" in args)
-          |> Mix.step_named(failed_step)
+          |> MixRunner.step_named(failed_step)
           |> Output.explain_red(out)
 
     # its failed tests once more, as `run test` does: a flake is not the change's
@@ -145,14 +145,14 @@ defmodule Menard.Run do
   # Failed, a few test failures run once more (`--failed`): one that passes is the suite's flake,
   # named, not the change's
   defp verb(run, "test", args) do
-    first = Mix.tested(run, args, run.log <> ".exunit")
+    first = MixRunner.tested(run, args, run.log <> ".exunit")
     if first.ok and full?(args), do: warm_stale(run)
 
     if Flakes.rerun?(first, args, run.dir),
       do:
         first
         |> Flakes.flakes(
-          Mix.tested(run, List.delete(args, "--stale") ++ ["--failed"], run.log <> ".rerun.exunit")
+          MixRunner.tested(run, List.delete(args, "--stale") ++ ["--failed"], run.log <> ".rerun.exunit")
         )
         |> Flakes.record_flakes(run.dir),
       else: first
@@ -198,7 +198,7 @@ defmodule Menard.Run do
 
   defp verb(run, "compile", _args) do
     # no --force: the Elixir mix.exs requires reports, and fails on, warnings an earlier compile stored
-    {out, status, fetched} = Mix.mix_fetching(run, ["compile", "--warnings-as-errors"], slot: true)
+    {out, status, fetched} = MixRunner.mix_fetching(run, ["compile", "--warnings-as-errors"], slot: true)
 
     %{
       ok: status == 0,
@@ -248,7 +248,10 @@ defmodule Menard.Run do
     files = drop_format(files)
 
     {out, status, fetched} =
-      Mix.mix_fetching(run, ["credo", "--format", "json"] ++ if(strict, do: ["--strict"], else: []) ++ files)
+      MixRunner.mix_fetching(
+        run,
+        ["credo", "--format", "json"] ++ if(strict, do: ["--strict"], else: []) ++ files
+      )
 
     case Lint.credo_issues(out) do
       {:ok, issues} ->
@@ -305,13 +308,13 @@ defmodule Menard.Run do
     reply =
       steps
       |> Enum.reduce_while({"", 0, []}, fn step, {_out, _status, fetched} ->
-        {out, status, more} = Mix.mix_fetching(run, step, slot: true)
+        {out, status, more} = MixRunner.mix_fetching(run, step, slot: true)
         next = {out, status, fetched ++ more}
         if status == 0, do: {:cont, next}, else: {:halt, next}
       end)
       |> case do
         {_out, 0, fetched} ->
-          Map.update!(Mix.tested(run, [], run.log <> ".exunit"), :fetched, &(fetched ++ &1))
+          Map.update!(MixRunner.tested(run, [], run.log <> ".exunit"), :fetched, &(fetched ++ &1))
 
         {out, status, fetched} ->
           out |> Output.parse_check(status, fetched, dir) |> Output.explain_red(out)
@@ -337,7 +340,7 @@ defmodule Menard.Run do
   # `--stale` is the tests a change touches since the last `--stale` run, and nothing ran one: cold,
   # it was every test (1,084 here). A green full run warms it, running nothing (every test excluded),
   # so the next `--stale` (`then test` where no test file mirrors the change) is the change's tests
-  defp warm_stale(run), do: Mix.mix(run, ["test", "--stale", "--exclude", "test"], [])
+  defp warm_stale(run), do: MixRunner.mix(run, ["test", "--stale", "--exclude", "test"], [])
 
   # the whole suite: no file named, nor a selection of its own
   defp full?(args),

@@ -3,7 +3,7 @@ defmodule Menard.Run.Flakes do
   Flake reruns: running a red run's failing tests again, and what a failure that passes again becomes.
   """
 
-  alias Menard.Run.Mix
+  alias Menard.Run.MixRunner
   alias Menard.Run.Output
 
   # A check's failures that pass again are flakes. Its own steps (no precommit alias) all ran, credo
@@ -15,7 +15,7 @@ defmodule Menard.Run.Flakes do
     if rerun?(reply, [], run.dir) do
       again =
         reply
-        |> flakes(Mix.tested(run, ["--failed"], run.log <> ".rerun.exunit"))
+        |> flakes(MixRunner.tested(run, ["--failed"], run.log <> ".rerun.exunit"))
         |> record_flakes(run.dir)
 
       cond do
@@ -113,7 +113,7 @@ defmodule Menard.Run.Flakes do
           ),
         else: run_rest(run, again, Enum.drop(steps, at + 1))
     else
-      Mix.step_named(
+      MixRunner.step_named(
         Map.put(
           %{again | ok: false, failures: []},
           :note,
@@ -133,7 +133,7 @@ defmodule Menard.Run.Flakes do
       )
 
     Enum.reduce_while(rest, green, fn step, acc ->
-      case Mix.mix(run, OptionParser.split(step), slot: true) do
+      case MixRunner.mix(run, OptionParser.split(step), slot: true) do
         {_out, 0} ->
           {:cont, acc}
 
@@ -145,7 +145,7 @@ defmodule Menard.Run.Flakes do
               "every test failure passed when run again (flaky); then mix #{step} failed"
             )
 
-          {:halt, Mix.step_named(red, {step, out})}
+          {:halt, MixRunner.step_named(red, {step, out})}
       end
     end)
   end
@@ -155,7 +155,7 @@ defmodule Menard.Run.Flakes do
     code =
       ~s|for s <- List.wrap(Mix.Project.config()[:aliases][:precommit]), do: IO.puts(if(is_binary(s), do: s, else: "<fn>"))|
 
-    case Mix.mix(run, ["run", "--no-start", "--no-compile", "--no-deps-check", "-e", code], []) do
+    case MixRunner.mix(run, ["run", "--no-start", "--no-compile", "--no-deps-check", "-e", code], []) do
       {out, 0} ->
         out |> String.split("\n", trim: true) |> Enum.reject(&(&1 =~ ~r/^(Compiling|Generated|==>|warning:)/))
 
