@@ -2,6 +2,8 @@ defmodule Menard.ModuleTest do
   # Whole modules inside a file — the multi-module shape the MCP tool components use.
   use ExUnit.Case, async: true
 
+  alias Menard.Test.Host
+
   @src """
   defmodule A do
     def a, do: 1
@@ -11,6 +13,76 @@ defmodule Menard.ModuleTest do
     def b, do: 2
   end
   """
+
+  describe "split" do
+    @describetag :tmp_dir
+
+    setup %{tmp_dir: dir} do
+      Host.mix_project(dir, :shop)
+      File.mkdir_p!(Path.join(dir, "lib/shop"))
+      %{tools: Path.join(dir, "lib/shop/tools.ex")}
+    end
+
+    @tools """
+    defmodule Shop.Tools.Add do
+      def a, do: 1
+    end
+
+    # what B is for
+    defmodule Shop.Tools.HTTPGet do
+      def b, do: 2
+    end
+    """
+
+    test "each module goes to the file its name names, as written, and the emptied file is removed", %{
+      tmp_dir: dir,
+      tools: file
+    } do
+      File.write!(file, @tools)
+
+      assert {:ok, reply} = Menard.Move.split_modules(file)
+
+      assert reply.moved == [
+               "Shop.Tools.Add to lib/shop/tools/add.ex",
+               "Shop.Tools.HTTPGet to lib/shop/tools/http_get.ex"
+             ]
+
+      assert reply.removed == ["lib/shop/tools.ex"]
+      refute File.exists?(file)
+
+      assert File.read!(Path.join(dir, "lib/shop/tools/add.ex")) ==
+               "defmodule Shop.Tools.Add do\n  def a, do: 1\nend\n"
+
+      assert File.read!(Path.join(dir, "lib/shop/tools/http_get.ex")) ==
+               "# what B is for\ndefmodule Shop.Tools.HTTPGet do\n  def b, do: 2\nend\n"
+    end
+
+    test "the module the file is named for stays in it", %{tmp_dir: dir, tools: file} do
+      File.write!(file, "defmodule Shop.Tools do\n  def all, do: []\nend\n\n" <> @tools)
+
+      assert {:ok, reply} = Menard.Move.split_modules(file)
+      assert reply.removed == []
+      assert File.read!(file) == "defmodule Shop.Tools do\n  def all, do: []\nend\n"
+      assert File.exists?(Path.join(dir, "lib/shop/tools/add.ex"))
+    end
+
+    test "a destination that exists is refused, and nothing is written", %{tmp_dir: dir, tools: file} do
+      File.write!(file, @tools)
+      File.mkdir_p!(Path.join(dir, "lib/shop/tools"))
+      File.write!(Path.join(dir, "lib/shop/tools/http_get.ex"), "")
+
+      assert {:error, why} = Menard.Move.split_modules(file)
+      assert why =~ "lib/shop/tools/http_get.ex exists"
+      assert File.read!(file) == @tools
+      refute File.exists?(Path.join(dir, "lib/shop/tools/add.ex"))
+    end
+
+    test "a file whose modules are all where their names put them is refused", %{tools: file} do
+      File.write!(file, "defmodule Shop.Tools do\nend\n")
+      assert {:error, why} = Menard.Move.split_modules(file)
+      assert why =~ "holds no module to move"
+    end
+  end
 
   test "add appends a module after the last one" do
     out = Menard.Module.add(@src, "defmodule C do\n  def c, do: 3\nend")

@@ -151,6 +151,59 @@ defmodule Menard.Move do
     end
   end
 
+  @doc """
+  `module split`: each top-level module of `file` into the file its name names, as written, with the
+  comment above it. The module `file` itself is named for stays; a file left with no module is
+  removed. Refused, nothing written, where a destination exists or two modules name one file.
+  """
+  @spec split_modules(String.t()) :: {:ok, map()} | {:error, String.t()}
+  def split_modules(file) do
+    source = File.read!(file)
+
+    with {:ok, ast} <- parse(source),
+         {:ok, root} <- root_of(file),
+         lines = String.split(source, "\n"),
+         going =
+           for(
+             {name, node} <- top_modules(ast),
+             dest = module_file(root, file, name),
+             dest != file,
+             do: {name, dest, block_lines(node, lines)}
+           ),
+         :ok <- some(going, file),
+         :ok <- free(going) do
+      for {_name, dest, span} <- going do
+        File.mkdir_p!(Path.dirname(dest))
+
+        :ok =
+          Menard.write_file(
+            dest,
+            lines |> Enum.slice((span.first - 1)..(span.last - 1)//1) |> Enum.join("\n") |> Kernel.<>("\n")
+          )
+      end
+
+      gone = for {_, _, span} <- going, line <- span, into: MapSet.new(), do: line
+      left = for {line, at} <- Enum.with_index(lines, 1), at not in gone, do: line
+
+      kept =
+        if Enum.all?(left, &(String.trim(&1) == "")) do
+          File.rm!(file)
+          nil
+        else
+          {:ok, reply} = Menard.write(file, Enum.join(left, "\n"), did: "split #{Path.basename(file)}")
+          reply
+        end
+
+      {:ok,
+       %{
+         did: "split #{Path.relative_to_cwd(file)} into #{length(going)} files",
+         moved: Enum.map(going, fn {name, dest, _} -> "#{name} to #{Path.relative_to(dest, root)}" end),
+         from: kept,
+         removed: if(kept, do: [], else: [Path.relative_to(file, root)])
+       }}
+    end
+  end
+
   defp publish(source, mod, keys) do
     Enum.reduce_while(keys, {:ok, source}, fn key, {:ok, source} ->
       case Clause.visibility(source, "#{mod}.#{na(key)}", :public) do
@@ -1502,6 +1555,45 @@ defmodule Menard.Move do
       }
     else
       %{}
+    end
+  end
+
+  defp root_of(file) do
+    with :error <- project_root(Path.dirname(file)),
+         do: {:error, "#{file} is not inside a mix project: a module's file is named from its root"}
+  end
+
+  defp top_modules({:__block__, _, statements}),
+    do:
+      for(
+        {:defmodule, _, [{:__aliases__, _, parts} | _]} = node <- statements,
+        do: {Source.alias_name(parts), node}
+      )
+
+  defp top_modules(node), do: top_modules({:__block__, [], [node]})
+
+  # the inverse of `by_path/1`: under the file's own top directory (lib, test), by the module's name
+  defp module_file(root, file, name) do
+    [top | _] = file |> Path.relative_to(root) |> Path.split()
+    Path.join([root, top, Macro.underscore(name) <> Path.extname(file)])
+  end
+
+  defp some([], file), do: {:error, "#{file} holds no module to move: each is where its name puts it"}
+
+  defp some(_going, _file), do: :ok
+
+  defp free(going) do
+    dests = Enum.map(going, &elem(&1, 1))
+
+    case {Enum.filter(dests, &File.exists?/1), dests -- Enum.uniq(dests)} do
+      {[], []} ->
+        :ok
+
+      {[], twice} ->
+        {:error, "refused, nothing written: two modules name #{Enum.join(Enum.uniq(twice), ", ")}"}
+
+      {there, _} ->
+        {:error, "refused, nothing written: #{Enum.join(there, ", ")} exists"}
     end
   end
 end

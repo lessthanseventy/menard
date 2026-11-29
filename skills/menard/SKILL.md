@@ -54,6 +54,7 @@ FILE:LINE` names the test a line (a failure's, a grep hit's) sits in. Then match
 | public or private | `clause {verb: "visibility", file, name_arity, visibility}`: every clause at once |
 | which file a function lives in | `clause {verb: "move", file, name_arity: ["a/1", "b/2", …], to, as?, moduledoc?, delegate: true}`; private helpers into test/support: `public: true` |
 | one module into several | `clause {verb: "split", file, plan: [{to, functions: ["a/1", …], as?, moduledoc?}, …]}`: the WHOLE split in one call |
+| a file of several modules into a file each | `module {verb: "split", file}`: every module to the file its name names, as written; the one the file is named for stays |
 | a function's `@spec` | `clause {verb: "spec", file, name_arity, code: SIGNATURE}`; no `code` removes it |
 | a module attribute | `attr {verb: "get" \| "set" \| "delete", file, name, value}` |
 | a test, describe, schema | `block {verb: "add" \| "replace" \| "delete" \| "relabel", file, name: "test", label, code, in?, args?, tag?}`; `replace` with a whole test under `@tag` lines sets its tags |

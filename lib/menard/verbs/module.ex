@@ -1,9 +1,9 @@
 defmodule Menard.Verbs.Module do
-  @moduledoc "The `module` verbs (`Menard.Verbs`): `add`, `replace`, `list`, `layout`."
+  @moduledoc "The `module` verbs (`Menard.Verbs`): `add`, `replace`, `list`, `layout`, `split`."
 
   import Menard.Verbs
 
-  @verbs ~w(add replace list layout)
+  @verbs ~w(add replace list layout split)
 
   @doc "The noun, as both doors are made from it (`Menard.Verbs.Noun`)."
   @spec noun() :: Menard.Verbs.Noun.t()
@@ -16,8 +16,11 @@ defmodule Menard.Verbs.Module do
       for `code`, a complete `defmodule` of that name; its neighbours untouched), `list`, or
       `layout` (every private function above a public one moved below them, and every attribute set
       once below a function moved above them, as a write places a new one: what a project that
-      takes up that layout runs once per file). `clause insert_at` puts a
-      function INTO a module, and `write` replaces the whole file.
+      takes up that layout runs once per file), or `split` (each module of the file into the file
+      its name names, as written: `Shop.Tools.Add` of `lib/shop/tools.ex` to
+      `lib/shop/tools/add.ex`; the module the file is named for stays, and a file left with none is
+      removed). `clause insert_at` puts a function INTO a module, `clause split` cuts one module
+      into several, and `write` replaces the whole file.
       """,
       fields: [
         {:version, :string, []},
@@ -32,6 +35,7 @@ defmodule Menard.Verbs.Module do
         shapes: [
           {"list", [:file]},
           {"layout", [:file]},
+          {"split", [:file]},
           {"add", [:file, :code]},
           {"replace", [:file, :module, :code]}
         ]
@@ -69,6 +73,13 @@ defmodule Menard.Verbs.Module do
         &"lay out #{&1}: attributes at the top, private functions below the public ones",
         &elem(Menard.Layout.private_last("", &1), 0)
       )
+    end
+  end
+
+  def run(%{verb: "split"} = p) do
+    with :ok <- need(p, [:file], "module split"),
+         {:ok, file} <- resolve(p.file, p) do
+      Menard.Move.split_modules(file)
     end
   end
 
