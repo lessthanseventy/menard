@@ -96,6 +96,18 @@ defmodule Menard.LangTest do
     assert [%{kind: "shellcheck", at: "a.sh:3", message: "SC2086: " <> _}] = found
   end
 
+  test "a Claude Code workflow script ends on a top-level return; one that is broken is still refused", %{
+    tmp_dir: dir
+  } do
+    script =
+      "// audit\nexport const meta = { name: \"audit\" }\nconst found = await agent(\"look\")\nreturn { found }\n"
+
+    assert :ok = Lang.parse(Path.join(dir, "audit.js"), script)
+
+    assert {:error, "not parseable: " <> _} = Lang.parse(Path.join(dir, "audit.js"), script <> "const = 1\n")
+    assert {:error, "not parseable: " <> _} = Lang.parse(Path.join(dir, "plain.js"), "return 1\n")
+  end
+
   test "a script with no extension has a row by its shebang, and a .sh of zsh's is zsh's", %{tmp_dir: dir} do
     assert {:error, "not parseable" <> _} =
              Lang.parse(Path.join(dir, "run"), "#!/usr/bin/env bash\nif true; then\n")

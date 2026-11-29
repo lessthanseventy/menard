@@ -157,7 +157,7 @@ defmodule Menard.Lang do
   @spec parse(String.t(), String.t()) :: :ok | {:error, String.t()}
   def parse(file, code) do
     with %{parse: argv} = row <- row(file, code),
-         {out, status} when status != 0 <- tool(argv, file, code, ~s(2>&1 >/dev/null)),
+         {out, status} when status != 0 <- tool(argv, file, parsed_as(file, code), ~s(2>&1 >/dev/null)),
          true <- out =~ Map.get(row, :syntax, ~r//) do
       {:error, "not parseable: #{String.trim(out)}"}
     else
@@ -387,5 +387,16 @@ defmodule Menard.Lang do
         File.rm(input)
       end
     end
+  end
+
+  # A Claude Code workflow script is no module: after `export const meta = …` it runs as the body
+  # of an async function, where a top-level `return` and `await` are how it ends. It is parsed as
+  # that body, on the same lines.
+  defp parsed_as(file, code) do
+    if Path.extname(file) == ".js" and code =~ ~r/\A(?:\s|\/\/[^\n]*\n|\/\*.*?\*\/)*export const meta\s*=/s,
+      do:
+        "async function workflow() {" <>
+          String.replace(code, "export const meta", "const meta", global: false) <> "\n}\n",
+      else: code
   end
 end
