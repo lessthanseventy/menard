@@ -381,8 +381,8 @@ defmodule Menard.RunZigTest do
       refute other_pid in Zig.reap()
       Port.close(other)
       Port.close(theirs)
-      System.cmd("kill", ["#{other_pid}"])
-      System.cmd("kill", ["#{theirs_pid}"])
+      System.cmd("kill", ["#{other_pid}"], stderr_to_stdout: true)
+      System.cmd("kill", ["#{theirs_pid}"], stderr_to_stdout: true)
     end
 
     @tag :tmp_dir
@@ -421,8 +421,8 @@ defmodule Menard.RunZigTest do
       refute theirs in reaped
       refute child in reaped
       Port.close(runner)
-      System.cmd("kill", ["#{child}"])
-      System.cmd("kill", ["#{theirs}"])
+      System.cmd("kill", ["#{child}"], stderr_to_stdout: true)
+      System.cmd("kill", ["#{theirs}"], stderr_to_stdout: true)
     end
   end
 

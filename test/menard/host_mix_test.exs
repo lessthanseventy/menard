@@ -72,7 +72,7 @@ defmodule Menard.HostMixTest do
 
     assert {:ok, {out, 0}} = result
     [pid, "hi"] = out |> String.split("\n", trim: true) |> Enum.take(-2)
-    System.cmd("kill", [pid])
+    System.cmd("kill", [pid], stderr_to_stdout: true)
   end
 
   describe "what a command started and left running is killed with it" do

@@ -79,6 +79,29 @@ defmodule Menard.HostToolchainTest do
     end
   end
 
+  @tag skip: !File.exists?("/proc/self/fd/2") && "needs /proc"
+  test "mise's probe of the host's pins does not write on the caller's stderr", %{dir: dir} do
+    # a mise that cannot parse a config says so on stderr, which is the CLI caller's terminal or
+    # the MCP server's log, and the verb's own reply carries the reason already
+    bin = Path.join(dir, "bin")
+    File.mkdir_p!(bin)
+    fake = Path.join(bin, "mise")
+    File.write!(fake, "#!/bin/sh\nreadlink /proc/$$/fd/2 >>\"#{dir}/stderr\"\nexit 1\n")
+    File.chmod!(fake, 0o755)
+    path = System.get_env("PATH")
+    System.put_env("PATH", bin <> ":" <> path)
+
+    try do
+      host = Path.join(dir, "host")
+      File.mkdir_p!(host)
+      Menard.host_argv(host, ["mix", "test"])
+      assert [probe | _] = dir |> Path.join("stderr") |> File.read!() |> String.split("\n", trim: true)
+      assert probe == "/dev/null"
+    after
+      System.put_env("PATH", path)
+    end
+  end
+
   @tag skip: !System.find_executable("mise") && "needs mise"
   test "a host whose mise refuses to run: the reply carries mise's own reason", %{dir: dir} do
     # the reply must not end in mise's "Version: …" and "Run with --verbose" lines, but in the one

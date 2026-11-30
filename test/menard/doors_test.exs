@@ -47,7 +47,12 @@ defmodule Menard.DoorsTest do
 
   # the CLI door's one line, decoded; a Mix.Error as {:error, text}
   defp cli(task, argv) do
-    {:ok, ExUnit.CaptureIO.capture_io(fn -> task.run(argv) end) |> String.trim() |> JSON.decode!()}
+    # stderr too: a write the formatter did not take says so there
+    ExUnit.CaptureIO.capture_io(:stderr, fn ->
+      Process.put(:cli_out, ExUnit.CaptureIO.capture_io(fn -> task.run(argv) end))
+    end)
+
+    {:ok, :cli_out |> Process.get() |> String.trim() |> JSON.decode!()}
   rescue
     e in Mix.Error -> {:error, Exception.message(e)}
   end

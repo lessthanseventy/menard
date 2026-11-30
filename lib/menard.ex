@@ -468,7 +468,20 @@ defmodule Menard do
   end
 
   defp mise_toolchain(mise, dir) do
-    with {out, 0} <- System.cmd(mise, ["ls", "--current", "--json", "-C", dir]),
+    # stderr dropped, not merged: it would break the JSON, and what mise says of a config it cannot
+    # read reaches the agent through `exec`'s own run
+    with {out, 0} <-
+           System.cmd("sh", [
+             "-c",
+             ~s(exec "$@" 2>/dev/null),
+             "sh",
+             mise,
+             "ls",
+             "--current",
+             "--json",
+             "-C",
+             dir
+           ]),
          {:ok, %{} = tools} <- JSON.decode(out) do
       # pinned by the host: a config in its dir or above it. mise's global default is not the host's,
       # and any tool counts, not only erlang: a zig repo's [env] (its own ZIG_GLOBAL_CACHE_DIR) is
