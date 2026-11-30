@@ -24,17 +24,27 @@ defmodule Mix.Tasks.TestNoLeaks do
         env: [{"MIX_ENV", "test"}]
       )
 
-    # a kept-warm host VM notices its owner gone on a 2s poll (priv/format.exs), and on a box
-    # running another suite beside this one it took more than three polls: a VM on its way out is
-    # not a leak
-    leaked = leaked_vms(20_000)
+    # a kept-warm host VM notices its owner gone on a 2s poll (priv/format.exs), but one a test
+    # started last is still booting when the suite ends, and on a box running another suite that
+    # boot alone outlasted 20s: the wait ends as soon as none is left, so only a real leak pays it
+    leaked = leaked_vms(60_000)
 
     if leaked != [] do
-      Mix.shell().error("leaked host VM(s), cwd under tmp/: #{Enum.join(leaked, ", ")}")
+      Mix.shell().error(
+        "leaked host VM(s), cwd under tmp/, still running 60s after the suite: #{Enum.map_join(leaked, ", ", &aged/1)}"
+      )
+
       System.cmd("kill", ["-KILL" | leaked], stderr_to_stdout: true)
     end
 
     if status != 0 or leaked != [], do: exit({:shutdown, 1})
+  end
+
+  defp aged(pid) do
+    case System.cmd("ps", ["-o", "etimes=", "-p", pid], stderr_to_stdout: true) do
+      {secs, 0} -> "#{pid} (#{String.trim(secs)}s old)"
+      _ -> pid
+    end
   end
 
   defp leaked_vms(wait) do
