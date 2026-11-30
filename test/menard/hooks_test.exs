@@ -1313,8 +1313,8 @@ defmodule Menard.HooksTest do
     end
 
     # auto mode reviewed the command as written, and gives no verdict on one a hook changed
-    assert {:deny, why} = pre.("cd /x && bin/menard outline lib/a.ex 2>&1 | head -30", "auto")
-    assert why =~ "Run as `cd /x && bin/menard outline lib/a.ex 2>&1`"
+    assert {:deny, why} = pre.("cd /x && bin/menard run test a.exs 2>&1 | head -30", "auto")
+    assert why =~ "Run as `cd /x && bin/menard run test a.exs 2>&1`"
     assert {:deny, why} = pre.("cd /x && mix test 2>&1 | tail -5", "auto")
     assert why =~ ~r/Run as `cd \/x && \S*menard run test`/
 
@@ -1322,7 +1322,7 @@ defmodule Menard.HooksTest do
     assert why =~ "Run as `bin/menard run check`"
 
     # any other mode holds a rewrite to the user's rules
-    assert {:rewrite, _, _} = pre.("cd /x && bin/menard outline lib/a.ex | head -30", "default")
+    assert {:rewrite, _, _} = pre.("cd /x && bin/menard run test a.exs | head -30", "default")
     assert {:rewrite, _} = pre.("cd /x && mix test 2>&1 | tail -5", "default")
   end
 
@@ -1341,7 +1341,7 @@ defmodule Menard.HooksTest do
                call: "t1",
                cwd: dir,
                mode: "auto",
-               input: JSON.encode!(%{command: "cd /x && bin/menard outline lib/a.ex | head"})
+               input: JSON.encode!(%{command: "cd /x && bin/menard run test a.exs | head"})
              })
   end
 
@@ -1394,7 +1394,7 @@ defmodule Menard.HooksTest do
     assert first =~ "There is no python, perl, ruby or node in this session"
     assert first =~ "read whole"
 
-    assert {:deny, second} = bash.("s1", "bin/menard outline lib/a.ex | head -3; echo done")
+    assert {:deny, second} = bash.("s1", "bin/menard run test | head -3; echo done")
     assert second =~ "read whole"
     refute second =~ "There is no python"
 

@@ -1,7 +1,7 @@
 defmodule Menard.Scripts do
   @moduledoc """
   What a shell command may not do where menard is: run a script in another language (python, perl,
-  ruby or node), whatever it is for, or read menard's own reply through a filter. Reads of code
+  ruby or node), whatever it is for, or read a write's or a run's reply through a filter. Reads of code
   (grep, sed) run.
 
   It is said twice. Up front, at the start of the session, as what is so here (`upfront/1`): a rule
@@ -23,11 +23,18 @@ defmodule Menard.Scripts do
   # a pipe into a filter, past any `cat`, which passes the reply whole and drops nothing
   @pipe ~S"\|\s*(?:cat\s*\|\s*)*"
 
+  # a read's reply has nothing a filter hides that its writer did not choose to hide: only a write's
+  # (its stages) and a run's (its failures) must be read whole
+  @read ~S"(?!(?:--\S+\s+)*(?:outline|find|\w+\s+(?:get|list|refs))\b)"
+
   @filtered Regex.compile!(
               ~S"(?:^|[;&|(]\s*|\b(?:do|then|else)\s+|\bxargs(?:\s+-\S+)*\s+)" <>
                 @wrapped <>
-                ~S"(?:\S*\/)?menard\s[^|;&\n>]*(?:" <>
-                @pipe <> @filters <> ~S"\b|(?:(?<!2)>|&>)\s*\/dev\/null)",
+                ~S"(?:\S*\/)?menard\s(?:" <>
+                @read <>
+                ~S"[^|;&\n>]*" <>
+                @pipe <>
+                @filters <> ~S"\b|[^|;&\n>]*(?:(?<!2)>|&>)\s*\/dev\/null)",
               "m"
             )
 
@@ -39,7 +46,8 @@ defmodule Menard.Scripts do
   @unfiltered Regex.compile!(
                 ~S"\A(?<bare>(?:.*(?:[;&|(]\s*|\b(?:do|then|else)\s+|\bxargs(?:\s+-\S+)*\s+))?" <>
                   @wrapped <>
-                  ~S"(?:\S*\/)?menard\s[^|;&\n>]*?)(?:\s*" <> @pipe <> @filters <> ~S"\b[^|;&()<>\n]*)+\s*\z"
+                  ~S"(?:\S*\/)?menard\s" <>
+                  @read <> ~S"[^|;&\n>]*?)(?:\s*" <> @pipe <> @filters <> ~S"\b[^|;&()<>\n]*)+\s*\z"
               )
 
   @doc """

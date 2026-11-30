@@ -161,29 +161,29 @@ defmodule Menard.ScriptsTest do
     for {command, bare} <- [
           {"/p/bin/menard run test test/a_test.exs | jq -c '.failures[]'",
            "/p/bin/menard run test test/a_test.exs"},
-          {"cd /x && bin/menard --frozen clause get lib/a.ex go/1 | jq -r .code",
-           "cd /x && bin/menard --frozen clause get lib/a.ex go/1"},
-          {"/p/bin/menard outline lib/a.ex 2>&1 | head -40", "/p/bin/menard outline lib/a.ex 2>&1"},
-          {"menard find calls A.go lib | grep b.ex", "menard find calls A.go lib"},
-          {"test -f x && /p/bin/menard outline x | head", "test -f x && /p/bin/menard outline x"},
-          {"ls lib/*.ex | xargs -n1 /p/bin/menard outline | grep defp | head -3",
-           "ls lib/*.ex | xargs -n1 /p/bin/menard outline"},
+          {"cd /x && bin/menard --frozen clause replace lib/a.ex go/1 x | jq -r .code",
+           "cd /x && bin/menard --frozen clause replace lib/a.ex go/1 x"},
+          {"/p/bin/menard run check 2>&1 | head -40", "/p/bin/menard run check 2>&1"},
+          {"menard run credo --changed | grep b.ex", "menard run credo --changed"},
+          {"test -f x && /p/bin/menard run test x | head", "test -f x && /p/bin/menard run test x"},
+          {"ls test/*.exs | xargs -n1 /p/bin/menard run test | grep fail | head -3",
+           "ls test/*.exs | xargs -n1 /p/bin/menard run test"},
           {"timeout 580 ~/p/bin/menard run check --in server 2>&1 | tail -c 1500",
            "timeout 580 ~/p/bin/menard run check --in server 2>&1"},
           {"( time bin/menard --frozen run credo --changed lib/a.ex ) 2>&1 | tail -3",
            "( time bin/menard --frozen run credo --changed lib/a.ex ) 2>&1"},
           {"cd /x && MIX_ENV=test nohup bin/menard run check | tail -5",
            "cd /x && MIX_ENV=test nohup bin/menard run check"},
-          {"bin/menard find calls 'A.go|B.go' lib | grep 'x | y'", "bin/menard find calls 'A.go|B.go' lib"}
+          {"bin/menard run test 'a|b' | grep 'x | y'", "bin/menard run test 'a|b'"}
         ] do
       assert Scripts.unfiltered(command) == bare, command
       refute refused?(bare), bare
     end
 
     for command <- [
-          "/p/bin/menard outline lib/a.ex",
-          "/p/bin/menard outline lib/a.ex | sort",
-          "/p/bin/menard outline lib/a.ex | head; echo done",
+          "/p/bin/menard run check",
+          "/p/bin/menard run check | sort",
+          "/p/bin/menard run check | head; echo done",
           "git log | head -5",
           "/p/bin/menard run test && git diff | head",
           "echo menard | grep m"
@@ -222,8 +222,27 @@ defmodule Menard.ScriptsTest do
     end
 
     # a help beside a reply that is cut is still that reply cut
-    assert refused?("bin/menard --help | head; bin/menard outline lib/a.ex | head; echo done")
-    assert Scripts.unfiltered("bin/menard --help | head; bin/menard outline lib/a.ex | head") != nil
+    assert refused?("bin/menard --help | head; bin/menard run test | head; echo done")
+    assert Scripts.unfiltered("bin/menard --help | head; bin/menard run test | head") != nil
+  end
+
+  test "a read verb's reply runs through a filter as written: it has no stages for a filter to hide" do
+    for command <- [
+          "/p/bin/menard outline lib/a.ex | grep 'def '",
+          "cd /x && bin/menard --frozen outline lib/a.ex 2>&1 | head -40",
+          "menard find calls A.go lib | grep b.ex",
+          "bin/menard clause get lib/a.ex go/1 | jq -r .code",
+          "bin/menard module list lib/a.ex | wc -l",
+          "bin/menard attr refs lib/a.ex rate | head",
+          "ls lib/*.ex | xargs -n1 /p/bin/menard outline | grep defp | head -3",
+          "if true; then bin/menard outline lib/a.ex | head; fi"
+        ] do
+      assert Scripts.unfiltered(command) == nil, command
+      refute refused?(command), command
+    end
+
+    # a write beside it is still a write
+    assert refused?("bin/menard outline lib/a.ex | head; bin/menard run test | head")
   end
 
   test "menard's reply piped through a filter is refused where dropping it changes what runs" do
@@ -232,10 +251,10 @@ defmodule Menard.ScriptsTest do
     for command <- [
           "/p/bin/menard edit - <<'EOF' | jq -c .did\nlib/a.ex\n<<<<<<< SEARCH\na\n=======\nb\n>>>>>>> REPLACE\nEOF",
           "for f in lib/a.ex lib/b.ex; do bin/menard module layout $f | jq -c .did; done",
-          "/p/bin/menard outline lib/a.ex | head; echo done",
+          "/p/bin/menard run test | head; echo done",
           "/p/bin/menard block add t.exs test --label x 'assert 1' >/dev/null",
-          "/p/bin/menard outline lib/a.ex > /dev/null 2>&1",
-          "if true; then bin/menard outline lib/a.ex | head; fi",
+          "/p/bin/menard run test > /dev/null 2>&1",
+          "if true; then bin/menard run test | head; fi",
           # wrapped, as the script ban reads them
           "timeout 180 bin/menard run test test/menard/bin_test.exs:301 2>&1 | tail -60 && echo ok",
           "cd /x && MIX_ENV=test nohup bin/menard run check | tail -5 | sort"
@@ -258,16 +277,16 @@ defmodule Menard.ScriptsTest do
     refute refused?("bin/menard run test | cat && echo x")
     refute refused?("bin/menard run test | cat")
     assert Scripts.unfiltered("bin/menard run test | cat | head -3") == "bin/menard run test"
-    assert Scripts.unfiltered("bin/menard outline lib/a.ex | wc -l") == "bin/menard outline lib/a.ex"
+    assert Scripts.unfiltered("bin/menard run test | wc -l") == "bin/menard run test"
 
     refute refused?("for f in a b; do echo $f | grep a; done")
     refute refused?("/p/bin/menard run check > gate.json")
     # only stderr thrown away, the reply kept
     refute refused?("/p/bin/menard clause get lib/a.ex go/0 2>/dev/null || sed -n 1,40p lib/a.ex")
     # both thrown away is the reply thrown away, and the refusal says that is what it saw
-    assert Scripts.refused("/p/bin/menard outline lib/a.ex &>/dev/null", @menard) =~ "/dev/null"
-    assert Scripts.refused("/p/bin/menard outline lib/a.ex > /dev/null 2>&1", @menard) =~ "/dev/null"
-    refute Scripts.refused("/p/bin/menard outline lib/a.ex | head", @menard) =~ "/dev/null"
+    assert Scripts.refused("/p/bin/menard run test &>/dev/null", @menard) =~ "/dev/null"
+    assert Scripts.refused("/p/bin/menard run test > /dev/null 2>&1", @menard) =~ "/dev/null"
+    refute Scripts.refused("/p/bin/menard run test | head", @menard) =~ "/dev/null"
     refute refused?(~s[mix run -e 'IO.inspect(Scripts.refused("bin/menard outline x | head", "m"))'])
 
     for command <- [
