@@ -189,7 +189,10 @@ defmodule Menard.Clause do
   def insert_after(source, name_arity, head, code, opts \\ []) do
     with {:ok, found} <- find(source, name_arity, head, opts) do
       {clause, gap} = edge(source, name_arity, found, code, &List.last/1)
-      %{range: %{end: end_at}, indent: indent} = clause
+      %{range: %{end: [line: b, column: _] = end_at}, indent: indent} = clause
+      # the clause is glued to what follows: so is the new one, which delete can then take back whole
+      glued = String.trim(Enum.at(String.split(source, "\n"), b, "")) not in ["", "end"]
+      gap = if glued, do: "\n", else: gap
       body = indent <> reindent(code, indent)
       at = Menard.Source.line_end(source, end_at)
       patch(source, %{start: at, end: at}, gap <> body)

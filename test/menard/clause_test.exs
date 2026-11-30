@@ -55,6 +55,16 @@ defmodule Menard.ClauseTest do
     assert Clause.delete_function(src, "f/1") == gone
   end
 
+  test "insert_after then delete gives the file back when the clause is glued to what follows" do
+    for src <- [
+          "defmodule G do\n  def a(x), do: x\n  def b(x), do: x\nend\n",
+          "defmodule G do\n  def a(x), do: x\n  # about b\n  def b(x), do: x\nend\n"
+        ] do
+      out = Clause.insert_after(src, "a/1", "x", "def c, do: 1")
+      assert Clause.delete(out, "c/0", "") == src
+    end
+  end
+
   test "insert_after leaves a trailing comment on the clause it was written after" do
     src = "defmodule H do\n  def h(:a), do: 1 # the a case\nend\n"
 

@@ -183,14 +183,9 @@ defmodule Menard.Test.Identity do
   # A new function after each clause, then deleted again: where the insert puts its blank lines and
   # the delete takes them back must agree, whatever sits around the clause.
   defp edits(source, :insert_delete) do
-    lines = String.split(source, "\n")
-
     for {mod, node} <- modules(source),
-        {kind, _meta, [head | _]} = clause <- Tree.module_body(node),
+        {kind, _meta, [head | _]} <- Tree.module_body(node),
         kind in @kinds,
-        # a clause glued to what follows (a comment, the next clause) has no blank line to give back:
-        # the insert adds one above its new code, and delete cannot tell it from one that was there
-        not glued?(clause, lines),
         {name, arity, args} = head_of(head),
         na = "#{mod}.#{name}/#{arity}" do
       {"#{na} `#{String.slice(args, 0, 50)}`",
@@ -220,13 +215,6 @@ defmodule Menard.Test.Identity do
     end
     # a function's clauses all move together: one entry each
     |> Enum.uniq_by(&elem(&1, 0))
-  end
-
-  defp glued?(node, lines) do
-    case Sourceror.get_range(node) do
-      %{end: [line: b, column: _]} -> String.trim(Enum.at(lines, b, "")) not in ["", "end"]
-      nil -> true
-    end
   end
 
   # A move puts the function where its module's rule says (after the last public or private one),
