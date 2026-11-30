@@ -1569,15 +1569,23 @@ defmodule Menard.Move do
   end
 
   # a function a move made public still needs the @doc and @spec the repo's rules ask of one: those
-  # of `published` the written sources show without either
+  # of `published` the written sources show without either. Judged in the first source that has it,
+  # the destination: a `defdelegate` left in the source has neither, and is not the function
   defp undocumented(published, sources) do
-    published |> Enum.uniq() |> Enum.filter(fn name -> Enum.any?(sources, &bare?(&1, name)) end)
+    published |> Enum.uniq() |> Enum.filter(&bare?(sources, &1))
   end
 
-  defp bare?(source, name) do
+  defp bare?(sources, name) do
+    case Enum.find_value(sources, &written(&1, name)) do
+      nil -> false
+      code -> not (code =~ ~r/^\s*@doc\b/m and code =~ ~r/^\s*@spec\b/m)
+    end
+  end
+
+  defp written(source, name) do
     case Clause.get(source, name, nil) do
-      {:ok, %{code: code}} -> not (code =~ ~r/^\s*@doc\b/m and code =~ ~r/^\s*@spec\b/m)
-      _ -> false
+      {:ok, %{code: code}} -> code
+      _ -> nil
     end
   end
 

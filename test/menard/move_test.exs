@@ -109,10 +109,21 @@ defmodule Menard.MoveTest do
 
     dest = Path.join(dir, "b.ex")
 
-    assert {:ok, %{undocumented: undocumented}} =
+    assert {:ok, %{undocumented: undocumented, published: published}} =
              Menard.Move.run(from, dest, "go/0,other/0", as: "B", public: true, root: dir)
 
+    assert "shared/0" in published
     assert Enum.sort(undocumented) == ["go/0", "other/0"]
+  end
+
+  test "a documented function moved with public and delegate is not undocumented for the delegate it leaves",
+       %{tmp_dir: dir} do
+    from = Path.join(dir, "a.ex")
+    File.write!(from, "defmodule A do\n  @doc \"d\"\n  @spec go() :: 1\n  def go, do: 1\nend\n")
+    dest = Path.join(dir, "b.ex")
+
+    assert {:ok, %{published: ["go/0"], undocumented: []}} =
+             Menard.Move.run(from, dest, "go/0", as: "B", public: true, delegate: true, root: dir)
   end
 
   test "a function whose clauses have a statement between them is refused: it would be left behind" do
