@@ -78,9 +78,12 @@ defmodule Menard.Run.Output do
     # its `└─` is the first below it: one with none (a deprecation mix prints bare) is not given
     # the next diagnostic's place. In an umbrella the path may follow `(app 0.1.0) `
     ~r/^([ \t]*)(warning|error): (.+\n(?:(?!\s*(?:warning|error): ).*\n)*?)\s*└─ (?:\([^)]*\) )?([^\s:]+):(\d+)/m
-    |> Regex.scan(out)
-    |> Enum.flat_map(fn [_, indent, kind, block, file, line] ->
-      case placed(file, dir) do
+    |> Regex.scan(out, return: :index)
+    |> Enum.flat_map(fn [{start, _} | groups] ->
+      [indent, kind, block, file, line] = Enum.map(groups, fn {from, len} -> binary_part(out, from, len) end)
+
+      case not in_dependency?(out, start, dir) and placed(file, dir) do
+        false -> []
         nil -> []
         file -> [%{kind: kind, message: said(block, indent), at: "#{file}:#{line}"}]
       end
@@ -228,6 +231,8 @@ defmodule Menard.Run.Output do
   # ExUnit ≥ 1.20 prints `Result: 5 passed` / `Result: 3/5 passed`; older prints `5 tests, 2 failures`.
   # An umbrella's apps each print one: the counts are all of them added up.
   defp counts(out) do
+    # only what ExUnit prints under `Finished in`: a captured log may say `3 tests, 1 failure` too
+    out = ~r/^Finished in [^\n]*\n(?:(?!Finished in )[^\n]*\n?){0,3}/m |> Regex.scan(out) |> Enum.join()
     results = for [line] <- Regex.scan(~r/Result: \d+(?:\/\d+)? passed.*/, out), do: result_counts(line)
 
     # `1 doctest, 1 property, 2 tests, 3 failures, 1 invalid`: every kind of test counts, and a test
@@ -308,9 +313,10 @@ defmodule Menard.Run.Output do
   end
 
   # Each `N) TYPE NAME (Module)` block (a test, a doctest, a property) up to the next block or the
-  # summary, and each `N) Module: failure on setup_all callback` block.
+  # summary, and each `N) Module: failure on setup_all callback` block. ExUnit indents a block's
+  # head by two: a captured log's `1) test x (M)` sits deeper, inside someone's body.
   defp failures(out) do
-    ~r/^\s*\d+\) (?:\w+ (.+?) \(([\w.]+)\)|([\w.]+): failure on setup_all callback[^\n]*)\n(.*?)(?=^\s*\d+\) |\nFinished in|\z)/ms
+    ~r/^  \d+\) (?:\w+ (.+?) \(([\w.]+)\)|([\w.]+): failure on setup_all callback[^\n]*)\n(.*?)(?=^  \d+\) |\nFinished in|\z)/ms
     |> Regex.scan(out)
     |> Enum.map(fn
       [_, "", "", module, body] ->
@@ -358,6 +364,19 @@ defmodule Menard.Run.Output do
     |> Enum.take_while(&(not String.starts_with?(String.trim_leading(&1), "│")))
     |> Enum.map_join("\n", &String.replace_prefix(&1, indent, ""))
     |> String.trim_trailing()
+  end
+
+  # mix prints `==> name` before compiling a dependency and `Generated name app` after it: the
+  # nearer of the two above `at` says whether that compile was a dependency's (a `deps/name` of the project)
+  defp in_dependency?(_out, _at, nil), do: false
+
+  defp in_dependency?(out, at, dir) do
+    marks = Regex.scan(~r/^(?:==> (\S+)|Generated \S+ app)$/m, binary_part(out, 0, at), return: :index)
+
+    case List.last(marks) do
+      [_, {from, len}] -> File.dir?(Path.join([dir, "deps", binary_part(out, from, len)]))
+      _ -> false
+    end
   end
 
   # the file as the project names it, or nil for one that is not the project's. An umbrella's app
