@@ -152,7 +152,7 @@ defmodule Menard.Format do
   end
 
   defp stopped(ms) do
-    secs = max(div(ms + 500, 1000), 1)
+    secs = Menard.deadline_secs(ms)
     {:error, "format did not finish in #{secs}s, and was stopped — file written UNFORMATTED"}
   end
 
