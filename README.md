@@ -62,7 +62,7 @@ deps       what a function uses; a dependency added or upgraded
 run        tests, the gate, compile, format, credo: one JSON line, every failure with its file and line
 map        every module of the project, its file and public functions
 where      the function a file:line is in
-version    which menard, on which Elixir and OTP
+version    which menard, on which Elixir and OTP; in a session, its server's, and if it is behind
 ```
 
 `menard help` prints this with an example of each, `menard VERB --help` what the verb takes with

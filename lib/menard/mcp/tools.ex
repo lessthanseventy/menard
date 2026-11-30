@@ -202,6 +202,24 @@ if Code.ensure_loaded?(Anubis.Server) do
       end
     end
 
+    @doc """
+    The install that replaces this one: not named in installed_plugins.json any more, and another
+    in the same plugin's directory is. A dev checkout is in none, and never superseded.
+    """
+    @spec superseded() :: Path.t() | nil
+    def superseded do
+      here = root()
+
+      with {:ok, text} <- File.read(installed_plugins()),
+           {:ok, %{"plugins" => %{} = plugins}} <- JSON.decode(text),
+           paths = for({_, installs} <- plugins, %{"installPath" => p} <- List.wrap(installs), do: p),
+           false <- here in paths do
+        Enum.find(paths, &(Path.dirname(&1) == Path.dirname(here) and takeable?(&1)))
+      else
+        _ -> nil
+      end
+    end
+
     defp loaded, do: :persistent_term.get({__MODULE__, :loaded}, 0)
 
     # The directory menard runs from, as the filesystem knows it: a reinstall puts another there
@@ -241,7 +259,7 @@ if Code.ensure_loaded?(Anubis.Server) do
       File.cd(root())
 
       with {_, 0} <-
-             System.cmd(Path.join(root(), "bin/menard"), ["version"], stderr_to_stdout: true, cd: root()) do
+             System.cmd(Path.join(root(), "bin/menard"), ["version"], build(root())) do
         for module <- :code.modified_modules() do
           :code.purge(module)
           :code.load_file(module)
@@ -252,20 +270,8 @@ if Code.ensure_loaded?(Anubis.Server) do
       :persistent_term.put({__MODULE__, :loaded}, stamp)
     end
 
-    # The install that replaces this one: not named in installed_plugins.json any more, and another
-    # in the same plugin's directory is. A dev checkout is in none, and never superseded.
-    defp superseded do
-      here = root()
-
-      with {:ok, text} <- File.read(installed_plugins()),
-           {:ok, %{"plugins" => %{} = plugins}} <- JSON.decode(text),
-           paths = for({_, installs} <- plugins, %{"installPath" => p} <- List.wrap(installs), do: p),
-           false <- here in paths do
-        Enum.find(paths, &(Path.dirname(&1) == Path.dirname(here) and takeable?(&1)))
-      else
-        _ -> nil
-      end
-    end
+    # a build, run from the checkout: the launcher's door, this server's own, would answer instead
+    defp build(dir), do: [stderr_to_stdout: true, cd: dir, env: [{"MENARD_CWD", dir}]]
 
     defp installed_plugins do
       config = System.get_env("CLAUDE_CONFIG_DIR") || Path.expand("~/.claude")
@@ -289,7 +295,7 @@ if Code.ensure_loaded?(Anubis.Server) do
       old = root()
       build = Path.relative_to(Path.expand("../..", Application.app_dir(:menard)), old)
 
-      with {_, 0} <- System.cmd(Path.join(new, "bin/menard"), ["version"], stderr_to_stdout: true, cd: new),
+      with {_, 0} <- System.cmd(Path.join(new, "bin/menard"), ["version"], build(new)),
            [_ | _] = ebins <- Path.wildcard(Path.join([new, build, "lib/*/ebin"])) do
         others = Enum.reject(:code.get_path(), &String.starts_with?(List.to_string(&1), old <> "/"))
         true = :code.set_path(Enum.map(ebins, &String.to_charlist/1) ++ others)

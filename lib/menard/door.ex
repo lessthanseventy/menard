@@ -20,6 +20,9 @@ defmodule Menard.Door do
   TOKEN is the third line of the door file, which only its user can read, and a request without it
   is closed unanswered.
 
+  `version` goes through the door too: the shell's `menard` is the install the session started
+  with, and only the server knows which it runs now.
+
   The launcher keeps `run` to itself (minutes of mix would hold the server), `mcp`, `hook` and the
   trivial verbs, and every verb from inside menard's own checkout, where the running server is the
   installed plugin's build and `--frozen` means the working tree's.

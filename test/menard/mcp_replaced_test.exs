@@ -117,7 +117,7 @@ defmodule Menard.MCPReplacedTest do
     }) <> "\n"
   end
 
-  defp start!(dir, install, project, config) do
+  defp start!(dir, install, project, config, mode \\ ["mcp"], env \\ []) do
     stderr = Path.join(dir, "stderr")
 
     port =
@@ -125,16 +125,17 @@ defmodule Menard.MCPReplacedTest do
         :binary,
         :exit_status,
         {:line, 65_536},
-        args: ["-c", ~S[exec "$BIN" mcp 2>"$ERR"]],
+        args: ["-c", ~S[exec "$BIN" "$@" 2>"$ERR"], "sh" | mode],
         cd: install,
-        env: [
-          {~c"BIN", String.to_charlist(Path.join(install, "bin/menard"))},
-          {~c"ERR", String.to_charlist(stderr)},
-          {~c"MIX_ENV", ~c"dev"},
-          {~c"MENARD_ROOT", String.to_charlist(project)},
-          {~c"CLAUDE_CONFIG_DIR", String.to_charlist(config)},
-          {~c"CLAUDE_CODE_SESSION_ID", ~c""}
-        ]
+        env:
+          [
+            {~c"BIN", String.to_charlist(Path.join(install, "bin/menard"))},
+            {~c"ERR", String.to_charlist(stderr)},
+            {~c"MIX_ENV", ~c"dev"},
+            {~c"MENARD_ROOT", String.to_charlist(project)},
+            {~c"CLAUDE_CONFIG_DIR", String.to_charlist(config)},
+            {~c"CLAUDE_CODE_SESSION_ID", ~c""}
+          ] ++ Enum.map(env, fn {k, v} -> {String.to_charlist(k), String.to_charlist(v)} end)
       ])
 
     initialize = %{
@@ -203,5 +204,58 @@ defmodule Menard.MCPReplacedTest do
     assert answer(port, 4) =~ "def one"
     tell(port, call(5, "outline", %{nope: 1}), stderr)
     assert answer(port, 5) =~ "outline (2.0.0) takes: "
+  end
+
+  # The shell's `menard` is the launcher of the install the session started with: only the
+  # session's own server knows what it runs now
+  test "menard version asks the session's server, which says it is behind until it takes the new install up",
+       %{tmp_dir: dir} do
+    plugin = Path.join(dir, "cache/menard")
+    File.mkdir_p!(plugin)
+    old = Path.join(plugin, "1.0.0")
+    File.rename!(checkout_copy!(dir), old)
+    new = Path.join(plugin, "2.0.0")
+    {_, 0} = System.cmd("cp", ["-a", old, new])
+    mix = Path.join(new, "mix.exs")
+    File.write!(mix, Regex.replace(~r/@version "[^"]*"/, File.read!(mix), ~s(@version "2.0.0")))
+
+    config = Path.join(dir, "config")
+    installed!(config, old)
+    project = Path.join(dir, "project")
+    File.mkdir_p!(project)
+    tmp = Path.join(dir, "tmp")
+    File.mkdir_p!(tmp)
+    session = [{"CLAUDE_CODE_SESSION_ID", "behind"}, {"TMPDIR", tmp}]
+    {port, stderr} = start!(dir, old, project, config, ["mcp", "--hooks"], session)
+
+    hook = fn id ->
+      call(id, "hook", %{
+        hook_event_name: "PreToolUse",
+        tool: "Bash",
+        session_id: "behind",
+        cwd: project,
+        tool_input: %{command: "ls"}
+      })
+    end
+
+    tell(port, hook.(2), stderr)
+    assert answer(port, 2) =~ ~s("isError":false)
+
+    version = fn ->
+      {out, 0} =
+        System.cmd(Path.join(old, "bin/menard"), ["version"],
+          cd: project,
+          env: [{"MIX_ENV", "dev"}, {"MENARD_CWD", project}, {"CLAUDE_CONFIG_DIR", config} | session]
+        )
+
+      out
+    end
+
+    installed!(config, new)
+    assert version.() =~ ~r/^this session's server: menard \S+ on Elixir .*, behind the installed 2\.0\.0\n$/
+
+    tell(port, hook.(3), stderr)
+    assert answer(port, 3) =~ ~s("isError":false)
+    assert version.() =~ ~r/^this session's server: menard 2\.0\.0 on Elixir [^,]*\n$/
   end
 end

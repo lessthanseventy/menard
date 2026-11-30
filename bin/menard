@@ -140,7 +140,7 @@ connect() { exec 3<>"/dev/tcp/127.0.0.1/$1"; }
 # a door of another user's is theirs to point anywhere: only the user's own directory and file are read
 mine() { [[ -n "$(find "$1" -maxdepth 0 -user "$(id -u)" 2>/dev/null)" ]]; }
 door() {
-  case "$verb" in run | mcp | hook | guard | version | help | map) return 1 ;; esac
+  case "$verb" in run | mcp | hook | guard | help | map) return 1 ;; esac
   [[ "$MENARD_CWD" == "$PWD" || "$MENARD_CWD" == "$PWD/"* ]] && return 1
   local p=$PPID file='' port token hello a len out err status doors
   doors="${TMPDIR:-/tmp}/menard-$(id -u)"
@@ -180,6 +180,7 @@ door() {
   IFS= read -r status <&3 || return 1
   exec 3<&-
   [[ "$status" =~ ^[0-9]+$ ]] || return 1
+  [[ "$verb" == version ]] && printf "this session's server: "
   printf '%s' "$out"
   [[ -n "$err" ]] && printf '%s' "$err" >&2
   exit "$status"

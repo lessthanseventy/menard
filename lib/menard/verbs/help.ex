@@ -51,7 +51,8 @@ defmodule Menard.Verbs.Help do
      ["menard run test test/shop/cart_test.exs:12", "menard run check"]},
     {"map", "every module of the project, its file and public functions", ["menard map"]},
     {"where", "the function a file:line is in", ["menard where lib/shop/cart.ex:42"]},
-    {"version", "which menard this is", ["menard version"]}
+    {"version", "which menard this is: in a session's shell, the one its server runs, and if it is behind",
+     ["menard version"]}
   ]
 
   @doc "The verbs `help` knows, in the order it lists them."
