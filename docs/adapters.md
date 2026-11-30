@@ -19,9 +19,13 @@ Everything harness-specific is wiring. The Claude Code plugin is one adapter, no
 - **The guard is a verb:** `menard guard FILE --edit INPUT` exits 0 to allow, and 2 with the
   reason and the verbs to use instead when FILE is an Elixir module. `INPUT` is the harness's edit
   as JSON (Claude Code's `old_string`/`new_string`, `edits`, `content`; pi's `edits` of
-  `oldText`/`newText`), so an edit that only changes text inside a string passes. Claude Code's
-  `PreToolUse` hook is then only payload parsing; another harness's pre-edit hook calls the same
-  verb.
+  `oldText`/`newText`), so an edit that only changes text inside a string passes. Another
+  harness's pre-edit hook calls the same verb. Claude Code's `PreToolUse` hook (`Menard.Hook.Guards`)
+  is stricter on purpose, and does not call it: it sends every `.ex`/`.exs` that parses to menard's
+  `edit`, which takes `config/*.exs`, `.formatter.exs`, a script with no `defmodule` and a prose-only
+  change as well as a module (it parse-checks and formats them all), where the verb lets those
+  through for a harness with no `edit` to send them to. Both leave `_build/` and `deps/` alone; the
+  hook also leaves `mix.lock` and an `.ex` that is no Elixir to the harness's own tools.
 - **The advice:** in Claude Code, `Menard.Hook` (the `mcp_tool` hooks of `hooks/hooks.json`) says it
   as `additionalContext`. pi alone feeds `pi/hooks/shell-edits.sh` (a module a shell command changed)
   and `pi/hooks/read-hint.sh` (a big module read whole) the same payload shape; they say their piece on
