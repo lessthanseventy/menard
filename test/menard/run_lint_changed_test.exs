@@ -28,6 +28,19 @@ defmodule Menard.RunLintChangedTest do
     end
   end
 
+  test "a changed file that is not Elixir is not parsed as Elixir", %{tmp_dir: dir} do
+    git(dir, ["init", "-q"])
+    File.write!(Path.join(dir, "h.json"), ~s({\n  "a": 1\n}\n))
+    File.write!(Path.join(dir, "a.ex"), "one\ntwo\n")
+    commit(dir)
+    File.write!(Path.join(dir, "h.json"), ~s({\n  "a": 2\n}\n))
+    File.write!(Path.join(dir, "a.ex"), "one\nTWO\n")
+
+    stderr = ExUnit.CaptureIO.capture_io(:stderr, fn -> assert ats([], dir) == [] end)
+
+    assert stderr == ""
+  end
+
   test "a path with a colon is read by its last colon", %{tmp_dir: dir} do
     git(dir, ["init", "-q"])
     File.write!(Path.join(dir, "a:b.ex"), "one\ntwo\n")

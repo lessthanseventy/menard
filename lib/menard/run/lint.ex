@@ -64,6 +64,8 @@ defmodule Menard.Run.Lint do
   untracked file, and those on a def line whose function holds a changed line.
   """
   @spec only_changed([Run.issue()], String.t()) :: [Run.issue()]
+  def only_changed([], _dir), do: []
+
   def only_changed(issues, dir) do
     files = issues |> Enum.map(&(&1.at |> split_at() |> hd())) |> Enum.uniq()
     # paths as the project names them, whatever its place in the repo, and unquoted
