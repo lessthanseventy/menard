@@ -61,12 +61,26 @@ defmodule Menard.Verbs.Attr do
     with :ok <- need(p, [:file, :name], "attr #{verb}") do
       # the name may come with its `@` or without; the reply names it once either way
       at = "@" <> String.trim_leading(p.name, "@")
-      edit(p, &"#{verb} #{at} in #{&1}", &change(verb, &1, p))
+
+      with {:ok, reply} <- edit(p, &"#{verb} #{at} in #{&1}", &change(verb, &1, p)),
+           do: {:ok, still_read(reply, verb, p)}
     end
   end
 
   def run(%{verb: verb}), do: {:error, "attr has no verb #{inspect(verb)}: one of #{Enum.join(@verbs, ", ")}"}
   def run(_params), do: {:error, "attr needs verb: one of #{Enum.join(@verbs, ", ")}"}
+
+  # a deleted attribute that code still reads is nil there: the reply names each read left to fix
+  defp still_read(reply, "delete", p) do
+    with {:ok, source} <- read(reply.file),
+         [_ | _] = lines <- Attr.readers(source, p.name) do
+      Map.put(reply, :left, Enum.map(lines, &"@#{String.trim_leading(p.name, "@")} read at line #{&1}"))
+    else
+      _ -> reply
+    end
+  end
+
+  defp still_read(reply, _verb, _p), do: reply
 
   defp change("set", source, p), do: Attr.set(source, p.name, p[:value] || "", module: p[:module])
   defp change("delete", source, p), do: Attr.delete(source, p.name, module: p[:module])

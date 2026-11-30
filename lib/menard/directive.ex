@@ -60,6 +60,7 @@ defmodule Menard.Directive do
       cond do
         found = Enum.find(body, &match(&1, kind, target)) ->
           {a, b} = Menard.Tree.line_span(found)
+          a = a - Menard.Source.comment_lines_above(String.split(source, "\n"), a - 1)
           Menard.Source.delete_lines(source, a, b + alone(source, a, b))
 
         multi = Enum.find(body, &({kind, target} in directives(&1))) ->
@@ -155,6 +156,7 @@ defmodule Menard.Directive do
 
   defp before_line(source, node, line, gap \\ "") do
     %{start: [line: first, column: col]} = Sourceror.get_range(node)
+    first = first - Menard.Source.comment_lines_above(String.split(source, "\n"), first - 1)
     at = %{start: [line: first, column: 1], end: [line: first, column: 1]}
     patch(source, at, String.duplicate(" ", col - 1) <> line <> "\n" <> gap)
   end

@@ -45,12 +45,25 @@ defmodule Menard.Attr do
     with {:ok, body} <- body(source, opts),
          {:ok, node} <- located(source, name, opts) do
       %{start: [line: a, column: _], end: [line: b, column: _]} = Sourceror.get_range(node)
+      a = a - Menard.Source.comment_lines_above(String.split(source, "\n"), a - 1)
       # Under a def's own @doc or @spec, the blank line after it would part them from the def they
       # belong to: it goes too. Anywhere else a blank on each side is the formatter's to fold.
       above = body |> Enum.take_while(&(&1 != node)) |> List.last()
       next_blank? = source |> String.split("\n") |> Enum.at(b) |> Kernel.==("")
       b = if attr_name(above) in @per_definition and next_blank?, do: b + 1, else: b
       delete_lines(source, a, b)
+    end
+  end
+
+  @doc "The lines that read `@name` (not set it), in source order."
+  @spec readers(String.t(), String.t() | atom()) :: [pos_integer()] | {:error, String.t()}
+  def readers(source, name) do
+    want = key(name)
+
+    with {:ok, ast} <- parse(source) do
+      for {:@, meta, [{read, _, ctx}]} <- ast |> Macro.prewalker() |> Enum.to_list(),
+          is_atom(read) and ctx in [nil, []] and Atom.to_string(read) == want,
+          do: meta[:line]
     end
   end
 

@@ -918,14 +918,7 @@ defmodule Menard.Move do
     end
   end
 
-  defp drop_attribute(source, name, mod) do
-    line = source |> Attr.list(module: mod) |> Keyword.fetch!(name)
-    n = Menard.Source.comment_lines_above(String.split(source, "\n"), line - 1)
-
-    with out when is_binary(out) <- Attr.delete(source, name, module: mod) do
-      if n > 0, do: Menard.Source.delete_lines(out, line - n, line - 1), else: out
-    end
-  end
+  defp drop_attribute(source, name, mod), do: Attr.delete(source, name, module: mod)
 
   # the attribute's comment, above it where it lands
   defp commented(source, _name, [], _module), do: source

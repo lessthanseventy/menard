@@ -78,6 +78,21 @@ defmodule Menard.AttrTest do
     assert out == String.replace(@src, ~s(  @hints [\n    {"x", "one"},\n    {"y", "two"}\n  ]\n), "")
   end
 
+  test "delete takes the comment glued above the attribute with it" do
+    src = "defmodule A do\n  # why kinds\n  # still why\n  @kinds [:a]\n\n  def go, do: 1\nend\n"
+
+    assert Attr.delete(src, "kinds") == "defmodule A do\n\n  def go, do: 1\nend\n"
+  end
+
+  @tag :tmp_dir
+  test "the delete verb names the lines that still read the attribute", %{tmp_dir: dir} do
+    file = Path.join(dir, "a.ex")
+    File.write!(file, "defmodule A do\n  @limit 3\n\n  def go, do: @limit\nend\n")
+
+    assert {:ok, %{left: ["@limit read at line 3"]}} =
+             Menard.Verbs.Attr.run(%{verb: "delete", file: file, name: "limit"})
+  end
+
   test "a name that repeats per clause is refused, with its lines, not guessed at" do
     assert {:error, message} = Attr.get(@src, "doc")
     assert message =~ "set 2 times"

@@ -151,6 +151,19 @@ defmodule Menard.DirectiveTest do
     assert out =~ "require Logger"
   end
 
+  test "remove takes the comment glued above the directive with it" do
+    src = "defmodule A do\n  # why D\n  alias A.D\n  alias A.E\n\n  def go, do: D.e()\nend\n"
+
+    assert Directive.remove(src, :alias, "A.D") == "defmodule A do\n  alias A.E\n\n  def go, do: D.e()\nend\n"
+  end
+
+  test "add lands above the comment glued to the directive it sorts before" do
+    src = "defmodule A do\n  # why D\n  alias A.D\n\n  def go, do: D.e()\nend\n"
+
+    assert Directive.add(src, :alias, "A.Ca") ==
+             "defmodule A do\n  alias A.Ca\n  # why D\n  alias A.D\n\n  def go, do: D.e()\nend\n"
+  end
+
   test "removing one that isn't there leaves the source alone" do
     assert Directive.remove(@src, :alias, "App.Nope") == @src
   end
