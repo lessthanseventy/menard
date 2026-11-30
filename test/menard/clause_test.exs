@@ -37,6 +37,24 @@ defmodule Menard.ClauseTest do
     assert out == String.replace(@src, "def go(:a), do: 1\n", "def go(:a), do: 1\n  def go(:c), do: 3\n")
   end
 
+  test "delete and delete_function take a @decorate and the @doc above it with the clause" do
+    src = """
+    defmodule D do
+      use Decorator.Define, cache: 0
+
+      @doc "f"
+      @decorate cache()
+      def f(x), do: x
+
+      def g(x), do: x
+    end
+    """
+
+    gone = String.replace(src, "  @doc \"f\"\n  @decorate cache()\n  def f(x), do: x\n\n", "")
+    assert Clause.delete(src, "f/1", "x") == gone
+    assert Clause.delete_function(src, "f/1") == gone
+  end
+
   test "insert_after leaves a trailing comment on the clause it was written after" do
     src = "defmodule H do\n  def h(:a), do: 1 # the a case\nend\n"
 

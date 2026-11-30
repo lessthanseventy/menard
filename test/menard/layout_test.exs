@@ -16,6 +16,25 @@ defmodule Menard.LayoutTest do
   end
   """
 
+  test "a new defp goes to the module's end with its @decorate, not leaving it on the next def" do
+    after_edit = """
+    defmodule T do
+      def a, do: helped(1)
+
+      @decorate cache()
+      defp helped(x), do: x
+
+      def b, do: 2
+
+      defp c, do: 3
+    end
+    """
+
+    assert {code, [_moved]} = Layout.private_last(@before, after_edit)
+    refute code =~ ~r/@decorate cache\(\)\n\s*def b/
+    assert code =~ "@decorate cache()\n  defp helped(x), do: x"
+  end
+
   test "a new defp above a public def goes to the module's end, with its comment and spec" do
     after_edit = """
     defmodule T do

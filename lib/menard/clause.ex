@@ -38,7 +38,7 @@ defmodule Menard.Clause do
   # Attributes written directly above a clause belong TO that clause, not to the file: delete the
   # clause and leave them behind and they re-attach to whatever follows — "redefining @impl
   # attribute previously set at line N", or a @spec describing a head that no longer exists.
-  @attached [:doc, :impl, :spec, :deprecated, :dialyzer]
+  @attached [:doc, :impl, :spec, :deprecated, :dialyzer, :decorate]
 
   @typedoc """
   One clause as the verbs address it: its kind and name (text), its head as written (`args`,

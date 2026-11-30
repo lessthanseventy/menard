@@ -15,7 +15,7 @@ defmodule Menard.Attr do
   @def_kinds Tree.def_kinds()
 
   # written above one def and belonging to it, as Menard.Clause's @attached
-  @per_definition [:doc, :spec, :impl, :deprecated, :dialyzer]
+  @per_definition [:doc, :spec, :impl, :deprecated, :dialyzer, :decorate]
 
   @doc "The attribute's value exactly as written, or `{:error, …}` if it is missing or ambiguous."
   @spec get(String.t(), String.t() | atom(), keyword()) :: String.t() | {:error, String.t()}
