@@ -105,6 +105,29 @@ defmodule Menard.RenameTest do
              "def run(x, y, z)"
   end
 
+  test "Mod.fun follows a defdelegate to it, by as: or by the delegator's own name" do
+    src = """
+    defmodule A.B do
+      def total(x), do: x
+    end
+
+    defmodule C do
+      alias A.B
+      defdelegate total(x), to: A.B
+      defdelegate sum(x), to: B, as: :total
+      defdelegate other(x), to: B, as: :other
+      defdelegate total(x, y), to: Elsewhere
+    end
+    """
+
+    out = Rename.run(src, "A.B.total", "grand")
+    assert out =~ "def grand(x), do: x"
+    assert out =~ "defdelegate total(x), to: A.B, as: :grand"
+    assert out =~ "defdelegate sum(x), to: B, as: :grand"
+    assert out =~ "defdelegate other(x), to: B, as: :other"
+    assert out =~ "defdelegate total(x, y), to: Elsewhere\n"
+  end
+
   test "Mod.fun renames the function in an import's only: and except: of that module" do
     src = """
     defmodule U do

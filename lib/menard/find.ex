@@ -87,6 +87,15 @@ defmodule Menard.Find do
   end
 
   @doc """
+  The `defdelegate`s of `source` that delegate to `mod`'s `fun`: `to:` names `mod` (through the
+  file's aliases) and the function is `as:`, or the delegator's own name when there is none.
+  """
+  @spec delegations(String.t(), String.t(), String.t()) :: [hit()]
+  def delegations(source, mod, fun) do
+    walk(source, &delegation(&1, &2, mod, fun))
+  end
+
+  @doc """
   The files `paths` name, for either door: a directory is its Elixir files, a glob its matches. A
   path that matches nothing is an error, not an empty answer that reads as "no references".
   """
@@ -446,6 +455,24 @@ defmodule Menard.Find do
         []
     end
   end
+
+  defp delegation({:defdelegate, _, [{name, _, _}, opts]} = node, aliases, mod, fun)
+       when is_atom(name) and is_list(opts) do
+    keys = for {{:__block__, _, [key]}, value} <- opts, into: %{}, do: {key, value}
+
+    with %{to: {:__aliases__, _, parts}} <- keys,
+         true <- named?(expand(parts, aliases), mod),
+         true <- delegated(name, keys) == fun do
+      {:delegate, node}
+    else
+      _ -> nil
+    end
+  end
+
+  defp delegation(_node, _aliases, _mod, _fun), do: nil
+
+  defp delegated(_name, %{as: {:__block__, _, [as]}}) when is_atom(as), do: Atom.to_string(as)
+  defp delegated(name, _keys), do: Atom.to_string(name)
 
   # `mod` as a caller wrote it: the full name, or its last segments (`Channels` of Server.Channels)
   defp named?(full, mod), do: full == mod or String.ends_with?(full, "." <> mod)

@@ -277,7 +277,31 @@ defmodule Menard.Rename do
               change: new
             }
 
-      Menard.Source.patch(source, patches ++ imported(ast, mod, fun, new))
+      Menard.Source.patch(
+        source,
+        patches ++ imported(ast, mod, fun, new) ++ delegated(ast, source, mod, fun, new)
+      )
+    end
+  end
+
+  # A `defdelegate … as: :fun` names the atom; one with no `as:` calls the function by its own name,
+  # so it gets an `as:` for the new one and the delegator keeps its name for its callers.
+  defp delegated(ast, source, mod, fun, new) do
+    at = MapSet.new(Menard.Find.delegations(source, mod, fun), &{&1.line, &1.column})
+
+    for {:defdelegate, meta, [_head, opts]} = node <- ast |> Macro.prewalker() |> Enum.to_list(),
+        {meta[:line], meta[:column]} in at,
+        do: delegate_patch(node, opts, new)
+  end
+
+  defp delegate_patch(node, opts, new) do
+    case Enum.find_value(opts, fn {{:__block__, _, [key]}, value} -> key == :as && value end) do
+      nil ->
+        %{end: end_at} = Sourceror.get_range(node)
+        %{range: %{start: end_at, end: end_at}, change: ", as: :#{new}"}
+
+      value ->
+        %{range: Sourceror.get_range(value), change: ":#{new}"}
     end
   end
 
