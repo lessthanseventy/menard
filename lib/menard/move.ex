@@ -63,7 +63,8 @@ defmodule Menard.Move do
   private helpers that came along), `attributes` and `directives` (what the destination gained),
   `unresolved` (each call only a `use` or an import without `only:` may answer, with those: not
   copied, as the AST cannot say which), `qualified` (the calls back to the source, and its types,
-  that now name it), `delegated`, `published` (what was made public), `left` (each call
+  that now name it), `delegated`, `published` (what was made public), `undocumented` (those of
+  `published` still lacking a `@doc` or `@spec`), `left` (each call
   still naming a moved function, without `delegate`: five per file, then how many more), `cycle`
   (only when the two modules now call each other: what the moved code calls back), and `to`
   and `from`, each file's `Menard.write/3` reply, its version and stages.
@@ -90,7 +91,15 @@ defmodule Menard.Move do
       published =
         if opts[:public], do: plan.report.published ++ plan.report.moved, else: plan.report.published
 
-      reply = %{created: created, left: left, published: published, to: to, from: from}
+      reply = %{
+        created: created,
+        left: left,
+        published: published,
+        undocumented: undocumented(published, [dest_out, plan.source]),
+        to: to,
+        from: from
+      }
+
       {:ok, plan.report |> Map.merge(reply) |> Map.merge(cycle(plan.report, left, file, dest))}
     end
   end
@@ -1557,6 +1566,19 @@ defmodule Menard.Move do
           Enum.reject(report.unresolved, &(&1 |> String.split("/") |> hd() |> then(fn n -> n in @exunit end)))
     }
     |> Map.drop([:delegated, :published, :qualified])
+  end
+
+  # a function a move made public still needs the @doc and @spec the repo's rules ask of one: those
+  # of `published` the written sources show without either
+  defp undocumented(published, sources) do
+    published |> Enum.uniq() |> Enum.filter(fn name -> Enum.any?(sources, &bare?(&1, name)) end)
+  end
+
+  defp bare?(source, name) do
+    case Clause.get(source, name, nil) do
+      {:ok, %{code: code}} -> not (code =~ ~r/^\s*@doc\b/m and code =~ ~r/^\s*@spec\b/m)
+      _ -> false
+    end
   end
 
   # `public: true`: each moved function a `def` in its new module, as helpers moved into test/support

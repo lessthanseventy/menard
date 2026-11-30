@@ -35,10 +35,13 @@ defmodule Menard.Verbs.Clause do
         leaves a `defdelegate` for each public one, so callers keep working; `public: true` makes each
         moved function public in its new module (helpers into test/support). A missing file is created
         (`as` names its module, `moduledoc` its doc). The reply says what moved, what came along and
-        what is left to fix.
+        what is left to fix; `undocumented` names each function it made public that has no `@doc`
+        or `@spec` yet.
       - `split`: a module into several in ONE call. `plan` is a list, one `{to, functions, as?,
         moduledoc?}` per new module; all of it is written or none. Each is a `move`, and leaves
-        delegates unless `delegate: false`.
+        delegates unless `delegate: false`. From the CLI an entry is `DEST=a/1,b/2`, or a JSON
+        object in braces when it needs `as` or `moduledoc`:
+        `'{"to":"lib/shop/pricing.ex","functions":"total/2","moduledoc":"Prices."}'`.
       """,
       fields: [
         {:version, :string, []},

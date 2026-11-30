@@ -99,6 +99,22 @@ defmodule Menard.MoveTest do
     assert File.read!(dest) == "defmodule B do\n  def help, do: 1\nend\n"
   end
 
+  test "a function a move makes public with no @doc or @spec is named under undocumented", %{tmp_dir: dir} do
+    from = Path.join(dir, "a.ex")
+
+    File.write!(
+      from,
+      "defmodule A do\n  def go, do: help() + shared()\n\n  defp help, do: 1\n\n  @doc \"d\"\n  @spec shared() :: 1\n  defp shared, do: 1\n\n  def stays, do: shared() + other()\n\n  defp other, do: 1\nend\n"
+    )
+
+    dest = Path.join(dir, "b.ex")
+
+    assert {:ok, %{undocumented: undocumented}} =
+             Menard.Move.run(from, dest, "go/0,other/0", as: "B", public: true, root: dir)
+
+    assert Enum.sort(undocumented) == ["go/0", "other/0"]
+  end
+
   test "a function whose clauses have a statement between them is refused: it would be left behind" do
     source =
       "defmodule A do\n  def over(a), do: a\n  defoverridable over: 1\n\n  def over(a), do: {:over, super(a)}\nend\n"
