@@ -270,6 +270,15 @@ defmodule Menard.LangTest do
     assert %{kind: "biome", at: "a.ts:2", message: "noUnusedVariables: " <> _} = found
   end
 
+  test "a file biome's config ignores is not a linter that did not report", %{tmp_dir: dir} do
+    repo(dir, [{"a.ts", "const a = 1;\n"}, {"biome.json", ~s({"files": {"includes": ["**", "!a.ts"]}}\n)}])
+
+    assert {:ok, %{changed: [changed]}} =
+             edit(dir, [%{file: "a.ts", old: "const a = 1;", new: "const a = 1;\nconst b = 2;"}])
+
+    refute Map.has_key?(changed, :lint)
+  end
+
   test "biome's DOM a11y rules are said only where the repo has a biome config", %{tmp_dir: dir} do
     jsx = "export const A = () => <button>x</button>;\n"
     repo(dir, [{"a.tsx", "export const B = 1;\n"}])
