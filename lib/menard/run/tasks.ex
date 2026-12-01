@@ -95,10 +95,15 @@ defmodule Menard.Run.Tasks do
   end
 
   # a red task lists the e2e steps it printed (mise prefixes them when the task runs inside another),
-  # else names the task mise says failed: never ok:false with nothing in `failures`
+  # else names the task mise says failed, else (no such line: a stopped run) what `explain_red` reads:
+  # never ok:false with nothing in `failures`
   defp listed(%{ok: false, failures: failures} = reply, out) do
     failures = failures ++ Output.e2e_failures(out)
-    %{reply | failures: if(failures == [], do: Output.task_failed(out), else: failures)}
+
+    Output.explain_red(
+      %{reply | failures: if(failures == [], do: Output.task_failed(out), else: failures)},
+      out
+    )
   end
 
   defp listed(reply, _out), do: reply
