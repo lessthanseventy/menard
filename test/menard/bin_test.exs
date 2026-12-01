@@ -41,24 +41,54 @@ defmodule Menard.BinTest do
     end
   end
 
-  @tag :tmp_dir
-  test "a launcher whose install an update replaced runs the install Claude Code names now", %{tmp_dir: dir} do
+  # an install 0.1.0 with this launcher, and an update 0.2.0 beside it that only says it was run
+  defp updated!(dir, named) do
     plugin = Path.join(dir, "plugins/cache/menard/menard")
-    old = Path.join(plugin, "0.1.0")
-    new = Path.join(plugin, "0.2.0")
-    File.mkdir_p!(Path.join(old, "bin"))
-    File.mkdir_p!(Path.join(new, "bin"))
-    File.cp!(@bin, Path.join(old, "bin/menard"))
-    File.write!(Path.join(new, "bin/menard"), "#!/bin/sh\necho \"0.2.0 $*\"\n")
-    File.chmod!(Path.join(new, "bin/menard"), 0o755)
+    new = Path.join(plugin, "0.2.0/bin/menard")
+    File.mkdir_p!(Path.join(plugin, "0.1.0/bin"))
+    File.mkdir_p!(Path.dirname(new))
+    File.cp!(@bin, Path.join(plugin, "0.1.0/bin/menard"))
+    File.write!(new, "#!/bin/sh\necho \"0.2.0 $*\"\n")
+    File.chmod!(new, 0o755)
 
     File.write!(
       Path.join(dir, "plugins/installed_plugins.json"),
-      JSON.encode!(%{version: 2, plugins: %{"menard@menard" => [%{scope: "user", installPath: new}]}})
+      JSON.encode!(%{
+        version: 2,
+        plugins: %{"menard@menard" => [%{scope: "user", installPath: Path.join(plugin, named)}]}
+      })
     )
 
-    assert {"0.2.0 run check\n", 0} =
-             System.cmd(Path.join(old, "bin/menard"), ["run", "check"], env: [{"CLAUDE_CONFIG_DIR", dir}])
+    fn args ->
+      {out, _status} =
+        System.cmd(Path.join(plugin, "0.1.0/bin/menard"), args,
+          env: [{"CLAUDE_CONFIG_DIR", dir}, {"CLAUDE_CODE_SESSION_ID", ""}],
+          stderr_to_stdout: true
+        )
+
+      out
+    end
+  end
+
+  @tag :tmp_dir
+  test "a launcher whose install an update replaced hands run to the install Claude Code names now",
+       %{tmp_dir: dir} do
+    menard = updated!(dir, "0.2.0")
+    assert menard.(["run", "check"]) == "0.2.0 run check\n"
+  end
+
+  # the session's server takes the update up itself, and its door names the install it started from
+  @tag :tmp_dir
+  test "a replaced launcher keeps every verb but run, for the session's server to answer", %{tmp_dir: dir} do
+    menard = updated!(dir, "0.2.0")
+    refute menard.(["outline", "a.ex"]) =~ "0.2.0"
+    refute menard.(["version"]) =~ "0.2.0"
+  end
+
+  @tag :tmp_dir
+  test "a launcher that is still the named install runs run itself", %{tmp_dir: dir} do
+    menard = updated!(dir, "0.1.0")
+    refute menard.(["run", "check"]) =~ "0.2.0"
   end
 
   @tag :tmp_dir

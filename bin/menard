@@ -15,11 +15,11 @@ export MENARD_CWD="${MENARD_CWD:-${MISE_ORIGINAL_CWD:-$PWD}}"
 cd -- "$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/.." && pwd)"
 
 # A session's PATH keeps the plugin install it started with, and an update installs the next version
-# beside it: once installed_plugins.json names that one and not this, its launcher runs the verb.
-# Not `mcp`, whose server takes the new install up itself (Menard.MCP.Tools.superseded/0), nor
-# `version`, which says what that server runs.
+# beside it: once installed_plugins.json names that one and not this, its launcher runs `run`. The
+# other verbs go to the session's server, which takes the new install up itself
+# (Menard.MCP.Tools.superseded/0), through a door that names this install.
 plugins="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json"
-if [[ "${1:-}" != mcp && "${1:-}" != version && -r "$plugins" ]]; then
+if [[ "${1:-}" == run && -r "$plugins" ]]; then
   installs=$(grep -o '"installPath": *"[^"]*"' "$plugins" | sed 's/.*"\([^"]*\)"$/\1/')
   if ! grep -qxF -- "$PWD" <<<"$installs"; then
     while IFS= read -r install; do
