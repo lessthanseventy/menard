@@ -1,0 +1,800 @@
+[test] $ zig build test --summary all
+[hooks] $ zsh test/tmux-guard.zsh
+[plugin] $ claude plugin validate .
+[hooks] ok    a kill-server that names no socket is refused
+[hooks] ok    TMUX_TMPDIR names none: in a pane $TMUX is asked first
+[hooks] ok    nor does env, a config file, or a line of its own
+[hooks] ok    nor one handed to a shell
+[test] Build Summary: 44/44 steps succeeded
+[test] test success
+[test] +- run test cached
+[test]    +- compile test debug native cached 22ms MaxRSS:41M
+[test]       +- WriteFile  cached
+[test]       +- compile lib simdutf safe native cached 22ms MaxRSS:38M
+[test]       +- WriteFile hwy cached
+[test]       +- compile lib highway safe native cached 22ms MaxRSS:38M
+[test]       +- compile lib simdutf safe native (reused)
+[test]       +- compile lib highway safe native (reused)
+[test]       +- options cached
+[test]       +- options cached
+[test]       +- options cached
+[test]       +- WriteFile props.zig cached
+[test]       |  +- run exe props-unigen cached
+[test]       |  |  +- compile exe props-unigen debug native cached 7ms MaxRSS:41M
+[test]       |  |     +- run exe uucode_generate (tables.zig) cached
+[test]       |  |        +- compile exe uucode_generate debug native cached 9ms MaxRSS:37M
+[test]       |  +- run exe symbols-unigen cached
+[test]       |     +- compile exe symbols-unigen debug native cached 8ms MaxRSS:41M
+[test]       |        +- run exe uucode_generate (tables.zig) (+1 more reused dependencies)
+[test]       +- WriteFile props.zig (+2 more reused dependencies)
+[test]       +- translate-c generated cached
+[test]       |  +- compile exe translate-c debug native cached 7ms MaxRSS:40M
+[test]       |  |  +- options cached
+[test]       |  |  +- options cached
+[test]       |  |  +- options cached
+[test]       |  |  +- run exe generate-def (aarch64.zig) cached
+[test]       |  |  |  +- compile exe generate-def debug native cached 9ms MaxRSS:36M
+[test]       |  |  +- run exe generate-def (amdgcn.zig) cached
+[test]       |  |  |  +- compile exe generate-def debug native (reused)
+[test]       |  |  +- run exe generate-def (arm.zig) cached
+[test]       |  |  |  +- compile exe generate-def debug native (reused)
+[test]       |  |  +- run exe generate-def (bpf.zig) cached
+[test]       |  |  |  +- compile exe generate-def debug native (reused)
+[test]       |  |  +- run exe generate-def (common.zig) cached
+[test]       |  |  |  +- compile exe generate-def debug native (reused)
+[test]       |  |  +- run exe generate-def (hexagon.zig) cached
+[test]       |  |  |  +- compile exe generate-def debug native (reused)
+[test]       |  |  +- run exe generate-def (loongarch.zig) cached
+[test]       |  |  |  +- compile exe generate-def debug native (reused)
+[test]       |  |  +- run exe generate-def (mips.zig) cached
+[test]       |  |  |  +- compile exe generate-def debug native (reused)
+[test]       |  |  +- run exe generate-def (neon.zig) cached
+[test]       |  |  |  +- compile exe generate-def debug native (reused)
+[test]       |  |  +- run exe generate-def (nvptx.zig) cached
+[test]       |  |  |  +- compile exe generate-def debug native (reused)
+[test]       |  |  +- run exe generate-def (powerpc.zig) cached
+[test]       |  |  |  +- compile exe generate-def debug native (reused)
+[test]       |  |  +- run exe generate-def (riscv.zig) cached
+[test]       |  |  |  +- compile exe generate-def debug native (reused)
+[test]       |  |  +- run exe generate-def (s390x.zig) cached
+[test]       |  |  |  +- compile exe generate-def debug native (reused)
+[test]       |  |  +- run exe generate-def (ve.zig) cached
+[test]       |  |  |  +- compile exe generate-def debug native (reused)
+[test]       |  |  +- run exe generate-def (wasm.zig) cached
+[test]       |  |  |  +- compile exe generate-def debug native (reused)
+[test]       |  |  +- run exe generate-def (x86_64.zig) cached
+[test]       |  |  |  +- compile exe generate-def debug native (reused)
+[test]       |  |  +- run exe generate-def (x86.zig) cached
+[test]       |  |  |  +- compile exe generate-def debug native (reused)
+[test]       |  |  +- run exe generate-def (xcore.zig) cached
+[test]       |  |     +- compile exe generate-def debug native (reused)
+[test]       |  +- WriteFile ghostty-vt-h.h cached
+[test]       +- run exe uucode_generate (tables.zig) (+1 more reused dependencies)
+[test]       +- translate-c generated cached
+[test]          +- compile exe translate-c debug native (+21 more reused dependencies)
+[test]          +- WriteFile wuffs_c.h cached
+[test] 
+[test] Finished in 73.4ms
+[build] $ zig build
+[hooks] ok    the refusal says what to type
+[hooks] ok    with -L it is the server named
+[hooks] ok    with -S too
+[hooks] ok    one of two that names none is still refused
+[hooks] ok    after then
+[hooks] ok    after else
+[hooks] ok    after do
+[hooks] ok    after {
+[hooks] ok    after !
+[hooks] ok    as the test of an if
+[hooks] ok    of an elif
+[hooks] ok    of a while, after its !
+[hooks] ok    of an until
+[hooks] ok    a keyword with -L is let by
+[hooks] ok    a keyword mid-prose opens no command
+[hooks] ok    other tmux commands are let by
+[hooks] ok    so is the word in prose
+[hooks] ok    but not where it opens a quote, as a shell's own command does
+[hooks] ok    and a call that is not tmux
+[hooks] $ zsh test/session-record.zsh
+[hooks] ok    .state       = idle                         a new session sits idle
+[hooks] ok    .v           = 1                            the record says its version
+[hooks] ok    .said        = null                         having been asked nothing
+[hooks] ok    .prompts     = 0                            and typed nothing
+[hooks] ok    .state       = working                      a prompt starts work
+[hooks] ok    .repo        = repo                         the repo is the git top, not the cwd
+[hooks] ok    .socket      = /tmp/tmux-1000/default       the tmux socket
+[hooks] ok    .pane        = %7                           and the pane
+[hooks] ok    .said        = make the bar know about my sessions what was asked, on one line
+[plugin] Validating plugin manifest: /home/andrew/projects/arena-qY/.claude-plugin/plugin.json
+[plugin] 
+[plugin] Provides:
+[plugin] 
+[plugin]   ❯ hooks: SessionStart command "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/claude-state.sh\" start"
+[plugin]   ❯ hooks: UserPromptSubmit command "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/claude-state.sh\" prompt"
+[plugin]   ❯ hooks: PreToolUse command "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/claude-state.sh\" tool"
+[plugin]   ❯ hooks: PreToolUse Bash command "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/tmux-guard.sh\""
+[plugin]   ❯ hooks: PostToolUse command "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/claude-state.sh\" tool"
+[plugin]   ❯ hooks: PostToolUseFailure command "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/claude-state.sh\" tool"
+[plugin]   ❯ hooks: Stop command "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/claude-state.sh\" stop"
+[plugin]   ❯ hooks: StopFailure command "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/claude-state.sh\" stopfailure"
+[plugin]   ❯ hooks: Notification permission_prompt|elicitation_dialog command "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/claude-state.sh\" waiting"
+[plugin]   ❯ hooks: SessionEnd command "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/claude-state.sh\" end"
+[plugin] 
+[plugin] Hosts not read for: hooks (9)
+[plugin] Hosts not declared: list what these parts reach under "network.hosts" in plugin.json
+[plugin] 
+[plugin] Plugin directory checks for /home/andrew/projects/arena-qY. The plugin directory is the catalog that plugins are submitted to; this is a subset of what it runs.
+[plugin] 
+[plugin] ✘ Found 1 problem the plugin directory refuses a submission for:
+[plugin] 
+[plugin]   ❯ LICENSE: License missing (LICENSE_MISSING). This plugin has no LICENSE file and plugin.json has no `license`. The directory requires one of them.
+[plugin]     Fix: Add a LICENSE file to the plugin folder, or set `license` (an SPDX id) in plugin.json. A LICENSE at the repository root also counts for a plugin in a sub-folder.
+[plugin] 
+[plugin] ⚠ Found 1 plugin directory warning:
+[plugin] 
+[plugin]   ❯ .claude-plugin/plugin.json icon: No icon (ICON_MISSING). No icon found in the plugin. The validator looked for `icon` in plugin.json and for a file at .claude-plugin/icon.png or .svg, assets/icon.png or .svg, or a similar path.
+[plugin]     Fix: Add a square PNG to the plugin folder at .claude-plugin/icon.png, or set `icon` in plugin.json to the path of a square PNG or JPEG in the plugin: 512 to 2048 px on each side, under 2 MB. SVG and WebP are not accepted. That file may become the listing icon only once: the first time the plugin is saved or submitted in the developer portal. Adding or changing it later does not change the icon.
+[plugin] 
+[plugin] These plugin directory checks do not change the result below. To fail on problems the directory refuses a submission for, run this command with --profile directory.
+[plugin] 
+[plugin] The directory also runs a safety scan and a policy review that this command does not.
+[plugin] 
+[plugin] ℹ Advice (does not change the verdict):
+[plugin] 
+[plugin]   ❯ /home/andrew/projects/arena-qY/README.md: This README has no line that installs "arena" from a marketplace. Add the install line, which works in one step on Claude Code 2.1.275 or later. Validate the folder that holds its marketplace.json to have <owner>/<repo> filled in, and the name its marketplace lists it under.
+[plugin]       /plugin install arena --marketplace <owner>/<repo>
+[plugin] 
+[plugin] ✔ Validation passed
+[hooks] ok    .doing       = Edit deck.ex                 a file call names the file
+[hooks] ok    .since       = 1796159106                   staying at work keeps since
+[hooks] ok    .doing       = List files                   a description wins
+[hooks] ok    .doing       = TodoWrite                    else the tool
+[hooks] ok    .state       = waiting                      a permission prompt waits on you
+[hooks] ok    .doing       = TodoWrite                    and keeps what it was doing
+[hooks] ok    .state       = waiting                      a subagent's tool leaves the state alone
+[plugin] Finished in 791.1ms
+[hooks] ok    .state       = working                      a stop with work in the background is still at work
+[hooks] ok    .state       = done                         a stop with nothing running is done
+[hooks] ok    .said        = make the bar know about my sessions the ask outlives the turn
+[hooks] ok    .goal        = a bar that knows             so does the goal
+[hooks] ok    .next        = wire the inotify             and the next step
+[hooks] ok    .state       = stalled                      a turn that ends on an API error is stalled
+[hooks] ok    .state       = stalled                      a resumed session keeps its record
+[hooks] ok    .said        = orchestrator: Orchestrator here, for #427 a message from another session says who, not the tag
+[hooks] ok    .said        = another session: hi          an unnamed sender
+[hooks] ok    .said        = another session: hi          an empty sender name
+[hooks] ok    .said        = a: one                       back-to-back messages show the first
+[hooks] ok    .said        = a: one                       text after the closing tag
+[hooks] ok    .said        = why <cross-session-message from-name="x">y</cross-session-message> raw? a tag quoted mid-sentence stays as typed
+[hooks] ok    .prompts     = 3                            only the lines typed count: two before, this one, no message from another session
+[hooks] ok    .prompts     = 3                            a babylon line and a task notification leave it
+[hooks] ok    .prompts     = 4                            a typed line raises it by one
+[hooks] ok    a session id cannot leave the dir
+[hooks] ok    bad input exits 0
+[hooks] ok    a session outside tmux still has its record
+[hooks] ok    .pane        = %8                           a start in a new pane moves the record there
+[hooks] ok    .socket      = /tmp/other                   and to its socket
+[hooks] ok    .state       = done                         and keeps its state
+[hooks] ok    the retitle subprocess leaves no record
+[hooks] ok    a start sweeps a record whose cwd is gone
+[hooks] ok    and its meter
+[hooks] ok    but leaves one whose cwd exists
+[hooks] ok    a missing cwd with a live pane is kept
+[hooks] ok    a missing cwd with a pane that is gone is swept
+[hooks] ok    the golden record is written
+[hooks] ok    .doing       = null                         a hook that cannot take the record's lock leaves the record as it is
+[hooks] ok    what it waits for is one line
+[hooks] ok    with its words kept
+[hooks] ok    the list of what runs is not written by a hook that cannot take its lock
+[hooks] ok    and is by the next that can
+[hooks] ok    a start sweeps a temp file a killed hook left
+[hooks] ok    but not one a hook may still be writing
+[hooks] ok    the end removes the record
+[hooks] ok    and the statusline's meter
+[hooks] Finished in 6.61s
+[build] Finished in 131.13s
+[e2e] $ zsh test/e2e.zsh
+[e2e] ok    the strip shows, its first column at the screen's left edge
+[e2e] ok    a row of its own under the strip has a dot per window, centred on it
+[e2e] ok    the pointer on it has each window's number and name in place of its dot
+[e2e] ok    a click on a name goes to its window, and away from the row it is dots again
+[e2e] ok    the wheel down on it goes to the next window
+[e2e] ok    and stops at the last
+[e2e] ok    the wheel up, the one before
+[e2e] ok    a sentence with j h k l q n b reaches the pane whole
+[e2e] ok    Ctrl+Space opens the menu over the pane
+[e2e] ok    and Esc closes it, the pane typed into as before
+[e2e] ok    the menu's pane group gives the session list the keys: SESSIONS in the corner, its keys in the dots' row
+[e2e] ok    in the list none of it reaches the pane, and q does not quit
+[e2e] ok    i types in the pane again
+[e2e] ok    and what is typed is the pane's
+[e2e] ok    Esc in the list types in the pane too
+[e2e] ok    a click on a pane types in it
+[e2e] ok    in the list j goes to the next session
+[e2e] ok    and the keys are written under the strip
+[e2e] ok    k goes back
+[e2e] ok    s opens the switcher
+[e2e] ok    it lists the sessions in tmux's order, then + new session
+[e2e] ok    Enter on a session goes there, typing in it
+[e2e] ok    and the switcher is closed
+[e2e] ok    esc closes it
+[e2e] ok    / in a pane view opens it too
+[e2e] ok    the terminal's cell size in pixels reaches the panes
+[e2e] ok    a picture a program wraps for tmux is passed on to the terminal
+[e2e] ok    and its cells keep their colour in a window out of focus
+[e2e] ok    one sent whole, past 64 KiB, too
+[e2e] ok    and none of it is text
+[e2e] ok    and no frame erases the whole display, which would take the pictures with it
+[e2e] ok    a graphics query is passed on too
+[e2e] ok    and the terminal's answer goes to the pane that asked, not the one in focus
+[e2e] ok    a program asking for its foreground is told the terminal's, not tmux's black
+[e2e] ok    a window named as screen names one shows no name in the pane
+[e2e] ok    a click reaches a program that asked for pixels in pixels
+[e2e] ok    window two's title is on the top line, to click under
+[e2e] ok    the click on window two makes it the current window
+[e2e] ok    and the strip comes to rest on it
+[e2e] ok    a click on a window out of focus focuses it, and its program is not clicked
+[e2e] ok    window two shows its prompt
+[e2e] ok    window two shows the text to copy, whole
+[e2e] ok    a shift drag over a program that took the mouse copies its text
+[e2e] ok    and neither it nor the pointer moving over it reaches the program
+[e2e] ok    a middle click pastes the primary selection, even into a program that took the mouse
+[e2e] ok    and the program is not sent the click
+[e2e] ok    Alt+; makes the window narrower
+[e2e] ok    and tmux has it that wide, and keeps the width
+[e2e] ok    Alt+' makes it wider
+[e2e] ok    a title dropped on another column takes its place, and goes no further
+[e2e] ok    and back
+[e2e] ok    Alt+l focuses the next window, its neighbour peeking
+[e2e] ok    typing reaches the focused pane
+[e2e] ok    in the session list j goes to the next session
+[e2e] ok    Alt+k comes back, to the window left
+[e2e] ok    Alt+2 typed before tmux has switched sessions selects the window of the session asked for
+[e2e] ok    a tmux that has stopped answering is said in the foot
+[e2e] ok    and no longer once it answers
+[e2e] ok    a sideways wheel among a swipe down is not a step, nor is one on its own
+[e2e] ok    three sideways the same way are a step
+[e2e] ok    a swipe steps once however far it goes
+[e2e] ok    a pane showing lines like tmux's own replies is drawn whole
+[e2e] ok    Alt+J moves the session down, and its place is kept in tmux
+[e2e] ok    Alt+K moves it up
+[e2e] ok    Enter on the switcher's + new session makes a session
+[e2e] ok    x on a session of the switcher asks before closing it
+[e2e] ok    and closes it
+[e2e] ok    Ctrl+Space opens the menu on what the keys go to, a group of actions under each letter
+[e2e] ok    the groups in two columns
+[e2e] ok    a group's letter goes into it
+[e2e] ok    what cannot be had here keeps its key, and pressing it says why
+[e2e] ok    Backspace is back to the root
+[e2e] ok    w holds the window's menu
+[e2e] ok    Escape goes back to the root
+[e2e] ok    and Escape there closes it
+[e2e] ok    the menu splits the pane
+[e2e] ok    and the split is drawn
+[e2e] ok    over the line between panes the pointer is the one for resizing
+[e2e] ok    dragging the line resizes the panes
+[e2e] ok    the menu renames the window
+[e2e] ok    in insert, Alt+p reaches the pane: Claude Code's model picker is its own
+[e2e] ok    in the session list / opens the jump prompt
+[e2e] ok    and finds a Claude's window by its name
+[e2e] ok    / jumps to a window of another session
+[e2e] ok    O in the session list shows every session's windows
+[e2e] ok    a picture dropped on another takes its place
+[e2e] ok    and back
+[e2e] ok    on one of another session, it goes there in front of it
+[e2e] ok    and on the rest of a session's row, to that session's end
+[e2e] ok    Escape leaves the overview
+[e2e] ok    a step back from the last column lands where tmux puts it
+[e2e] ok    output alone marks no window
+[e2e] ok    a Claude working marks its window's dot ◐
+[e2e] ok    between turns, with work in the background, ◔
+[e2e] ok    done and not looked at, ◉, whatever its last words say
+[e2e] ok    waiting on an answer, ▲, in another window's dot
+[e2e] ok    the prompt's first line with words in it is kept
+[e2e] ok    a command is the tool's first line
+[e2e] ok    a file is the tool's name of it
+[e2e] ok    still working, the time it began working stays
+[e2e] ok    a tool with nothing to name is its name
+[e2e] ok    waiting, what it waits for, in short
+[e2e] ok    and when it began waiting
+[e2e] ok    the text is at most 80 characters
+[e2e] ok    a stop leaves the prompt
+[e2e] ok    and nothing doing
+[e2e] ok    a turn that ends on an API error is stalled, not working
+[e2e] ok    and says the error's first line
+[e2e] ok    a session's end takes its mark off
+[e2e] ok    and every option the hook set
+[e2e] ok    a Claude is called by the title its conversation began with
+[e2e] ok    every fifth prompt Haiku is asked what it is about now
+[e2e] ok    from what was typed, sent while it worked too, with no pane for its own hooks to mark
+[e2e] ok    a stop keeps that topic
+[e2e] ok    a conversation renamed is called by its name
+[e2e] ok    and Haiku is not asked again
+[e2e] ok    a stop keeps the first line of its answer, plain
+[e2e] ok    its subagents still in the background
+[e2e] ok    and the shells there
+[e2e] ok    the context its last answer was given
+[e2e] ok    and the branch it works on
+[e2e] ok    a subagent's tool leaves the session as it was
+[e2e] ok    and what runs as it was
+[e2e] ok    a shell's notice that it finished takes it off
+[e2e] ok    and is not taken for a prompt
+[e2e] ok    nor is a subagent's, which takes it off too
+[e2e] ok    a subagent waiting on its own work at a stop is still what runs
+[e2e] ok    and the session has work in the background
+[e2e] ok    one with no status is listed
+[e2e] ok    and the session has it in the background too
+[e2e] ok    with nothing running, a subagent's tool is shown as what runs
+[e2e] ok    a shell put in the background is listed
+[e2e] ok    and an agent sent off
+[e2e] ok    a second one after it, a unit separator between
+[e2e] ok    a stop says how long its turn took
+[e2e] ok    outside a repo, no repo
+[e2e] ok    on no branch, detached and its commit
+[e2e] ok    the end takes the title and its count off too
+[e2e] ok    a Claude out of view come to wait is a desktop notification
+[e2e] ok    and the one in view is not
+[e2e] ok    a Claude cycling between working and done is no notice
+[e2e] ok    a Claude out of view come to stall is no notice
+[e2e] ok    and its words are run by no shell
+[e2e] ok    a notice gives a waiting Claude's words as they are
+[e2e] ok    run by no shell, nor by tmux
+[e2e] ok    Alt+n opens the Claude that most wants looking at in the middle column
+[e2e] ok    and visits no window of the strip
+[e2e] ok    and stays where it is with no other waiting or done
+[e2e] ok    with another, Alt+n opens the longer waiting first
+[e2e] ok    then goes on to the next
+[e2e] ok    and round to the first
+[e2e] ok    Alt+N goes back
+[e2e] ok    from a Claude not listed, Alt+n goes to the first
+[e2e] ok    space opens the popup, its head naming the Claude and its window
+[e2e] ok    and the pane's own line is in it, from the session arena is not in
+[e2e] ok    with live while it follows the pane
+[e2e] ok    and its keys in the foot
+[e2e] ok    no cell outside it has changed its text
+[e2e] ok    a key of its own is not typed into the pane
+[e2e] ok    q closes it
+[e2e] ok    and the screen is as it was
+[e2e] ok    Esc closes it too
+[e2e] ok    a puts babylon's question at the foot with its options numbered
+[e2e] ok    and the options
+[e2e] grep: /tmp/arena-e2e-arena-qY.VVfq9J/babylon: No such file or directory
+[e2e] ok    a digit answers it through babylon
+[e2e] ok    and the popup stays open
+[e2e] ok    r opens a reply line at the foot
+[e2e] ok    and Enter types it into the pane
+[e2e] ok    the popup stays open
+[e2e] ok    its own question is read from the screen, with its options
+[e2e] ok    and the options
+[e2e] ok    a digit is typed into the pane
+[e2e] ok    a done Claude in view is taken as looked at
+[e2e] ok    and going to one leaves every pane its own reply
+[e2e] ok    dragging selects text and copies it
+[e2e] ok    Alt+/ finds text in the history
+[e2e] ok    the menu opens the browser in a window of its own, in view
+[e2e] ok    running terminal-browser on its start page, for new tabs too
+[e2e] ok    a session ending moves arena to one that is left
+[e2e] ok    and the session is gone
+[e2e] ok    a ticket's modal opened from a repo's row shows the question and its options by number
+[e2e] ok    and a number answers it through babylon
+[e2e] ok    and closes it
+[e2e] ok    and an answer babylon refuses says why
+[e2e] ok    space on a row and o show the picked ticket's whole ticket, as babylon tells it
+[e2e] ok    with its close button in the foot
+[e2e] ok    and a send-back's reason whole in it, on as many rows as it takes
+[e2e] ok    and j scrolls it no further than its last line
+[e2e] ok    Escape puts it away
+[e2e] ok    q closes it too
+[e2e] ok    leaving no file of it behind
+[e2e] ok    a click on the modal's close button puts it away
+[e2e] ok    a click inside the modal leaves it open
+[e2e] ok    and a click outside it closes it
+[e2e] ok    arena plan and a ticket's id, run elsewhere, opens Plan with the pick on it, gone into the repo holding it
+[e2e] ok    so that its row is picked, its keys in the foot
+[e2e] ok    an Escape typed before arena plan moved the pick put the modal away, not Plan after
+[e2e] ok    and the pick is on the new ticket, in the standing alone it is in
+[e2e] ok    arena show and a pane opens it in the middle column, its path starting with the tab
+[e2e] ok    and a show with Plan open opens it in the column too, the tab the pick is on
+[e2e] ok    # in the session list and a ticket's number open that ticket's modal over Plan
+[e2e] ok    Esc puts the modal away
+[e2e] ok    and Escape comes back out of the repo it went into
+[e2e] ok    and Escape again leaves Plan open
+[e2e] ok    which Alt+b closes
+[e2e] ok    plan modal ends on Alt+q
+[e2e] ok    / opens a find line on Plan, the typing in it
+[e2e] ok    Enter keeps the find and gives Plan its keys
+[e2e] ok    Escape clears it
+[e2e] ok    h comes back out of the repo to the tab's things
+[e2e] ok    q at the tab's own things leaves Plan open
+[e2e] ok    what is typed after Alt+b closes Plan is the pane's
+[e2e] ok    p, then h, raises the picked row's priority through babylon
+[e2e] ok    w on a repo's ticket asks its why at the foot
+[e2e] ok    and Escape drops it
+[e2e] ok    its why puts the ticket at the bottom of next, through babylon
+[e2e] ok    and W at its top
+[e2e] ok    G on a repo's ticket shows the running Claudes it can be given to
+[e2e] ok    and Escape puts them away
+[e2e] ok    and a Claude's number gives it the ticket through babylon, by its pane
+[e2e] ok    and refused by babylon, it says why, the pane whole
+[e2e] ok    move down on a repo's ticket moves it down its repo's order through babylon
+[e2e] ok    t on a backlog row moves it to todo through babylon
+[e2e] ok    with no auto in babylon's file, Plan's head says nothing of it
+[e2e] ok    comma opens the settings card over Plan, in place of auto's modal
+[e2e] ok    ⏎ on the auto row turns babylon's auto mode on
+[e2e] ok    and esc closes the card
+[e2e] ok    on, Plan's head says how many work of the cap
+[e2e] ok    and ⏎ on the auto row turns it off
+[e2e] ok    off, the state is gone
+[e2e] ok    ⏎ on the pause row pauses babylon
+[e2e] ok    pausing, Plan's head says what the pause waits on
+[e2e] ok    and once nothing is left, that it is safe to stop
+[e2e] ok    the settings card shows the pause row on
+[e2e] ok    and ⏎ there resumes it
+[e2e] ok    resumed, the head's pause is gone
+[e2e] ok    with nothing of the orchestrator in babylon's file, Plan's head has no button for it
+[e2e] ok    with room, Plan's head says the tools slots when babylon's file gives them
+[e2e] ok    and with less room, without the tools slots
+[e2e] ok    plan keys ends on Alt+q
+[e2e] ok    ⏎ on a repo's ticket babylon refuses to start says why on the foot, Plan still open
+[e2e] ok    ⏎ on a todo row runs babylon start on it
+[e2e] ok    and leaves Plan on screen once babylon has started it
+[e2e] ok    ⏎ on a building row opens the Claude's pane in the middle column
+[e2e] ok    and the strip is not visited
+[e2e] ok    d turns the column to its ticket's changes
+[e2e] ok    i types into it
+[e2e] ok    a click inside the Claude's pane in the middle column types into it, as i does
+[e2e] ok    and what is typed after it shows in the Claude's prompt
+[e2e] ok    esc among its keys closes it, Plan on screen
+[e2e] ok    a Claude of another session opened in the column has its window sized to the column
+[e2e] ok    and its window is let go when the column closes
+[e2e] ok    opened a second time, its window is sized to the column again
+[e2e] ok    Plan's head counts what needs you
+[e2e] ok    ⏎ on a row with an open proposal answers it through babylon, not a Claude started
+[e2e] ok    and x on its row in needs you says no to it
+[e2e] ok    > on a todo ticket asks before it closes
+[e2e] ok    n keeps it: nothing is asked of babylon
+[e2e] ok    and y closes a ticket still to do
+[e2e] ok    the menu names the way back
+[e2e] ok    which reopens it, through babylon
+[e2e] ok    e on a todo ticket edits it in the middle column
+[e2e] ok    a modal opened from a building row shows its body
+[e2e] ok    and its holder's state
+[e2e] ok    and ⏎ in it opens the Claude holding it in the middle column
+[e2e] ok    g on Plan shows the gate
+[e2e] ok    g on Plan with a run in progress opens the gate's modal on it
+[e2e] ok    its stages with their marks and times
+[e2e] ok    the failed one's result
+[e2e] ok    and its failing output under them
+[e2e] ok    and what is queued behind it
+[e2e] ok    with its keys in the foot
+[e2e] ok    u bumps it through babylon
+[e2e] ok    Making shows a stack as one goal row, its steps landed of total
+[e2e] ok    its steps on the right, one waiting on another
+[e2e] ok    the stack's card says its builder in words
+[e2e] ok    its steps in order, numbered with their state
+[e2e] ok    its fix step apart under fixes, with the first line of its body
+[e2e] ok    ⏎ on a babylon row starts it through babylon
+[e2e] ok    and leaves Plan on screen
+[e2e] ok    o on Plan opens the drawer, and ⏎ in it starts the orchestrator when it is not running
+[e2e] can't find session: orchestrator
+[e2e] ok    plan rows ends on Alt+q
+[e2e] ok    with the room, Plan has the orchestrator's window beside it
+[e2e] ok    arena in its session to have it live
+[e2e] ok    Plan keeps the keys: its column is unlit, the cursor in no pane
+[e2e] ok    Alt+l from Plan focuses it, lit as the focused column
+[e2e] ok    what is typed then reaches its pane
+[e2e] ok    a smaller terminal attached to the orchestrator's session is there
+[e2e] ok    and typed in, it leaves the column's pane its height (13 rows)
+[e2e] ok    Alt+h gives Plan the keys, and the column stays beside it
+[e2e] ok    under 160 columns Plan has the screen, the orchestrator a mark in its head
+[e2e] ok    and Alt+l brings its column beside Plan with the keys
+[e2e] ok    a babylon command that prints leaves the orchestrator's pane out of any mode
+[e2e] ok    and a sentence typed then reaches it whole
+[e2e] ok    the pane put in a mode
+[e2e] ok    a sentence typed to a pane in a mode takes it out and reaches the pane whole
+[e2e] ok    and none of it Plan, which stays open
+[e2e] ok    beside the column the border is short: the name of the thing gone into takes the later tabs' place
+[e2e] ok    a wheel over it reaches its program
+[e2e] ok    Alt+h goes back to Plan
+[e2e] ok    whose keys are its own again
+[e2e] ok    o opens the drawer again, with the keys
+[e2e] ok    closing Plan goes back to the session the human was in
+[e2e] ok    Alt+b closes a Plan with the column beside it, going back to the session the human was in
+[e2e] ok    plan column ends on Alt+q
+[e2e] ok    a click on ◆ plan in the foot row goes home
+[e2e] ok    and Alt+b closes it again
+[e2e] ok    the pointer's shape goes out inside a frame
+[e2e] ok    Alt+q leaves cleanly
+[e2e] ok    and leaves the sessions running
+[e2e] ok    with nothing on stderr
+[e2e] ok    a control-mode client that is no arena is on the server
+[e2e] ok    with no arena running, arena plan and an id starts one with the plan's pick on that ticket, gone into the standing alone holding it
+[e2e] ok    and a control-mode client that is no arena is told nothing
+[e2e] ok    which leaves as any other
+[e2e] ok    with no arena running, arena show exits 3
+[e2e] ok    and arena inbox does too
+[e2e] ok    arena --help lists the doors
+[e2e] ok    arena with no session named opens home: the plan alone, its head saying the orchestrator's state
+[e2e] ok    and no column beside it
+[e2e] ok    the orchestrator in the plan's head
+[e2e] ok    on Making, with its things down the rail
+[e2e] ok    and what stands alone on the right, next as babylon gives it
+[e2e] ok    l goes into it: its rows are the rail, the pick on the first
+[e2e] ok    and the right says the ticket's why
+[e2e] ok    h comes back out to the things
+[e2e] ok    o opens the orchestrator's drawer over the plan
+[e2e] ok    with the keys, in insert
+[e2e] ok    and its foot is the menu's key alone
+[e2e] ok    o typed in the drawer reaches its pane
+[e2e] ok    esc typed in it reaches the chat
+[e2e] ok    and the drawer stays open, typed into
+[e2e] ok    Ctrl+Space leaves insert, the foot saying how to go back to the plan
+[e2e] ok    o among its keys closes it
+[e2e] ok    o opens it again
+[e2e] ok    a click on the foot's i type puts the keys in its input
+[e2e] ok    a click on its ⌃space menu opens the menu, whose keys then lead back
+[e2e] ok    and a click on its o the plan closes it
+[e2e] ok    Alt+h closes it from insert
+[e2e] ok    O opens the overview
+[e2e] ok    at half the screen the plan keeps the screen, with a link to the orchestrator in its head
+[e2e] ok    o opens the drawer over the whole width
+[e2e] ok    and Alt+h closes it
+[e2e] ok    at more width the plan is as it was
+[e2e] ok    e on a next row opens its why, to edit
+[e2e] ok    and Enter keeps it there with the new why, through babylon
+[e2e] ok    x on a next row takes it out of next, through babylon
+[e2e] ok    plan doors ends on Alt+q
+[e2e] ok    the plan opens on Making: the tabs in the border of one frame, what the picked thing is over its right
+[e2e] ok    its rail lists each open goal, a bar and its landed of total
+[e2e] ok    then what stands alone, in no goal, with its count
+[e2e] ok    the right holds the picked goal's steps
+[e2e] ok    the bottom border has the menu's key and the picked row's own
+[e2e] ok    m opens the menu on the picked goal, its card first
+[e2e] ok    g holds what is done to a goal
+[e2e] ok    Escape in a group goes back to the menu's root
+[e2e] ok    and Escape there closes the menu
+[e2e] ok    priority from the menu asks which, on the plan's foot
+[e2e] ok    and the one chosen is asked of babylon
+[e2e] ok    j picks the next thing down the rail, the right showing its tickets
+[e2e] ok    its rows, each with its state
+[e2e] ok    and next ones, with no word for being next
+[e2e] ok    k picks the one above
+[e2e] ok    Tab shows Made, its head counting what is not yet tried, an untried thing unmarked
+[e2e] ok    and with no verdict word, only how long ago it landed
+[e2e] ok    one that works
+[e2e] ok    and one that is not right
+[e2e] ok    the picked thing's lines on the right, its verdict among them
+[e2e] ok    and the keys of a made thing
+[e2e] ok    j picks the next landed thing
+[e2e] ok    and the next
+[e2e] ok    Tab on Made shows Lately: what the machine did, newest first
+[e2e] ok    among the orchestrator's moves, each by its why
+[e2e] ok    ⏎ on a row opens its ticket's card
+[e2e] ok    Tab on Lately goes round to Want, its ideas first
+[e2e] ok    an idea, kept
+[e2e] ok    what is planned and waits its turn, a row for each repo
+[e2e] ok    the follow-ups to triage
+[e2e] ok    and the backlog
+[e2e] ok    Tab on Want goes round to Making
+[e2e] ok    shift-Tab goes back to Want
+[e2e] ok    and again to Lately
+[e2e] ok    and to Made
+[e2e] ok    and to Making
+[e2e] ok    a click on the Made label shows Made
+[e2e] ok    a click on the Want label shows Want
+[e2e] ok    and on the Making label shows Making
+[e2e] ok    each tab keeps its own pick: Made has the thing it was left on
+[e2e] ok    j goes down Want's things, past its headings and its blank rows
+[e2e] ok    and back on Want it is where it was left
+[e2e] ok    l goes into the picked goal: the border says which, its steps are the rail
+[e2e] ok    the pick on its first step, the right showing that step's ticket
+[e2e] ok    its stage
+[e2e] ok    j picks the next step, waiting on the first
+[e2e] ok    h comes back out to the tab's things, the pick on the goal
+[e2e] ok    the border no longer names it
+[e2e] ok    → goes into it too
+[e2e] ok    and ← comes out
+[e2e] ok    d on a goal drives towards it, through babylon
+[e2e] ok    + on a goal opens a new step for it in the middle column
+[e2e] ok    p on a step in flight, then h, raises its priority through babylon
+[e2e] ok    e on it edits its ticket
+[e2e] ok    a on a step asks which goal it goes into: j to no goal and ⏎ takes it out of its goal, through babylon
+[e2e] ok    j to standing alone, the right listing what stands alone
+[e2e] ok    l goes into it, the pick on the first ticket
+[e2e] ok    g on a pipeline row opens the gate's modal for its run
+[e2e] ok    j to a next ticket
+[e2e] ok    the menu's move down moves it down next, through babylon
+[e2e] ok    and the menu stays, for the next place
+[e2e] ok    the pick going with it
+[e2e] ok    move up on that row moves it back up
+[e2e] ok    the pick going with it
+[e2e] ok    put it back undoes the move
+[e2e] ok    out of next takes it out, through babylon
+[e2e] ok    Want's pick is on its idea
+[e2e] ok    ⏎ on an idea plans it into steps, through babylon
+[e2e] ok    x on a kept idea asks before it withdraws
+[e2e] ok    and y withdraws it, through babylon
+[e2e] ok    e edits it in the middle column
+[e2e] ok    j on Want's things picks the first repo, the right listing its tickets
+[e2e] ok    its rows
+[e2e] ok    ⏎ on a repo goes into it, the border saying which
+[e2e] ok    its tickets are the rail, the pick on the first
+[e2e] ok    W on a ticket to do puts it at the top of next, through babylon
+[e2e] ok    w asks why it goes to next
+[e2e] ok    and Enter adds it to next, through babylon
+[e2e] ok    + on a ticket to do opens a new ticket in the middle column
+[e2e] ok    the backlog is the last thing of Want, its tickets on the right
+[e2e] ok    l goes into it
+[e2e] ok    x on a backlog ticket asks why it is closed
+[e2e] ok    and Enter closes it with that why, through babylon
+[e2e] ok    shift-Tab twice from Want goes to Made
+[e2e] ok    and Tab three times is Making again, its pick where it was left
+[e2e] ok    a click on a rail row picks it
+[e2e] ok    and on another picks that
+[e2e] ok    a second click on the picked row is its Enter: it goes into the thing
+[e2e] ok    a click on a row of the picked thing, on the right, goes into it with the pick on that row
+[e2e] ok    a click on a kept idea opens its card
+[e2e] ok    with a card open, a click on another thing opens that one's in its place
+[e2e] ok    the card still up
+[e2e] ok    a click on the switch in Plan's head turns auto on
+[e2e] ok    on, Plan's head says how many work of the cap
+[e2e] ok    and the orchestrator's column says nothing of auto
+[e2e] ok    one click on it only asks to turn it off
+[e2e] ok    and the pieces after it stay where they were
+[e2e] ok    a second click does
+[e2e] ok    a stalled ticket is a stuck item in needs you
+[e2e] ok    and it leaves when the ticket stops being stalled
+[e2e] ok    / with part of a title keeps the things that hold it: what stands alone, with the one ticket
+[e2e] ok    and the goals that hold nothing of it go
+[e2e] ok    Escape clears it, the goal back
+[e2e] ok    r opens the scope dropdown, a row for each repo
+[e2e] ok    j and ⏎ narrow the plan to one repo: the chip names it
+[e2e] ok    its goal stays
+[e2e] ok    and what stands alone is what is in that repo
+[e2e] ok    Want keeps the repo's own row only
+[e2e] ok    and the dropdown's all shows every one again
+[e2e] ok    so that the repos are back
+[e2e] ok    with projects r opens the scope dropdown, a row to all and each project
+[e2e] ok    j and ⏎ narrow to the project: the chip names it
+[e2e] ok    and what stands alone is its repos'
+[e2e] ok    the dropdown's all shows all again
+[e2e] ok    and without projects the dropdown has no project in it
+[e2e] ok    at half the screen the tabs are still one frame, in the column
+[e2e] ok    plan board ends on Alt+q
+[e2e] ok    a click on a Your move item opens its card in the middle column
+[e2e] ok    with its check and its y
+[e2e] ok    and the frame stays beside it, as the rail alone
+[e2e] ok    while the Needs you line stays, the open one marked
+[e2e] ok    and no close untried anywhere
+[e2e] ok    y in the card answers its check, through babylon
+[e2e] ok    and, it being the last, closes the card
+[e2e] ok    space opens it again
+[e2e] ok    and n asks for the words
+[e2e] ok    and Escape puts the words away
+[e2e] ok    space closes the card
+[e2e] ok    the item's row still there
+[e2e] ok    and a click opens it again
+[e2e] ok    and the same click closes it
+[e2e] ok    without a palette the plan is the plain one again
+[e2e] ok    + on the plan opens the goal modal under its prompt
+[e2e] ok    what is typed, k among it, shows in its field
+[e2e] ok    esc ends typing, and the keys written are its buttons
+[e2e] ok    k keeps it: babylon idea is run with the text
+[e2e] ok    and the modal closes on babylon's answer
+[e2e] ok    o on Plan then, and what is typed straight after reaches the chat whole
+[e2e] ok    and the board closed, a worker's pane gets it whole too
+[e2e] ok    o on a row that names no doc opens nothing
+[e2e] ok    a decision that names a doc keeps its place and wears a doc mark, with o to open it
+[e2e] ok    a look at is an item with its doc named and o to open it
+[e2e] ok    o opens its doc in the middle column, with no window of its own
+[e2e] ok    which says so when the file is not in the ticket's repo
+[e2e] ok    and the path under it, whole
+[e2e] ok    a doc only in the ticket's worktree opens from there
+[e2e] ok    ⏎ on a digest runs its seen through babylon, though it names a doc
+[e2e] ok    and a click on its seen in the drawer's feed does the same
+[e2e] ok    with no idle Claude a sent-back item offers start alone
+[e2e] ok    and G says nobody can take it, and what starts one
+[e2e] ok    with a Claude idle it offers give too
+[e2e] ok    ⏎ on a sent-back item runs babylon start on its ticket
+[e2e] ok    and G opens the give box for its ticket
+[e2e] ok    a ticket to try is a tile in Your move, its checks a row each
+[e2e] ok    y on its first check settles it, through babylon
+[e2e] ok    and then the next, the pick having moved on
+[e2e] ok    a ticket tried on every check leaves Your move
+[e2e] ok    a ticket's ask row opens its question and options, not its try sheet
+[e2e] ok    with no try sheet beside them
+[e2e] ok    1 answers the ask, through babylon
+[e2e] ok    and the try row stays in Your move
+[e2e] ok    o on a look check runs meatcheck on the landed range, with the check's words
+[e2e] ok    and no comments is a ✓, through babylon
+[e2e] ok    and its comments are the ✗'s words, an anchored line each
+[e2e] ok    r shows the command first, with ⏎ run · esc cancel
+[e2e] ok    and nothing has run before ⏎
+[e2e] ok    esc puts it away
+[e2e] ok    ⏎ runs it in the middle column: the strip gets no window of its own
+[e2e] ok    and none named check #933 is made
+[e2e] ok    and the tile says its exit and its last lines
+[e2e] ok    with what the command printed
+[e2e] ok    and y is still the human's to press
+[e2e] ok    plan needs you ends on Alt+q
+[e2e] ok    a row handed off from a pane says so in its modal
+[e2e] ok    whose foot has H for asking its Claude to hand off
+[e2e] ok    H in it types the ask into the Claude holding it, as babylon's own does
+[e2e] ok    a held ticket's card, opened from in flight, offers y land and s send back in its foot
+[e2e] ok    and y runs babylon land on it
+[e2e] FAIL  whose button says landing… until babylon answers
+[e2e]       |  ◆ babylon                                      ◐ auto        ⌸ 1 Claudes   ✓ 0 today   ▲ 0   ◆ orch off · o opens   ≡
+[e2e]       | ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[e2e]       |    ✓ nothing needs you
+[e2e]       |   1 working · ◆ Held for a migration held 179h08
+[e2e]       | 
+[e2e]       |  ╭─ Want ─ Making ─ Made ─ Lately ─ › standing…─────┬─ ticket #930 ───────────────────────────────────────────────────╮
+[e2e]       |  │▌◆ #930 Held for a migration    ●●●▲ held  179h08 │  Held for a migration                                           │
+[e2e]       |  │                                                  │                                                                 │
+[e2e]       |  │                                                  │  stage    held for 179h08                                       │
+[e2e]       |  │                                                  │           ● build  ● review  ● gate  ▲ land                     │
+[e2e]       |  │                                                  │                                                                 │
+[e2e]       |  │                                                  │  ITS WORDS                                                      │
+[e2e]       |  │                                                  │  the whole of it                                                │
+[e2e]       |  │                                                  │                                                                 │
+[e2e]       |  │                                                  │                                                                 │
+[e2e]       |  │                                                  │                                                                 │
+[e2e]       |  │                                                  │                                                                 │
+[e2e]       |  │                                                  │                                                                 │
+[e2e]       |  │                                                  │                                                                 │
+[e2e]       |  │                                                  │                                                                 │
+[e2e]       |  │                                                  │                                                                 │
+[e2e]       |  │                                                  │                                                                 │
+[e2e]       |  ╰ ⌃space menu   ← back   ⏎ go   space card ────────┴─────────────────────────────────────────────────────────────────╯
+[e2e] ok    and a second y before the answer ran no second land
+[e2e] ok    a ticket with an open ask: its modal opened from a row lists every option, a row each
+[e2e] ok    and ⏎ in its foot is labelled for answering the lit option
+[e2e] ok    a number answers that option through babylon
+[e2e] ok    and puts the modal away
+[e2e] ok    a click on an option answers it
+[e2e] ok    and ⏎ answers the lit one, which its label said
+[e2e] ok    a ticket to try, opened from Plan, has a modal listing its checks, a row each
+[e2e] ok    Y copies the picked check through OSC 52
+[e2e] ok    and the foot says how much
+[e2e] ok    a drag over a check in the modal copies what it covers
+[e2e] ok    and the foot says how much
+[e2e] ok    and a second press on a word copies the word
+[e2e] ok    j picks a check and y says it works, through babylon
+[e2e] ok    n opens a modal asking what went wrong, the check quoted in it
+[e2e] ok    with send and cancel in its foot
+[e2e] ok    and its new line key in the box
+[e2e] ok    shift+⏎ starts a new line, both lines in the box
+[e2e] ok    and ⏎ sends it back with the words as written, the new line in them, through babylon
+[e2e] ok    and the modal is gone
+[e2e] ok    and leaves as any other
+[e2e] ok    the terminal's server outlives the session restarted in it
+[e2e] ok    a build installed under arena is run again, and the foot says which ticket's
+[e2e] ok    with no exit between
+[e2e] ok    and Plan is still open where it was
+[e2e] ok    a build installed while a prompt is open waits for it
+[e2e] ok    and is run once it closes
+[e2e] ok    a build that will not start is not run: the one running stays and says so
+[e2e] ok    with no exit
+[e2e] ok    and Plan still open where it was
+[e2e] ok    and the next good build is run
+[e2e] ok    the server's list of arenas names only the clients still on it
+[e2e] ok    and it leaves as any other
+[e2e] ok    with nothing said on its error stream
+[e2e] ok    a panic aborts arena
+[e2e] ok    and leaves mouse reporting off, the alternate screen left and the cursor shown
+[e2e] ok    and says why
+[e2e] ok    and where, down to main
+[e2e] ok    the trace itself does not panic
+[e2e] ok    SIGTERM ends arena
+[e2e] ok    and leaves mouse reporting off, the alternate screen left and the cursor shown
+[e2e] ok    and the terminal echoing what is typed again
+[e2e] ok    SIGHUP ends arena
+[e2e] ok    and leaves mouse reporting off, the alternate screen left and the cursor shown
+[e2e] ok    and the terminal echoing what is typed again
+[e2e] ok    what is in flight shows its ticket, on Making's standing alone
+[e2e] ok    and no session, window and pane line under it
+[e2e] ok    Enter on the standing alone goes into it, its ticket the rail
+[e2e] ok    and Enter on the ticket opens that pane in the middle column
+Finished in 227.42s
+[e2e] ERROR task failed
+

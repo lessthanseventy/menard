@@ -326,6 +326,18 @@ defmodule Menard.RunTest do
                Menard.Run.result(dir, "check", [])
     end
 
+    test "a zig repo's real red gate, its e2e step failing inside it, lists that step once", %{dir: dir} do
+      File.write!(Path.join(dir, "build.zig"), "")
+      log = Path.expand("test/fixtures/mise_check/zig_e2e_red.log")
+      mise_task(dir, "check", "cat '#{log}'\nexit 1")
+
+      assert %{
+               ok: false,
+               failures: [%{kind: "e2e", name: "whose button says landing… until babylon answers"}]
+             } =
+               Menard.Run.result(dir, "check", [])
+    end
+
     test "a red mise task with no failures parsed names the task from its ERROR line", %{dir: dir} do
       mise_task(dir, "check", ~S"""
       echo "[lint] looked"
