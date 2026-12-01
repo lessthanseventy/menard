@@ -14,7 +14,7 @@ defmodule Menard.Run.Lock do
   """
   @spec one_at_a_time(%{dir: String.t(), deadline: integer() | nil}, (-> map())) :: map()
   def one_at_a_time(%{dir: dir} = run, check) do
-    lock = Path.join(dir, "_build/.menard-check.lock")
+    lock = lock_path(dir)
     _ = File.mkdir_p(Path.dirname(lock))
 
     case take(lock, run.deadline || System.monotonic_time(:millisecond) + @longest, 0) do
@@ -46,6 +46,27 @@ defmodule Menard.Run.Lock do
         %{ok: false, exit: 124, waited: waited, failures: [%{kind: "error", message: message}]}
     end
   end
+
+  @doc """
+  `file`, a host command's output file (whose first line is its process group), given to the
+  lock `dir`'s run holds: if that run is killed, the group is killed before the lock is freed.
+  No lock held in `dir` is no call.
+  """
+  @spec track(String.t(), String.t()) :: :ok
+  def track(dir, file) do
+    lock = lock_path(dir)
+
+    with {:ok, held} <- File.read(lock),
+         [pid, token] <- String.split(held),
+         true <- pid == System.pid(),
+         watcher when is_pid(watcher) <- :global.whereis_name({Run, :check, lock, token}) do
+      send(watcher, {:group, file})
+    end
+
+    :ok
+  end
+
+  defp lock_path(dir), do: Path.join(dir, "_build/.menard-check.lock")
 
   defp take(lock, deadline, waited) do
     case File.open(lock, [:write, :exclusive]) do
@@ -79,22 +100,34 @@ defmodule Menard.Run.Lock do
 
   # The lock goes with its holder, killed or not: the MCP server kills a call at its deadline and
   # lives on, and another VM's run read the server's live pid in the lock and waited for good. The
-  # watcher is the holder's name in this VM until the lock is gone.
+  # watcher is the holder's name in this VM until the lock is gone. A holder that dies leaves the
+  # OS process its command started running, and the next run would race it in _build: the watcher
+  # kills the groups it was given (`track/2`) before it frees the lock.
   defp watch(lock, token) do
     holder = self()
 
     watcher =
       spawn(fn ->
         ref = Process.monitor(holder)
-
-        receive do
-          :release -> File.rm(lock)
-          {:DOWN, ^ref, :process, _, _} -> File.rm(lock)
-        end
+        wait_for_holder(lock, ref, [])
       end)
 
     :yes = :global.register_name({Run, :check, lock, token}, watcher)
     watcher
+  end
+
+  defp wait_for_holder(lock, ref, files) do
+    receive do
+      {:group, file} ->
+        wait_for_holder(lock, ref, [file | files])
+
+      :release ->
+        File.rm(lock)
+
+      {:DOWN, ^ref, :process, _, _} ->
+        Enum.each(files, &Menard.kill_group/1)
+        File.rm(lock)
+    end
   end
 
   defp say_waiting(lock, deadline, 0) do

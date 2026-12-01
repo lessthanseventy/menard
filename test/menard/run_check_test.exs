@@ -238,6 +238,41 @@ defmodule Menard.RunCheckTest do
     assert gone?(lock, 50)
   end
 
+  @tag :tmp_dir
+  test "a run killed while its command runs takes the command's process group with it", %{tmp_dir: dir} do
+    # the lock is freed for the next run, which must not race the killed run's mix in _build
+    lock = Path.join(dir, "_build/.menard-check.lock")
+    pidfile = Path.join(dir, "child.pid")
+    test = self()
+
+    holder =
+      spawn(fn ->
+        Lock.one_at_a_time(%{dir: dir, deadline: nil}, fn ->
+          send(test, :holding)
+          Menard.host_cmd(dir, ["sh", "-c", "echo $$ > child.pid; sleep 60"])
+        end)
+      end)
+
+    assert_receive :holding, 5_000
+    pid = await_pid(pidfile, 250)
+    assert alive?(pid)
+    Process.exit(holder, :kill)
+
+    assert gone?(lock, 100)
+    refute alive?(pid)
+  end
+
+  defp await_pid(file, 0), do: flunk("no pid in #{file}")
+
+  defp await_pid(file, tries) do
+    case File.read(file) do
+      {:ok, text} when text != "" -> String.trim(text)
+      _ -> Process.sleep(20) && await_pid(file, tries - 1)
+    end
+  end
+
+  defp alive?(pid), do: match?({_, 0}, System.cmd("kill", ["-0", pid], stderr_to_stdout: true))
+
   defp gone?(_file, 0), do: false
   defp gone?(file, tries), do: not File.exists?(file) or (Process.sleep(20) == :ok and gone?(file, tries - 1))
 

@@ -10,6 +10,7 @@ defmodule Menard do
   `--in DIR` (default: the caller's directory).
   """
 
+  alias Menard.Run.Lock
   alias Menard.Run.Slot
 
   @first ~w(ok did tests failed)
@@ -578,6 +579,8 @@ defmodule Menard do
            ]}
       end
 
+    Lock.track(opts[:cd], file)
+
     try do
       {rest, status} = bounded_cmd(launcher, argv, opts, timeout, label)
       {note <> read_out(file) <> rest, status}
@@ -587,7 +590,9 @@ defmodule Menard do
     end
   end
 
-  defp kill_group(file) do
+  @doc false
+  @spec kill_group(String.t()) :: :ok
+  def kill_group(file) do
     with {:ok, text} <- File.read(file),
          [first | _] <- String.split(text, "\n", parts: 2),
          {pid, ""} when pid > 1 <- Integer.parse(first) do
