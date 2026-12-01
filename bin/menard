@@ -14,6 +14,20 @@ export MENARD_CWD="${MENARD_CWD:-${MISE_ORIGINAL_CWD:-$PWD}}"
 # readlink: `./menard` at the root links here, and its `..` is the root's parent
 cd -- "$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/.." && pwd)"
 
+# A session's PATH keeps the plugin install it started with, and an update installs the next version
+# beside it: once installed_plugins.json names that one and not this, its launcher runs the verb.
+# Not `mcp`, whose server takes the new install up itself (Menard.MCP.Tools.superseded/0), nor
+# `version`, which says what that server runs.
+plugins="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json"
+if [[ "${1:-}" != mcp && "${1:-}" != version && -r "$plugins" ]]; then
+  installs=$(grep -o '"installPath": *"[^"]*"' "$plugins" | sed 's/.*"\([^"]*\)"$/\1/')
+  if ! grep -qxF -- "$PWD" <<<"$installs"; then
+    while IFS= read -r install; do
+      [[ "${install%/*}" == "${PWD%/*}" && -f "$install/bin/menard" ]] && exec "$install/bin/menard" "$@"
+    done <<<"$installs"
+  fi
+fi
+
 # menard runs on ITS toolchain (.tool-versions), not whatever the caller's PATH puts first: a host's
 # newer Elixir rebuilt menard from scratch on every switch, and an older one cannot run it at all.
 # an empty array is unbound to bash 3.2's `set -u` (macOS's): hence ${run[@]+"${run[@]}"}

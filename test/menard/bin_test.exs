@@ -42,6 +42,26 @@ defmodule Menard.BinTest do
   end
 
   @tag :tmp_dir
+  test "a launcher whose install an update replaced runs the install Claude Code names now", %{tmp_dir: dir} do
+    plugin = Path.join(dir, "plugins/cache/menard/menard")
+    old = Path.join(plugin, "0.1.0")
+    new = Path.join(plugin, "0.2.0")
+    File.mkdir_p!(Path.join(old, "bin"))
+    File.mkdir_p!(Path.join(new, "bin"))
+    File.cp!(@bin, Path.join(old, "bin/menard"))
+    File.write!(Path.join(new, "bin/menard"), "#!/bin/sh\necho \"0.2.0 $*\"\n")
+    File.chmod!(Path.join(new, "bin/menard"), 0o755)
+
+    File.write!(
+      Path.join(dir, "plugins/installed_plugins.json"),
+      JSON.encode!(%{version: 2, plugins: %{"menard@menard" => [%{scope: "user", installPath: new}]}})
+    )
+
+    assert {"0.2.0 run check\n", 0} =
+             System.cmd(Path.join(old, "bin/menard"), ["run", "check"], env: [{"CLAUDE_CONFIG_DIR", dir}])
+  end
+
+  @tag :tmp_dir
   test "a verb run right after menard's own source changed answers without the compile log", %{tmp_dir: dir} do
     file = Path.join(dir, "a.ex")
     File.write!(file, "defmodule A do\n  @limit 5_000\n\n  def go, do: @limit\nend\n")
