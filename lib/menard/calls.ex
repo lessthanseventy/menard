@@ -28,7 +28,8 @@ defmodule Menard.Calls do
   `fun`'s result, run once no call is in flight, with none let in until it is done; `{:error,
   :busy}` when the calls in flight outlast `wait` ms, and `fun` is not run.
   """
-  @spec alone((-> result), timeout()) :: {:ok, result} | {:error, :busy} when result: term()
+  # not `timeout()`: `:infinity` would reach `Process.send_after/3` in the lock and crash it
+  @spec alone((-> result), non_neg_integer()) :: {:ok, result} | {:error, :busy} when result: term()
   def alone(fun, wait \\ @wait) do
     case GenServer.call(server(), {:write, wait}, :infinity) do
       {:ok, lock} ->
