@@ -1,6 +1,7 @@
 # One menard server for every session
 
-Status: a plan. Nothing is built yet, and building waits on the human's look.
+Status: step 1 is built. One idle session's servers measured 196 MB PSS before it and 105 MB
+after, the relay 1.1 MB of that (`ps`, then `smaps_rollup` of each process under the session).
 
 ## Measured, 2026-11-30
 

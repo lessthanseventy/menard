@@ -46,6 +46,12 @@ defmodule Menard.DoorTest do
     {:ok, dir: dir, tmp: tmp, env: env}
   end
 
+  @initialize ~s({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}})
+
+  @initialized ~s({"jsonrpc":"2.0","method":"notifications/initialized"})
+
+  @tools ~s({"jsonrpc":"2.0","id":2,"method":"tools/list"})
+
   defp edit(dir, env) do
     System.cmd("sh", ["-c", ~s(printf '%s' "$1" | #{@bin} edit -), "sh", @blocks],
       cd: dir,
@@ -137,6 +143,80 @@ defmodule Menard.DoorTest do
   end
 
   defp door_file(ctx), do: Path.join(ctx.tmp, "menard-door-#{System.pid()}")
+
+  defp hooks(port, token) do
+    {:ok, socket} = :gen_tcp.connect({127, 0, 0, 1}, port, [:binary, active: false, packet: :line])
+    {:ok, "menard\n"} = :gen_tcp.recv(socket, 0, 2_000)
+    :ok = :gen_tcp.send(socket, Enum.map([token, "", "hooks", "0", "0"], &[&1, 0]))
+    socket
+  end
+
+  defp said(socket, line) do
+    :ok = :gen_tcp.send(socket, line <> "\n")
+    {:ok, reply} = :gen_tcp.recv(socket, 0, 5_000)
+    reply
+  end
+
+  test "a hooks connection is an MCP session of its own, kept through its end, and a newer one takes it over",
+       ctx do
+    start_supervised!({Menard.Door, key: System.pid(), dir: ctx.tmp})
+    [port, _root, token] = door_file(ctx) |> File.read!() |> String.split("\n", trim: true)
+    port = String.to_integer(port)
+
+    first = hooks(port, token)
+    assert said(first, @initialize) =~ ~s("name":"menard-hooks")
+    :ok = :gen_tcp.send(first, @initialized <> "\n")
+    assert said(first, @tools) =~ ~s("name":"hook")
+
+    # the client never initializes twice: a session that ended is started again, initialized
+    session = Anubis.Server.Registry.stdio_session_name(Menard.MCP.Hooks)
+    ref = Process.monitor(session)
+    Process.exit(Process.whereis(session), :kill)
+    assert_receive {:DOWN, ^ref, :process, _, :killed}
+    assert said(first, @tools) =~ ~s("name":"hook")
+
+    second = hooks(port, token)
+    assert said(second, @initialize) =~ ~s("name":"menard-hooks")
+    assert {:error, :closed} = :gen_tcp.recv(first, 0, 2_000)
+    :ok = :gen_tcp.send(second, @initialized <> "\n")
+    assert said(second, @tools) =~ ~s("name":"hook")
+  end
+
+  test "mcp --hooks beside the session's MCP server is a relay into it, not a VM of its own", ctx do
+    start_supervised!({Menard.Door, key: System.pid(), dir: ctx.tmp})
+    # the MCP server starting, the relay's sibling under the harness (here, sh)
+    script = ~S[bash -c 'sleep 30; :' "$ROOT/bin/menard mcp" & "$ROOT/bin/menard" mcp --hooks]
+
+    env =
+      for {k, v} <- [{"ROOT", @root} | ctx.env],
+          do: {String.to_charlist(k), if(v, do: String.to_charlist(v), else: false)}
+
+    relay =
+      Port.open({:spawn_executable, System.find_executable("sh")}, [
+        :binary,
+        :exit_status,
+        line: 1_000_000,
+        args: ["-c", script],
+        env: env
+      ])
+
+    line = fn ->
+      receive do
+        {^relay, {:data, {:eol, line}}} -> line
+      after
+        30_000 -> flunk("the relay said nothing")
+      end
+    end
+
+    Port.command(relay, @initialize <> "\n")
+    assert line.() =~ ~s("id":1)
+    Port.command(relay, @initialized <> "\n" <> @tools <> "\n")
+    assert line.() =~ ~s("name":"hook")
+    # answered by this VM's session, not a server the relay started
+    session = Anubis.Server.Registry.stdio_session_name(Menard.MCP.Hooks)
+    assert %{initialized: true} = :sys.get_state(session)
+    Port.close(relay)
+  end
 
   test "the door is the session's alone: its file is the user's to read, and a request carries its token",
        ctx do

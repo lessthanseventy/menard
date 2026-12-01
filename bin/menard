@@ -71,6 +71,70 @@ if [[ "${1:-}" == "mcp" && "${2:-}" != "--help" && "${2:-}" != "-h" ]] && IFS= r
   fi
 fi
 
+# The session's door (Menard.Door): its port is in menard-door-KEY, KEY the session's id or the
+# harness's PID, an ancestor's. Sets door_port and door_token.
+connect() { exec 3<>"/dev/tcp/127.0.0.1/$1"; }
+# a door of another user's is theirs to point anywhere: only the user's own directory and file are read
+mine() { [[ -n "$(find "$1" -maxdepth 0 -user "$(id -u)" 2>/dev/null)" ]]; }
+find_door() {
+  local p=$PPID file='' doors
+  doors="${TMPDIR:-/tmp}/menard-$(id -u)"
+  mine "$doors" || return 1
+  [[ -n "${CLAUDE_CODE_SESSION_ID:-}" && -r "$doors/menard-door-$CLAUDE_CODE_SESSION_ID" ]] &&
+    file="$doors/menard-door-$CLAUDE_CODE_SESSION_ID"
+  while [[ -z "$file" && -n "$p" && "$p" -gt 1 ]]; do
+    [[ -r "$doors/menard-door-$p" ]] && file="$doors/menard-door-$p" && break
+    if [[ -r "/proc/$p/stat" ]]; then
+      p=$(sed 's/^.*) //' "/proc/$p/stat" | awk '{print $2}')
+    else
+      p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ')
+    fi
+  done
+  [[ -n "$file" && -r "$file" ]] && mine "$file" || return 1
+  door_port=$(head -n1 "$file")
+  [[ "$door_port" =~ ^[0-9]+$ ]] || return 1
+  # another checkout's server (the installed plugin's, for a dev checkout run from a project) would
+  # answer with its build, not this one's
+  [[ "$(sed -n 2p "$file")" == "$PWD" ]] || return 1
+  door_token=$(sed -n 3p "$file")
+  [[ -n "$door_token" ]]
+}
+
+# `mcp --hooks` is a relay into the session's MCP server, which serves the hooks in a session of
+# their own (Menard.MCP.Socket): one VM for the session, not two. It waits for that server's door
+# while the server is starting, a sibling of this process under the harness; with none, or no door
+# within 90 s, it is a server of its own, below.
+mcp_sibling() {
+  ps -A -ww -o ppid=,args= 2>/dev/null |
+    awk -v p="$PPID" -v root="$PWD/" '$1 == p && / mcp$/ && index($0, root) { found = 1 } END { exit !found }'
+}
+relay() {
+  local greeting reader writer
+  connect "$door_port" 2>/dev/null || return 1
+  IFS= read -r -t 5 greeting <&3 && [[ "$greeting" == menard ]] || { exec 3<&-; return 1; }
+  printf '%s\0' "$door_token" "$MENARD_CWD" hooks 0 0 >&3 || { exec 3<&-; return 1; }
+  [[ -n "$mcp_first_line" && "$answered_init" == 0 ]] && printf '%s\n' "$mcp_first_line" >&3
+  # the client gone closes the socket whole, so the session ends; the server gone ends the relay.
+  # A background job's stdin is /dev/null unless it is said.
+  exec 4<&0
+  cat <&3 &
+  reader=$!
+  { cat <&4 >&3; kill "$reader" 2>/dev/null; } &
+  writer=$!
+  exec 3<&- 4<&-
+  wait "$reader" || true
+  pkill -P "$writer" 2>/dev/null || true
+  kill "$writer" 2>/dev/null || true
+  exit 0
+}
+if [[ "${1:-}" == mcp && "${2:-}" == --hooks ]]; then
+  until_s=$((SECONDS + 90))
+  while ((SECONDS < until_s)) && mcp_sibling; do
+    find_door && relay
+    sleep 0.2
+  done
+fi
+
 # deps/ as mix.lock has them. A fresh install has none: git carries neither deps/ nor _build, and
 # nothing runs `mix deps.get` for a cloned Claude Code plugin. And git does not track deps/, so a
 # pull or checkout whose mix.lock gained a dep kept the old ones, and the compile died on
@@ -129,41 +193,18 @@ for a in "$@"; do if [[ "$a" == "--stdin" ]]; then from_stdin=1; else args+=("$a
 ((from_stdin)) && args+=("$(cat)")
 set -- ${args[@]+"${args[@]}"}
 
-# The session's hooks server, warm, answers most verbs with no VM started here (Menard.Door): its
-# port is in menard-door-KEY, KEY the session's id or the harness's PID, an ancestor's. Not `run`, whose
-# minutes of mix would hold the server, and not from inside menard's own checkout, where the server
-# running is the installed plugin's build and `--frozen` means the working tree's. A door that does
-# not answer (a stale file, a server gone) costs one refused connection: the verb runs below.
+# The session's server, warm, answers most verbs with no VM started here (Menard.Door). Not `run`,
+# whose minutes of mix would hold the server, and not from inside menard's own checkout, where the
+# server running is the installed plugin's build and `--frozen` means the working tree's. A door
+# that does not answer (a stale file, a server gone) costs one refused connection: the verb runs below.
 door_stdin=
 door_stdin_read=0
-connect() { exec 3<>"/dev/tcp/127.0.0.1/$1"; }
-# a door of another user's is theirs to point anywhere: only the user's own directory and file are read
-mine() { [[ -n "$(find "$1" -maxdepth 0 -user "$(id -u)" 2>/dev/null)" ]]; }
 door() {
   case "$verb" in run | mcp | hook | guard | help | map) return 1 ;; esac
   [[ "$MENARD_CWD" == "$PWD" || "$MENARD_CWD" == "$PWD/"* ]] && return 1
-  local p=$PPID file='' port token hello a len out err status doors
-  doors="${TMPDIR:-/tmp}/menard-$(id -u)"
-  mine "$doors" || return 1
-  [[ -n "${CLAUDE_CODE_SESSION_ID:-}" && -r "$doors/menard-door-$CLAUDE_CODE_SESSION_ID" ]] &&
-    file="$doors/menard-door-$CLAUDE_CODE_SESSION_ID"
-  while [[ -z "$file" && -n "$p" && "$p" -gt 1 ]]; do
-    [[ -r "$doors/menard-door-$p" ]] && file="$doors/menard-door-$p" && break
-    if [[ -r "/proc/$p/stat" ]]; then
-      p=$(sed 's/^.*) //' "/proc/$p/stat" | awk '{print $2}')
-    else
-      p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ')
-    fi
-  done
-  [[ -n "$file" && -r "$file" ]] && mine "$file" || return 1
-  port=$(head -n1 "$file")
-  [[ "$port" =~ ^[0-9]+$ ]] || return 1
-  # another checkout's server (the installed plugin's, for a dev checkout run from a project) would
-  # answer with its build, not this one's
-  [[ "$(sed -n 2p "$file")" == "$PWD" ]] || return 1
-  token=$(sed -n 3p "$file")
-  [[ -n "$token" ]] || return 1
-  connect "$port" 2>/dev/null || return 1
+  local hello a len out err status
+  find_door || return 1
+  connect "$door_port" 2>/dev/null || return 1
   # a server there to answer says so at once: a port that takes the connection and says nothing
   # (its server wedged, or the port another process's now) is not waited on, and nothing was sent
   IFS= read -r -t 5 hello <&3 && [[ "$hello" == menard ]] || { exec 3<&-; return 1; }
@@ -174,7 +215,7 @@ door() {
     door_stdin=${door_stdin%x}
   fi
   len=$(LC_ALL=C; printf '%s' "${#door_stdin}")
-  { printf '%s\0' "$token" "$MENARD_CWD" "$verb" "$#" "$@" "$len"; printf '%s' "$door_stdin"; } >&3 || return 1
+  { printf '%s\0' "$door_token" "$MENARD_CWD" "$verb" "$#" "$@" "$len"; printf '%s' "$door_stdin"; } >&3 || return 1
   IFS= read -r -d '' out <&3 || return 1
   IFS= read -r -d '' err <&3 || return 1
   IFS= read -r status <&3 || return 1

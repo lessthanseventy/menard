@@ -184,6 +184,151 @@ if Code.ensure_loaded?(Anubis.Server) do
     defp watch(state), do: Map.put(state, :ref, Process.monitor(state.session))
   end
 
+  defmodule Menard.MCP.Socket do
+    @moduledoc """
+    An MCP session over a door connection (`Menard.Door`, its verb `hooks`): `bin/menard mcp --hooks`
+    relays the harness's stdio here, so the session's MCP server's VM serves its hooks too, in a
+    session of their own, and a hook waits on no verb.
+
+    One connection a server: a newer one takes the session's name from an older one, which is
+    closed. The session is started again when it ends (idle past its timeout, or crashed), already
+    initialized, as `Menard.MCP.Keeper` does over stdio, since the client never initializes twice.
+    """
+    use GenServer
+
+    alias Anubis.MCP.Message
+    alias Anubis.Server.Registry
+    alias Anubis.Server.Session
+    alias Anubis.Server.Transport.Session, as: Dispatch
+    alias Anubis.Server.Transport.STDIO
+    alias Menard.MCP.Reply
+
+    require Message
+
+    @doc "Serve `server`'s session on `socket`, `buffered` the bytes already read past the door's header; returns when the connection ends."
+    @spec serve(:gen_tcp.socket(), module(), binary()) :: :ok
+    def serve(socket, server, buffered) do
+      case Supervisor.start_child(
+             Menard.Supervisor,
+             {Task.Supervisor, name: Registry.task_supervisor_name(server)}
+           ) do
+        {:ok, _} -> :ok
+        {:error, {:already_started, _}} -> :ok
+      end
+
+      take_over(Registry.transport_name(server, :socket))
+      {:ok, pid} = GenServer.start(__MODULE__, {server, buffered})
+      ref = Process.monitor(pid)
+      :ok = :gen_tcp.controlling_process(socket, pid)
+      GenServer.cast(pid, {:socket, socket})
+
+      receive do
+        {:DOWN, ^ref, :process, ^pid, _reason} -> :ok
+      end
+    end
+
+    @impl true
+    def init({server, buffered}) do
+      Process.flag(:trap_exit, true)
+      true = Process.register(self(), Registry.transport_name(server, :socket))
+      state = %{server: server, socket: nil, buffer: buffered, session: nil}
+      {:ok, %{state | session: session(server, false)}}
+    end
+
+    @impl true
+    def handle_cast({:socket, socket}, state) do
+      :ok = :inet.setopts(socket, active: :once)
+      {:noreply, lines(%{state | socket: socket}, "")}
+    end
+
+    def handle_cast(:shutdown, state), do: {:stop, :normal, state}
+
+    # Anubis's Session takes no transport but its own: it is told this one is STDIO, whose
+    # send_message/3 is this call
+    @impl true
+    def handle_call({:send, message}, _from, state), do: {:reply, :gen_tcp.send(state.socket, message), state}
+
+    @impl true
+    def handle_info({:tcp, socket, data}, state) do
+      :ok = :inet.setopts(socket, active: :once)
+      {:noreply, lines(state, data)}
+    end
+
+    def handle_info({:tcp_closed, _socket}, state), do: {:stop, :normal, state}
+    def handle_info({:tcp_error, _socket, _reason}, state), do: {:stop, :normal, state}
+
+    def handle_info({:EXIT, pid, _reason}, %{session: pid} = state),
+      do: {:noreply, %{state | session: session(state.server, true)}}
+
+    def handle_info(_message, state), do: {:noreply, state}
+
+    defp take_over(name) do
+      with pid when is_pid(pid) <- Process.whereis(name) do
+        ref = Process.monitor(pid)
+        Process.exit(pid, :kill)
+
+        receive do
+          {:DOWN, ^ref, :process, ^pid, _} -> :ok
+        end
+      end
+    end
+
+    defp session(server, initialized) do
+      name = Registry.stdio_session_name(server)
+      # the old connection's, still ending as it is killed
+      take_over(name)
+      transport = Reply.transport()
+
+      {:ok, pid} =
+        Session.start_link(
+          session_id: "socket",
+          server_module: server,
+          name: name,
+          transport: [layer: STDIO, name: self()],
+          session_idle_timeout: transport[:session_idle_timeout],
+          timeout: transport[:request_timeout],
+          task_supervisor: Registry.task_supervisor_name(server),
+          pre_initialized: initialized
+        )
+
+      pid
+    end
+
+    defp lines(state, data) do
+      case String.split(state.buffer <> data, "\n") do
+        [partial] ->
+          %{state | buffer: partial}
+
+        parts ->
+          {whole, [partial]} = Enum.split(parts, -1)
+          Enum.each(whole, &message(&1, state))
+          %{state | buffer: partial}
+      end
+    end
+
+    defp message("", _state), do: :ok
+
+    defp message(line, state) do
+      with {:ok, messages} <- Message.decode(line), do: Enum.each(messages, &dispatch(&1, state))
+    end
+
+    defp dispatch(message, state) do
+      context = %{type: :stdio, env: System.get_env(), pid: System.pid()}
+
+      if Message.is_notification(message) do
+        Dispatch.dispatch_notification(state.session, message, context)
+      else
+        with {:ok, response} when is_binary(response) <-
+               Dispatch.dispatch_request(state.session, message, context,
+                 timeout: Reply.transport()[:request_timeout]
+               ),
+             do: :gen_tcp.send(state.socket, response <> "\n")
+      end
+    catch
+      :exit, _ -> :ok
+    end
+  end
+
   defmodule Menard.MCP.Hooks do
     @moduledoc """
     The hooks' own server (`bin/menard mcp --hooks`), its one tool `hook`. A server takes one call

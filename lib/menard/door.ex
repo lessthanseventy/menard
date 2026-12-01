@@ -1,10 +1,11 @@
 defmodule Menard.Door do
   @moduledoc """
-  The launcher's way into the session's running hooks server, so a CLI verb boots no VM.
+  The launcher's way into the session's running MCP server, so a CLI verb boots no VM, and the
+  hooks' relay's (`hooks`, `Menard.MCP.Socket`), so the hooks need no VM of their own.
 
   Every `bin/menard VERB` started a VM of its own: mise and mix, menard's compile check, then the
   host formatter's VM. Idle that is 1.4 s, and far more under load, where the MCP door's `edit`,
-  warm, takes 1 s. The hooks server (`mcp --hooks`) runs for the whole session with the formatters warm, so it listens on
+  warm, takes 1 s. The MCP server runs for the whole session with the formatters warm, so it listens on
   a port of localhost's and leaves the port, then its checkout's root, in `$TMPDIR/menard-UID/menard-door-KEY`, KEY the session's id
   (`CLAUDE_CODE_SESSION_ID`, which the harness gives its servers and its shells alike) or, without
   one, its parent's PID (the harness). `bin/menard` looks for the session's file, then walks up its
@@ -29,14 +30,14 @@ defmodule Menard.Door do
 
   The verb runs in a process of its own with a `StringIO` for its group leader: what it reads as
   stdin is the request's, and what it prints lands there, never on the server's stdout, which is the
-  MCP channel. `Mix.shell/0` is `Mix.Shell.Process` in the hooks server, so a task's `info` and
+  MCP channel. `Mix.shell/0` is `Mix.Shell.Process` in the server, so a task's `info` and
   `error` are messages to that process, and the caller's directory rides its dictionary
   (`Menard.caller_dir/0`).
   """
   use GenServer
 
   # anubis_mcp is optional: a host without it has no hooks server, and `alive` answers 1 there
-  @compile {:no_warn_undefined, [Anubis.Server.Registry, Menard.MCP.Hooks]}
+  @compile {:no_warn_undefined, [Anubis.Server.Registry, Menard.MCP.Hooks, Menard.MCP.Socket]}
 
   # the launcher's own, and no door's: minutes of mix, the server itself, the harness's plumbing
   @kept ~w(run mcp hook guard)
@@ -228,7 +229,10 @@ defmodule Menard.Door do
 
     with {:ok, request} <- request(socket, "", System.monotonic_time(:millisecond) + 30_000),
          true <- byte_size(request.token) == byte_size(token) and :crypto.hash_equals(request.token, token),
-         true <- request.verb not in @kept do
+         true <- request.verb not in @kept,
+         false <-
+           request.verb == "hooks" and Code.ensure_loaded?(Menard.MCP.Socket) and
+             Menard.MCP.Socket.serve(socket, Menard.MCP.Hooks, request.rest) do
       {out, err, status} =
         if request.verb == "alive", do: {"", "", alive()}, else: run_within(request, timeout)
 
@@ -270,9 +274,14 @@ defmodule Menard.Door do
       skip = Enum.sum(Enum.map(header, &byte_size/1)) + byte_size(Integer.to_string(len)) + n + 5
       stdin = binary_part(buffer, skip, byte_size(buffer) - skip)
 
-      if byte_size(stdin) >= len,
-        do: {:ok, %{token: token, cwd: cwd, verb: verb, args: args, stdin: binary_part(stdin, 0, len)}},
-        else: :more
+      if byte_size(stdin) >= len do
+        rest = binary_part(stdin, len, byte_size(stdin) - len)
+
+        {:ok,
+         %{token: token, cwd: cwd, verb: verb, args: args, stdin: binary_part(stdin, 0, len), rest: rest}}
+      else
+        :more
+      end
     else
       _ -> :more
     end

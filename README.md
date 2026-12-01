@@ -104,8 +104,8 @@ its own project's formatter, plugins included (Styler, the HEEx formatter). What
 changed goes back to the agent as context, so its next edit is written against the file as it is
 now; a file that does not parse is named with the compiler's why. For a shell command the hook
 marks the time before and formats every Elixir file newer than the mark after, on
-`PostToolUseFailure` too. Each hook is an `mcp_tool` call to the hooks server already running
-(`Menard.Hook`), with each project's formatter kept warm between writes (`Menard.Format.Worker`),
+`PostToolUseFailure` too. Each hook is an `mcp_tool` call to the hooks server already running, a
+relay into the session's MCP server's VM (`Menard.Hook`, `Menard.MCP.Socket`), with each project's formatter kept warm between writes (`Menard.Format.Worker`),
 so a write costs milliseconds and starts no process. `bin/menard` in a session hands its verb to
 that server over localhost (`Menard.Door`) and boots no VM of its own.
 
