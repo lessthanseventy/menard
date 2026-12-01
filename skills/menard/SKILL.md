@@ -104,6 +104,8 @@ since its `version`), `rename` with `versions`, `module {verb: "add" | "layout" 
 
 ## Traps
 
+- **A write replaces the file by rename**, keeping its mode bits: the owner, group and extended
+  attributes are the writer's, and a hard-linked file stops sharing edits with its other links.
 - **Several replacements are one `edit`, not a script.** Each `old` is found exactly once, as the
   edits before it left the file, or the whole call is refused and says which text was not there
   (a script's `replace` that finds nothing says nothing, and the edit is believed made). Nothing

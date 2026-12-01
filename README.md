@@ -94,6 +94,10 @@ menard complements Igniter. Igniter runs the installers and upgraders a package 
 users; menard is the edit an agent makes by hand. They meet at `deps upgrade`, which goes through
 the host's `mix igniter.upgrade` when its lock has Igniter, so each package's upgraders run.
 
+A write replaces the file by a rename from a temp file beside it, keeping its mode bits. The owner,
+group and extended attributes of the written file are the writer's, and a hard-linked file stops
+sharing edits with its other links.
+
 ## In Claude Code
 
 The plugin (`.claude-plugin/plugin.json`, `hooks/hooks.json`, `skills/menard/SKILL.md`) is two MCP
