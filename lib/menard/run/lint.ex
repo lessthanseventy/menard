@@ -60,7 +60,8 @@ defmodule Menard.Run.Lint do
   # function's complexity or arity on its def line, so a finding there counts a change anywhere in it.
   # Two git calls for every file at once, not two per file: which are tracked, and one diff.
   @doc """
-  The `issues` on lines changed since the last commit in the repo at `dir`, every one of an
+  The `issues` on lines changed since the last commit (with a clean tree, since the branch left
+  main) in the repo at `dir`, every one of an
   untracked file, and those on a def line whose function holds a changed line.
   """
   @spec only_changed([Run.issue()], String.t()) :: [Run.issue()]
@@ -82,7 +83,7 @@ defmodule Menard.Run.Lint do
         "--src-prefix=a/",
         "--dst-prefix=b/",
         "--no-ext-diff",
-        "HEAD",
+        diff_base(git),
         "--" | files
       ])
 
@@ -172,5 +173,25 @@ defmodule Menard.Run.Lint do
         line <- String.to_integer(start)..(String.to_integer(start) + n - 1),
         into: MapSet.new(),
         do: line
+  end
+
+  # A clean tree has nothing uncommitted, so the lines to answer for are the branch's commits: from
+  # its merge-base with main. With edits pending, or no main to compare, it is HEAD.
+  defp diff_base(git) do
+    with {"", 0} <- git.(["status", "--porcelain"]),
+         base when is_binary(base) <- merge_base(git) do
+      base
+    else
+      _ -> "HEAD"
+    end
+  end
+
+  defp merge_base(git) do
+    Enum.find_value(~w(main origin/main master origin/master), fn trunk ->
+      case git.(["merge-base", "HEAD", trunk]) do
+        {sha, 0} -> String.trim(sha)
+        _ -> nil
+      end
+    end)
   end
 end

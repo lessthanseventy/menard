@@ -50,6 +50,19 @@ defmodule Menard.RunLintChangedTest do
     assert ats(issues(["a:b.ex:1", "a:b.ex:2"]), dir) == ["a:b.ex:2"]
   end
 
+  test "a clean tree on a branch reads the branch's own commits, from its merge-base with main", %{
+    tmp_dir: dir
+  } do
+    git(dir, ["init", "-q", "-b", "main"])
+    File.write!(Path.join(dir, "a.ex"), "one\ntwo\n")
+    commit(dir)
+    git(dir, ["checkout", "-qb", "topic"])
+    File.write!(Path.join(dir, "a.ex"), "one\nTWO\n")
+    commit(dir)
+
+    assert ats(issues(~w(a.ex:1 a.ex:2)), dir) == ~w(a.ex:2)
+  end
+
   test "a staged file in a repo with no commits is all its own", %{tmp_dir: dir} do
     git(dir, ["init", "-q"])
     File.write!(Path.join(dir, "a.ex"), "one\ntwo\n")

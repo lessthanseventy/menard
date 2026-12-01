@@ -92,7 +92,7 @@ defmodule Menard.RunCredoTest do
   end
 
   @tag :tmp_dir
-  test "--changed asks git twice, however many files have issues", %{tmp_dir: dir} do
+  test "--changed asks git a fixed few times, however many files have issues", %{tmp_dir: dir} do
     # two git processes per file: a lint of a big change waited on hundreds
     git = fn args -> {_, 0} = System.cmd("git", ["-C", dir | args], stderr_to_stdout: true) end
     git.(["init", "-q"])
@@ -125,7 +125,7 @@ defmodule Menard.RunCredoTest do
     end
 
     calls = log |> File.read!() |> String.split("\n", trim: true) |> Enum.filter(&String.contains?(&1, dir))
-    assert length(calls) <= 2, Enum.join(calls, "\n")
+    assert length(calls) <= 4, Enum.join(calls, "\n")
   end
 
   @tag :tmp_dir

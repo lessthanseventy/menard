@@ -9,7 +9,7 @@ defmodule Mix.Tasks.Menard.Run do
       mix menard.run compile              # compile --warnings-as-errors: {ok, failures, tail}
       mix menard.run credo [FILES] [--strict] [--changed]
                                           # the project's credo, when it has one: {ok, failures};
-                                          # --changed, only lines changed since the last commit
+                                          # --changed, only lines changed since the last commit (clean tree: since main)
       mix menard.run e2e [--only REGEX]   # the repo's own e2e mise task: {ok, failures: [{kind: "e2e", name, screen}], tail};
                                           # --only sets E2E_ONLY, to run the matching steps alone
       mix menard.run check --committed   # check, test or compile on the last commit, in a worktree

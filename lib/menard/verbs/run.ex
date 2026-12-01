@@ -28,7 +28,7 @@ defmodule Menard.Verbs.Run do
       project formatted first, `formatted` naming what changed, then its `mix precommit`: format,
       warnings-as-errors, tests), `test` (args: files, file:line,
       and any `mix test` flag), `format` (args: files), `compile`, `credo` (args: files, `--strict`,
-      `--changed` for the lines changed since the last commit). `dir` defaults to the root; a `test`
+      `--changed` for the lines changed since the last commit, or since main on a clean tree). `dir` defaults to the root; a `test`
       given no `dir` runs in the project above its files (a `demo/` with its own mix.exs).
 
       `e2e` runs the repo's own `e2e` mise task alone (a mix project or not), with `run check`'s
