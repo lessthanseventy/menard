@@ -4,7 +4,7 @@ Status: a plan. Nothing is built yet, and building waits on the human's look.
 
 ## Measured, 2026-11-30
 
-11 Claude sessions ran 22 menard VMs, an MCP server and a hooks server each:
+11 Claude sessions ran 22 menard VMs, an MCP server and a hooks server each, and 2 more half-started:
 
 | what | count | RSS | PSS |
 |---|---|---|---|
@@ -65,10 +65,12 @@ together at the first call after an install. No session is left behind, so babyl
 "restart menard" item (#2100) has nothing to show for menard.
 
 The rule needs one change to be safe when it is shared. A take-up purges and reloads modules, and a
-purge kills any process still running the old code. Today a VM serves one session, which makes one
-call at a time, so nothing is in flight during a take-up. With every session in one VM, another
-session's call can be. The take-up must therefore wait for the calls in flight to finish and hold new
-ones back while it runs: a read/write lock, with calls as readers and the take-up as the writer.
+purge kills any process still running the old code. Today the MCP VM serves one session, which
+makes one call at a time. The hooks VM already does not: its door serves up to 32 of the session's
+shell verbs at once (`Menard.Door`, `@connections`), and they never call `fresh/0`, so a hook call's
+take-up can purge under a door verb in flight. With every session in one VM, any session's call can
+be. The take-up must therefore wait for the calls in flight to finish and hold new ones back while
+it runs: a read/write lock, with tool calls and door verbs as readers and the take-up as the writer.
 
 ## Clients: a relay
 
@@ -113,7 +115,7 @@ becomes 8, to be tuned once it runs.
    hooks as a second Anubis session. That saves about half of today's server memory (the 13 hooks
    VMs: 957 MB PSS) and the duplicated formatters. Versions and blast radius stay as they are.
 2. **The take-up waits on calls in flight.** Add the read/write lock. It is needed before any two
-   sessions share a VM, and it is harmless before that.
+   sessions share a VM, and it already closes the door-verb race in today's hooks VM.
 3. **The VM is keyed by user and install, not session.** Add the hello's per-connection values, and
    take `MCP.root/0` and `Hook` off the env. After this, 11 sessions run one VM (an estimate of
    150–250 MB, unmeasured until built), against about 1.7 GB PSS of server VMs now.
