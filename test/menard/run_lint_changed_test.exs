@@ -63,6 +63,18 @@ defmodule Menard.RunLintChangedTest do
     assert ats(issues(~w(a.ex:1 a.ex:2)), dir) == ~w(a.ex:2)
   end
 
+  test "an untracked file does not hide the branch's commits", %{tmp_dir: dir} do
+    git(dir, ["init", "-q", "-b", "main"])
+    File.write!(Path.join(dir, "a.ex"), "one\ntwo\n")
+    commit(dir)
+    git(dir, ["checkout", "-qb", "topic"])
+    File.write!(Path.join(dir, "a.ex"), "one\nTWO\n")
+    commit(dir)
+    File.write!(Path.join(dir, "scratch.ex"), "x\n")
+
+    assert ats(issues(~w(a.ex:1 a.ex:2 scratch.ex:1)), dir) == ~w(a.ex:2 scratch.ex:1)
+  end
+
   test "a staged file in a repo with no commits is all its own", %{tmp_dir: dir} do
     git(dir, ["init", "-q"])
     File.write!(Path.join(dir, "a.ex"), "one\ntwo\n")

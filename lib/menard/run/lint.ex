@@ -176,9 +176,10 @@ defmodule Menard.Run.Lint do
   end
 
   # A clean tree has nothing uncommitted, so the lines to answer for are the branch's commits: from
-  # its merge-base with main. With edits pending, or no main to compare, it is HEAD.
+  # its merge-base with main. With edits pending, or no main to compare, it is HEAD. An untracked
+  # file is not a pending edit here: its lines are all the edit's anyway, whatever the base.
   defp diff_base(git) do
-    with {"", 0} <- git.(["status", "--porcelain"]),
+    with {"", 0} <- git.(["status", "--porcelain", "--untracked-files=no"]),
          base when is_binary(base) <- merge_base(git) do
       base
     else

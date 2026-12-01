@@ -125,6 +125,7 @@ defmodule Menard.RunCredoTest do
     end
 
     calls = log |> File.read!() |> String.split("\n", trim: true) |> Enum.filter(&String.contains?(&1, dir))
+    # ls-files, status, a merge-base on a clean tree, and the diff: a count that does not grow with files
     assert length(calls) <= 4, Enum.join(calls, "\n")
   end
 
