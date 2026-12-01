@@ -206,7 +206,9 @@ defmodule Menard do
     {label, opts} = Keyword.pop(opts, :label, exe)
     {slot?, opts} = Keyword.pop(opts, :slot, false)
     opts = Keyword.merge([cd: dir, stderr_to_stdout: true], opts)
-    opts = Keyword.update(opts, :env, [{"MENARD_RUN", "1"}], &[{"MENARD_RUN", "1"} | &1])
+    # MENARD_NOTICE names this VM's fd 3 (bin/menard): in the host's VM fd 3 is another file
+    run_env = [{"MENARD_RUN", "1"}, {"MENARD_NOTICE", nil}]
+    opts = Keyword.update(opts, :env, run_env, &(run_env ++ &1))
 
     case host_argv(dir, [exe | args]) do
       {:refused, why} ->
