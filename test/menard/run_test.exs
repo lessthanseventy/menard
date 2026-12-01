@@ -311,6 +311,21 @@ defmodule Menard.RunTest do
                Menard.Run.result(dir, "check", [])
     end
 
+    test "check in a zig repo with a mise check task lists each prefixed e2e FAIL once", %{dir: dir} do
+      File.write!(Path.join(dir, "build.zig"), "")
+
+      mise_task(dir, "check", ~S"""
+      echo "[e2e] FAIL  plan board"
+      echo "[e2e]       | row one"
+      echo "[e2e] FAIL  second step"
+      echo "[e2e] ERROR task failed"
+      exit 1
+      """)
+
+      assert %{ok: false, failures: [%{kind: "e2e", name: "plan board"}, %{kind: "e2e", name: "second step"}]} =
+               Menard.Run.result(dir, "check", [])
+    end
+
     test "a red mise task with no failures parsed names the task from its ERROR line", %{dir: dir} do
       mise_task(dir, "check", ~S"""
       echo "[lint] looked"
