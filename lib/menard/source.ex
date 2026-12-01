@@ -176,10 +176,9 @@ defmodule Menard.Source do
   def patch(source, patches) do
     # Sourceror's newline split matches "\r" before "\r\n", so a CRLF counts as two lines
     if String.contains?(source, "\r\n") do
-      source
-      |> String.replace("\r\n", "\n")
-      |> patch_lf(Enum.map(patches, &%{&1 | change: String.replace(&1.change, "\r\n", "\n")}))
-      |> String.replace("\n", "\r\n")
+      lf = String.replace(source, "\r\n", "\n")
+      patched = patch_lf(lf, Enum.map(patches, &%{&1 | change: String.replace(&1.change, "\r\n", "\n")}))
+      restore_endings(source, lf, patched)
     else
       patch_lf(source, patches)
     end
@@ -512,4 +511,37 @@ defmodule Menard.Source do
 
   defp patch_lf(source, patches),
     do: Sourceror.patch_string(source, Enum.map(patches, &Map.put(&1, :preserve_indentation, false)))
+
+  # Lines before and after the patched span keep their own ending; lines inside it take the ending
+  # of the line the span began on.
+  defp restore_endings(source, lf, patched) do
+    crs = source |> String.split("\n") |> Enum.map(&String.ends_with?(&1, "\r"))
+    old = String.split(lf, "\n")
+    new = String.split(patched, "\n")
+    head = old |> Enum.zip(new) |> Enum.take_while(fn {a, b} -> a == b end) |> length()
+
+    tail =
+      old
+      |> Enum.reverse()
+      |> Enum.zip(Enum.reverse(new))
+      |> Enum.take_while(fn {a, b} -> a == b end)
+      |> length()
+      |> min(min(length(old), length(new)) - head)
+
+    last = length(new) - 1
+
+    new
+    |> Enum.with_index()
+    |> Enum.map_join("\n", fn {line, i} ->
+      cr =
+        cond do
+          i == last -> false
+          i < head -> Enum.at(crs, i)
+          i >= length(new) - tail -> Enum.at(crs, length(old) - (length(new) - i))
+          true -> Enum.at(crs, min(head, length(crs) - 1))
+        end
+
+      if cr, do: line <> "\r", else: line
+    end)
+  end
 end
