@@ -36,6 +36,9 @@ defmodule Menard.Door do
   """
   use GenServer
 
+  alias Menard.MCP.Hooks
+  alias Menard.MCP.Socket
+
   # anubis_mcp is optional: a host without it has no hooks server, and `alive` answers 1 there
   @compile {:no_warn_undefined, [Anubis.Server.Registry, Menard.MCP.Hooks, Menard.MCP.Socket]}
 
@@ -172,7 +175,7 @@ defmodule Menard.Door do
   defp alive do
     with true <- Code.ensure_loaded?(Anubis.Server.Registry),
          pid when is_pid(pid) <-
-           GenServer.whereis(Anubis.Server.Registry.stdio_session_name(Menard.MCP.Hooks)),
+           GenServer.whereis(Anubis.Server.Registry.stdio_session_name(Hooks)),
          %{initialized: true} <- :sys.get_state(pid, 1_000) do
       0
     else
@@ -229,18 +232,24 @@ defmodule Menard.Door do
 
     with {:ok, request} <- request(socket, "", System.monotonic_time(:millisecond) + 30_000),
          true <- byte_size(request.token) == byte_size(token) and :crypto.hash_equals(request.token, token),
-         true <- request.verb not in @kept,
-         false <-
-           request.verb == "hooks" and Code.ensure_loaded?(Menard.MCP.Socket) and
-             Menard.MCP.Socket.serve(socket, Menard.MCP.Hooks, request.rest) do
-      {out, err, status} =
-        if request.verb == "alive", do: {"", "", alive()}, else: run_within(request, timeout)
-
-      :gen_tcp.send(socket, [out, 0, err, 0, Integer.to_string(status), "\n"])
-      GenServer.cast(door, :served)
+         true <- request.verb not in @kept do
+      answer(socket, request, door, timeout)
     end
 
     :gen_tcp.close(socket)
+  end
+
+  # a hooks relay's connection is the hooks' MCP session for as long as it stays open
+  defp answer(socket, %{verb: "hooks"} = request, _door, _timeout) do
+    if Code.ensure_loaded?(Socket), do: Socket.serve(socket, Hooks, request.rest)
+  end
+
+  defp answer(socket, request, door, timeout) do
+    {out, err, status} =
+      if request.verb == "alive", do: {"", "", alive()}, else: run_within(request, timeout)
+
+    :gen_tcp.send(socket, [out, 0, err, 0, Integer.to_string(status), "\n"])
+    GenServer.cast(door, :served)
   end
 
   # whole within 30 s of the connection and under @most, however it is sent
