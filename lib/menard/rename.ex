@@ -100,7 +100,7 @@ defmodule Menard.Rename do
       {old |> String.split(".") |> List.last(), new |> String.split(".") |> List.last()}
 
     defined = MapSet.new(inside, fn {:defmodule, meta, _} -> {meta[:line], meta[:column]} end)
-    scopes = if last_old == last_new, do: MapSet.new(), else: binding_scopes(ast, old, defined)
+    scopes = if last_old == last_new, do: %{}, else: binding_scopes(ast, old, defined)
     shadows = shadowing_scopes(ast, last_old, defined)
     moved = Enum.flat_map(Macro.prewalker(ast), &List.wrap(leaving_patch(&1, source, old, new)))
 
@@ -109,7 +109,9 @@ defmodule Menard.Rename do
       |> Zipper.zip()
       |> Zipper.traverse([], fn z, acc ->
         short? = bound?(z, scopes, shadows)
-        {z, List.wrap(module_patch(Zipper.node(z), source, {old, new}, {last_old, last_new, short?})) ++ acc}
+        shadowed? = shadowed?(z, shadows)
+        scope = {last_old, last_new, short?, shadowed?}
+        {z, List.wrap(module_patch(Zipper.node(z), source, {old, new}, scope)) ++ acc}
       end)
       |> elem(1)
       |> Enum.reject(fn %{range: %{start: at}} ->
@@ -119,37 +121,47 @@ defmodule Menard.Rename do
     moved ++ patches
   end
 
-  # the scopes where an `alias` binds the bare last segment: `:root` for the file's own top level,
-  # else the `defmodule`s, by position. A scope's own body counts, not a module nested in it, which
-  # inherits the binding from where it sits
+  # the scopes where an `alias` binds the bare last segment, each with where it first does: `:root`
+  # for the file's own top level, else the `defmodule`s, by position. A scope's own body counts, not
+  # a module nested in it, which inherits the binding from where it sits. Elixir binds from that
+  # point on, so a bare name written above it is not bound
   defp binding_scopes(ast, old, defined \\ MapSet.new()) do
+    root = if from = first_bind(ast, old, defined), do: %{root: from}, else: %{}
+
     for {:defmodule, meta, [_name, body]} <- Macro.prewalker(ast),
-        scope_binds?(body, old, defined),
-        into: if(scope_binds?(ast, old, defined), do: MapSet.new([:root]), else: MapSet.new()),
-        do: {meta[:line], meta[:column]}
+        from = first_bind(body, old, defined),
+        into: root,
+        do: {{meta[:line], meta[:column]}, from}
   end
 
   # a module defined here by its last segment is named by it here, as one aliased is
-  defp scope_binds?({:defmodule, meta, _}, _old, defined), do: {meta[:line], meta[:column]} in defined
+  defp first_bind({:defmodule, meta, _}, _old, defined) do
+    at = {meta[:line], meta[:column]}
+    if at in defined, do: at
+  end
 
-  defp scope_binds?(node, old, defined) do
+  defp first_bind(node, old, defined) do
     cond do
       binds?(node, old) ->
-        true
+        {:alias, meta, _} = node
+        {meta[:line], meta[:column]}
 
       match?({_, _, args} when is_list(args), node) ->
-        Enum.any?([elem(node, 0) | elem(node, 2)], &scope_binds?(&1, old, defined))
+        earliest_bind([elem(node, 0) | elem(node, 2)], old, defined)
 
       is_tuple(node) and tuple_size(node) == 2 ->
-        Enum.any?(Tuple.to_list(node), &scope_binds?(&1, old, defined))
+        earliest_bind(Tuple.to_list(node), old, defined)
 
       is_list(node) ->
-        Enum.any?(node, &scope_binds?(&1, old, defined))
+        earliest_bind(node, old, defined)
 
       true ->
-        false
+        nil
     end
   end
+
+  defp earliest_bind(nodes, old, defined),
+    do: nodes |> Enum.map(&first_bind(&1, old, defined)) |> Enum.reject(&is_nil/1) |> Enum.min(fn -> nil end)
 
   # the `defmodule`s, by position, that define a bare `last` other than the one being renamed: the
   # bare name means that one inside them
@@ -166,23 +178,40 @@ defmodule Menard.Rename do
 
   defp parent_name(full), do: full |> String.split(".") |> Enum.drop(-1) |> Enum.join(".")
 
-  defp bound?(z, scopes, shadows), do: inside_bound?(z, scopes, shadows, :root in scopes)
+  defp bound?(z, scopes, shadows) do
+    pos = position(Zipper.node(z))
+    root = match?(%{root: from} when from < pos, scopes)
+    inside_bound?(z, scopes, shadows, pos, root)
+  end
 
-  defp inside_bound?(nil, _scopes, _shadows, root), do: root
+  defp position({_, meta, _}) when is_list(meta), do: {meta[:line] || 0, meta[:column] || 0}
+  defp position(_node), do: {0, 0}
 
-  defp inside_bound?(z, scopes, shadows, root) do
+  defp inside_bound?(nil, _scopes, _shadows, _pos, root), do: root
+
+  defp inside_bound?(z, scopes, shadows, pos, root) do
     case Zipper.node(z) do
       {:defmodule, meta, _} ->
         at = {meta[:line], meta[:column]}
 
         cond do
           at in shadows -> false
-          at in scopes -> true
-          true -> inside_bound?(Zipper.up(z), scopes, shadows, root)
+          match?(%{^at => from} when from < pos, scopes) -> true
+          true -> inside_bound?(Zipper.up(z), scopes, shadows, pos, root)
         end
 
       _ ->
-        inside_bound?(Zipper.up(z), scopes, shadows, root)
+        inside_bound?(Zipper.up(z), scopes, shadows, pos, root)
+    end
+  end
+
+  # inside a module that defines its own bare name, which is another module there
+  defp shadowed?(nil, _shadows), do: false
+
+  defp shadowed?(z, shadows) do
+    case Zipper.node(z) do
+      {:defmodule, meta, _} -> {meta[:line], meta[:column]} in shadows or shadowed?(Zipper.up(z), shadows)
+      _ -> shadowed?(Zipper.up(z), shadows)
     end
   end
 
@@ -213,10 +242,11 @@ defmodule Menard.Rename do
 
   defp leaving_patch(_node, _source, _old, _new), do: nil
 
-  defp module_patch(node, source, {old, new}, {last_old, last_new, short?}) do
+  defp module_patch(node, source, {old, new}, {last_old, last_new, short?, shadowed?}) do
     name = spelled(node)
+    whole = if shadowed? and not String.contains?(old, "."), do: nil, else: renamed(name, old, new)
 
-    case renamed(name, old, new) || (short? && renamed(name, last_old, last_new)) do
+    case whole || (short? && renamed(name, last_old, last_new)) do
       change when is_binary(change) -> %{range: Menard.Source.range(node, source), change: change}
       _ -> nil
     end
@@ -309,7 +339,7 @@ defmodule Menard.Rename do
   # segment an alias of it binds
   defp imported(ast, mod, fun, new) do
     last = mod |> String.split(".") |> List.last()
-    short? = MapSet.size(binding_scopes(ast, mod)) > 0
+    short? = map_size(binding_scopes(ast, mod)) > 0
 
     case existing_atom(fun) do
       nil ->

@@ -415,6 +415,84 @@ defmodule Menard.RenameTest do
            """
   end
 
+  test "a bare last segment written before its alias is not the aliased module" do
+    src = """
+    defmodule A do
+      def before, do: Billing.x()
+      alias Acme.Billing
+      def after_it, do: Billing.y()
+    end
+    """
+
+    assert Rename.run(src, "Acme.Billing", "Acme.Invoicing") == """
+           defmodule A do
+             def before, do: Billing.x()
+             alias Acme.Invoicing
+             def after_it, do: Invoicing.y()
+           end
+           """
+  end
+
+  test "a bare name written before the module that defines it is not that module" do
+    src = """
+    defmodule Shop do
+      def before, do: Cart.x()
+      defmodule Cart do
+        def x, do: 1
+      end
+      def after_it, do: Cart.x()
+    end
+    """
+
+    assert Rename.run(src, "Shop.Cart", "Shop.Basket") == """
+           defmodule Shop do
+             def before, do: Cart.x()
+             defmodule Basket do
+               def x, do: 1
+             end
+             def after_it, do: Basket.x()
+           end
+           """
+  end
+
+  test "a single-segment module is not renamed where a module of the same name is defined inside" do
+    src = """
+    defmodule Cart do
+      def x, do: 1
+    end
+
+    defmodule Shop do
+      defmodule Cart do
+        def x, do: 2
+      end
+
+      def go, do: Cart.x()
+    end
+
+    defmodule Other do
+      def go, do: Cart.x()
+    end
+    """
+
+    assert Rename.run(src, "Cart", "Basket") == """
+           defmodule Basket do
+             def x, do: 1
+           end
+
+           defmodule Shop do
+             defmodule Cart do
+               def x, do: 2
+             end
+
+             def go, do: Cart.x()
+           end
+
+           defmodule Other do
+             def go, do: Basket.x()
+           end
+           """
+  end
+
   test "renames a remote call and a remote capture, not a field access" do
     src = """
     defmodule A do
