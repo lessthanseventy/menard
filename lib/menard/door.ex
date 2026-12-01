@@ -298,7 +298,7 @@ defmodule Menard.Door do
 
   # a verb past its limit is killed and answered with an error
   defp run_within(request, timeout) do
-    {pid, ref} = spawn_monitor(fn -> exit({:ran, run(request)}) end)
+    {pid, ref} = spawn_monitor(fn -> exit({:ran, Menard.Calls.run(fn -> run(request) end)}) end)
 
     receive do
       {:DOWN, ^ref, :process, ^pid, {:ran, reply}} -> reply

@@ -5,6 +5,16 @@ defmodule Mix.Tasks.Menard.Sleepy do
   def run(_args), do: Process.sleep(:infinity)
 end
 
+defmodule Mix.Tasks.Menard.Held do
+  @moduledoc false
+  use Mix.Task
+  @impl true
+  def run(_args) do
+    send(:door_held_test, {:held, self()})
+    receive do: (:go -> Mix.shell().info("let go"))
+  end
+end
+
 defmodule Menard.DoorTest do
   # bin/menard hands a verb to the session's running MCP server (Menard.Door), so an edit boots
   # no VM: far faster than a VM per verb under load. The door here is this test VM's, under its own OS pid,
@@ -288,6 +298,23 @@ defmodule Menard.DoorTest do
 
     assert {:ok, <<0, err::binary>>} = ask(String.to_integer(port), [token, ctx.dir, "sleepy", "0", "0"])
     assert err =~ "ran past 0 s and was stopped"
+  end
+
+  test "a take-up waits for a verb in flight, which still gets its answer", ctx do
+    test = self()
+    Process.register(test, :door_held_test)
+    start_supervised!({Menard.Door, key: System.pid(), dir: ctx.tmp})
+    [port, _root, token] = door_file(ctx) |> File.read!() |> String.split("\n", trim: true)
+
+    verb = Task.async(fn -> ask(String.to_integer(port), [token, ctx.dir, "held", "0", "0"], 10_000) end)
+    assert_receive {:held, held}, 5_000
+
+    take_up = Task.async(fn -> Menard.Calls.alone(fn -> send(test, :took_up) end) end)
+    refute_receive :took_up, 200
+
+    send(held, :go)
+    assert {:ok, "let go\n" <> <<0, 0, ?0, ?\n>>} = Task.await(verb, 10_000)
+    assert {:ok, :took_up} = Task.await(take_up)
   end
 
   test "connections past the door's cap are closed unanswered", ctx do

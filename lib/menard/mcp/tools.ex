@@ -154,52 +154,7 @@ if Code.ensure_loaded?(Anubis.Server) do
     @spec bounded(module(), map(), Anubis.Server.Frame.t(), pos_integer()) :: reply()
     def bounded(tool, params, frame, ms) do
       fresh()
-      caller = self()
-      tag = make_ref()
-      # the caller's directory is its process's (`Menard.caller_dir/0`), and goes with the call
-      cwd = Process.get(:menard_cwd)
-
-      # Monitored, not linked: in a linked Task, an exit the tool did not catch (or a process it had
-      # linked dying) took the server's own process with it. A raise, a throw or an exit is an answer,
-      # with the trace that says where in menard it came from.
-      {pid, monitor} =
-        spawn_monitor(fn ->
-          if cwd, do: Process.put(:menard_cwd, cwd)
-
-          reply =
-            try do
-              tool.call(params, frame)
-            catch
-              kind, reason -> fail(frame, Exception.format(kind, reason, __STACKTRACE__))
-            end
-
-          send(caller, {tag, reply})
-        end)
-
-      receive do
-        {^tag, reply} ->
-          Process.demonitor(monitor, [:flush])
-          reply
-
-        {:DOWN, ^monitor, :process, ^pid, reason} ->
-          fail(frame, "#{inspect(tool)} died: #{Exception.format_exit(reason)}")
-      after
-        ms ->
-          Process.exit(pid, :kill)
-          Process.demonitor(monitor, [:flush])
-
-          # an answer that came in as the clock ran out is not left in the server's mailbox
-          receive do
-            {^tag, _late} -> :ok
-          after
-            0 -> :ok
-          end
-
-          fail(
-            frame,
-            "#{inspect(tool)} did not finish in #{ms / 1000}s. It may have written its file: read it before retrying"
-          )
-      end
+      Menard.Calls.run(fn -> within(tool, params, frame, ms) end)
     end
 
     @doc """
@@ -258,16 +213,24 @@ if Code.ensure_loaded?(Anubis.Server) do
       # a replaced install took this VM's directory with it, and nothing starts from one deleted
       File.cd(root())
 
-      with {_, 0} <-
-             System.cmd(Path.join(root(), "bin/menard"), ["version"], build(root())) do
-        for module <- :code.modified_modules() do
-          :code.purge(module)
-          :code.load_file(module)
+      reloaded =
+        with {_, 0} <-
+               System.cmd(Path.join(root(), "bin/menard"), ["version"], build(root())) do
+          Menard.Calls.alone(&reload_modified/0)
         end
-      end
 
-      :persistent_term.put({__MODULE__, :install}, install())
-      :persistent_term.put({__MODULE__, :loaded}, stamp)
+      # one that gave way to calls in flight is tried again at a later call
+      if reloaded != {:error, :busy} do
+        :persistent_term.put({__MODULE__, :install}, install())
+        :persistent_term.put({__MODULE__, :loaded}, stamp)
+      end
+    end
+
+    defp reload_modified do
+      for module <- :code.modified_modules() do
+        :code.purge(module)
+        :code.load_file(module)
+      end
     end
 
     # a build, run from the checkout: the launcher's door, this server's own, would answer instead
@@ -297,28 +260,33 @@ if Code.ensure_loaded?(Anubis.Server) do
 
       with {_, 0} <- System.cmd(Path.join(new, "bin/menard"), ["version"], build(new)),
            [_ | _] = ebins <- Path.wildcard(Path.join([new, build, "lib/*/ebin"])) do
-        others = Enum.reject(:code.get_path(), &String.starts_with?(List.to_string(&1), old <> "/"))
-        true = :code.set_path(Enum.map(ebins, &String.to_charlist/1) ++ others)
-
-        for {module, file} <- :code.all_loaded(),
-            is_list(file),
-            String.starts_with?(List.to_string(file), old <> "/"),
-            beam = :code.where_is_file(~c"#{module}.beam"),
-            is_list(beam),
-            {:ok, {_, md5}} <- [:beam_lib.md5(beam)],
-            md5 != module.module_info(:md5) do
-          :code.purge(module)
-          :code.load_file(module)
-        end
-
-        File.cd(new)
-        :persistent_term.put({__MODULE__, :install}, install())
-        :persistent_term.put({__MODULE__, :loaded}, newest_source())
+        # one that gave way to calls in flight is tried again at a later call
+        Menard.Calls.alone(fn -> moved(old, new, ebins) end)
       else
         failed ->
           :persistent_term.put({__MODULE__, :failed}, {new, identity(new)})
           Logger.warning("menard: #{new} did not build, so this server stays on #{old}: #{inspect(failed)}")
       end
+    end
+
+    defp moved(old, new, ebins) do
+      others = Enum.reject(:code.get_path(), &String.starts_with?(List.to_string(&1), old <> "/"))
+      true = :code.set_path(Enum.map(ebins, &String.to_charlist/1) ++ others)
+
+      for {module, file} <- :code.all_loaded(),
+          is_list(file),
+          String.starts_with?(List.to_string(file), old <> "/"),
+          beam = :code.where_is_file(~c"#{module}.beam"),
+          is_list(beam),
+          {:ok, {_, md5}} <- [:beam_lib.md5(beam)],
+          md5 != module.module_info(:md5) do
+        :code.purge(module)
+        :code.load_file(module)
+      end
+
+      File.cd(new)
+      :persistent_term.put({__MODULE__, :install}, install())
+      :persistent_term.put({__MODULE__, :loaded}, newest_source())
     end
 
     # menard's checkout: its build is ROOT/_build/ENV/lib/menard
@@ -339,6 +307,55 @@ if Code.ensure_loaded?(Anubis.Server) do
       case Integer.parse(System.get_env("MENARD_MCP_IDLE_MS", "")) do
         {ms, ""} when ms > 0 -> ms
         _ -> 0xFFFFFFFF
+      end
+    end
+
+    defp within(tool, params, frame, ms) do
+      caller = self()
+      tag = make_ref()
+      # the caller's directory is its process's (`Menard.caller_dir/0`), and goes with the call
+      cwd = Process.get(:menard_cwd)
+
+      # Monitored, not linked: in a linked Task, an exit the tool did not catch (or a process it had
+      # linked dying) took the server's own process with it. A raise, a throw or an exit is an answer,
+      # with the trace that says where in menard it came from.
+      {pid, monitor} =
+        spawn_monitor(fn ->
+          if cwd, do: Process.put(:menard_cwd, cwd)
+
+          reply =
+            try do
+              tool.call(params, frame)
+            catch
+              kind, reason -> fail(frame, Exception.format(kind, reason, __STACKTRACE__))
+            end
+
+          send(caller, {tag, reply})
+        end)
+
+      receive do
+        {^tag, reply} ->
+          Process.demonitor(monitor, [:flush])
+          reply
+
+        {:DOWN, ^monitor, :process, ^pid, reason} ->
+          fail(frame, "#{inspect(tool)} died: #{Exception.format_exit(reason)}")
+      after
+        ms ->
+          Process.exit(pid, :kill)
+          Process.demonitor(monitor, [:flush])
+
+          # an answer that came in as the clock ran out is not left in the server's mailbox
+          receive do
+            {^tag, _late} -> :ok
+          after
+            0 -> :ok
+          end
+
+          fail(
+            frame,
+            "#{inspect(tool)} did not finish in #{ms / 1000}s. It may have written its file: read it before retrying"
+          )
       end
     end
   end
