@@ -307,6 +307,18 @@ defmodule Menard do
     locked(file, fun, stale, System.monotonic_time(:millisecond) + stale + 2_000)
   end
 
+  @doc false
+  @spec kill_group(String.t()) :: :ok
+  def kill_group(file) do
+    with {:ok, text} <- File.read(file),
+         [first | _] <- String.split(text, "\n", parts: 2),
+         {pid, ""} when pid > 1 <- Integer.parse(first) do
+      System.cmd("kill", ["-KILL", "--", "-#{pid}"], stderr_to_stdout: true)
+    end
+
+    :ok
+  end
+
   # :formatter is what `mix format` alone changed; :plugins, when the host has any, what they
   # (Styler) rewrote after it — so an agent can tell a rewrite it did not ask for from its own edit
   defp stages(original, patched, formatted, nil),
@@ -579,6 +591,8 @@ defmodule Menard do
            ]}
       end
 
+    # Told to the lock of the run this process holds, which kills the group if the run is killed.
+    # Not covered: a kill before `sh` writes its pid, and a host with no `setsid` (no pid line).
     Lock.track(opts[:cd], file)
 
     try do
@@ -588,18 +602,6 @@ defmodule Menard do
       kill_group(file)
       File.rm(file)
     end
-  end
-
-  @doc false
-  @spec kill_group(String.t()) :: :ok
-  def kill_group(file) do
-    with {:ok, text} <- File.read(file),
-         [first | _] <- String.split(text, "\n", parts: 2),
-         {pid, ""} when pid > 1 <- Integer.parse(first) do
-      System.cmd("kill", ["-KILL", "--", "-#{pid}"], stderr_to_stdout: true)
-    end
-
-    :ok
   end
 
   defp read_out(file) do

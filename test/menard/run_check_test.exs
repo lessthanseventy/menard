@@ -259,8 +259,35 @@ defmodule Menard.RunCheckTest do
     Process.exit(holder, :kill)
 
     assert gone?(lock, 100)
-    refute alive?(pid)
+    assert dead?(pid, 100)
   end
+
+  @tag :tmp_dir
+  test "a host command of another process in the project survives the run being killed", %{tmp_dir: dir} do
+    test = self()
+
+    holder =
+      spawn(fn ->
+        Lock.one_at_a_time(%{dir: dir, deadline: nil}, fn ->
+          send(test, :holding)
+          Process.sleep(:infinity)
+        end)
+      end)
+
+    assert_receive :holding, 5_000
+
+    spawn(fn -> Menard.host_cmd(dir, ["sh", "-c", "echo $$ > other.pid; sleep 60"]) end)
+    pid = await_pid(Path.join(dir, "other.pid"), 250)
+    Process.exit(holder, :kill)
+
+    assert gone?(Path.join(dir, "_build/.menard-check.lock"), 100)
+    Process.sleep(300)
+    assert alive?(pid)
+    System.cmd("kill", ["-KILL", pid])
+  end
+
+  defp dead?(_pid, 0), do: false
+  defp dead?(pid, tries), do: not alive?(pid) or (Process.sleep(20) == :ok and dead?(pid, tries - 1))
 
   defp await_pid(file, 0), do: flunk("no pid in #{file}")
 

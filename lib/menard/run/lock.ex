@@ -60,7 +60,7 @@ defmodule Menard.Run.Lock do
          [pid, token] <- String.split(held),
          true <- pid == System.pid(),
          watcher when is_pid(watcher) <- :global.whereis_name({Run, :check, lock, token}) do
-      send(watcher, {:group, file})
+      send(watcher, {:group, self(), file})
     end
 
     :ok
@@ -109,23 +109,32 @@ defmodule Menard.Run.Lock do
     watcher =
       spawn(fn ->
         ref = Process.monitor(holder)
-        wait_for_holder(lock, ref, [])
+        wait_for_holder(lock, holder, ref, [])
       end)
 
     :yes = :global.register_name({Run, :check, lock, token}, watcher)
     watcher
   end
 
-  defp wait_for_holder(lock, ref, files) do
+  # Only the holder's own commands: another process's host command in the project (an edit's
+  # formatter) is not the run's to kill.
+  defp wait_for_holder(lock, holder, ref, files) do
     receive do
-      {:group, file} ->
-        wait_for_holder(lock, ref, [file | files])
+      {:group, ^holder, file} ->
+        wait_for_holder(lock, holder, ref, [file | files])
+
+      {:group, _other, _file} ->
+        wait_for_holder(lock, holder, ref, files)
 
       :release ->
         File.rm(lock)
 
       {:DOWN, ^ref, :process, _, _} ->
-        Enum.each(files, &Menard.kill_group/1)
+        Enum.each(files, fn file ->
+          Menard.kill_group(file)
+          File.rm(file)
+        end)
+
         File.rm(lock)
     end
   end
