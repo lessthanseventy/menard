@@ -221,15 +221,18 @@ defmodule Menard.Hook.Report do
   # Under the hooks server its notes come with the session's next
   # PostToolUse answer (`with_pending/2`); at the CLI door, where no process outlives the call, now
   defp lint(%{async: true} = hook, dir, rels) do
-    Task.start(fn ->
-      case credo(hook, dir, rels) do
-        [] -> :ok
-        notes -> File.write!(Session.pending_path(hook), Enum.join(notes, "\n"))
-      end
-    end)
+    # a call in flight, so a take-up's purge waits for it rather than kill it
+    Task.start(fn -> Menard.Calls.run(fn -> park_credo(hook, dir, rels) end) end)
 
     []
   end
 
   defp lint(hook, dir, rels), do: credo(hook, dir, rels)
+
+  defp park_credo(hook, dir, rels) do
+    case credo(hook, dir, rels) do
+      [] -> :ok
+      notes -> File.write!(Session.pending_path(hook), Enum.join(notes, "\n"))
+    end
+  end
 end

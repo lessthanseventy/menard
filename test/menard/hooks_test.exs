@@ -708,6 +708,44 @@ defmodule Menard.HooksTest do
   end
 
   @tag :tmp_dir
+  test "a take-up waits for the credo a hook left running, and does not purge under it", %{tmp_dir: dir} do
+    host(dir)
+    File.write!(Path.join(dir, "mix.lock"), ~s(%{"credo": {:hex, :credo, "1.7.0"}}\n))
+    test = self()
+
+    linting = fn _dir, verb, _args ->
+      case verb do
+        "format" ->
+          %{ok: true, failures: [], changed: []}
+
+        "credo" ->
+          send(test, {:credo, self()})
+          receive do: (:go -> %{ok: true, failures: []})
+      end
+    end
+
+    file = Path.join(dir, "lib/m1.ex")
+    File.write!(file, "defmodule M1 do\nend\n")
+
+    edit = %{
+      "hook_event_name" => "PostToolUse",
+      "tool_name" => "Write",
+      "session_id" => "s#{System.unique_integer([:positive])}",
+      "tool_use_id" => "t1",
+      "cwd" => dir,
+      "tool_input" => %{"file_path" => file}
+    }
+
+    Menard.Hook.run(edit, state_dir: dir, run: linting, async: true)
+    assert_receive {:credo, credo}, 5_000
+
+    assert {:error, :busy} = Menard.Calls.alone(fn -> :took_up end, 100)
+
+    send(credo, :go)
+    assert {:ok, :took_up} = Menard.Calls.alone(fn -> :took_up end, 5_000)
+  end
+
+  @tag :tmp_dir
   test "format-report runs credo once over the files a call formatted, in a project that lints", %{
     tmp_dir: dir
   } do
