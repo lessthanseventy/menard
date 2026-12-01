@@ -3,17 +3,21 @@ defmodule Menard.Run.Lock do
 
   alias Menard.Run
 
+  # what the MCP door gives a run (Menard.Verbs.Run): no run it started holds the lock longer
+  @longest 600_000
+
   @doc """
   `check` run with the project's lock held, its reply given `waited` where it waited. Two runs in
   one checkout raced in its `_build` and its `tmp/`: the next waits for the one running, up to
-  `run.deadline`, and answers that it is busy past it; a lock whose holder is dead is no wait.
+  `run.deadline` (a run with none, the CLI's, as long as the MCP door gives a run), says on stderr
+  what it waits on, and answers that it is busy past it; a lock whose holder is dead is no wait.
   """
   @spec one_at_a_time(%{dir: String.t(), deadline: integer() | nil}, (-> map())) :: map()
   def one_at_a_time(%{dir: dir} = run, check) do
     lock = Path.join(dir, "_build/.menard-check.lock")
     _ = File.mkdir_p(Path.dirname(lock))
 
-    case take(lock, run.deadline, 0) do
+    case take(lock, run.deadline || System.monotonic_time(:millisecond) + @longest, 0) do
       # a _build this user cannot write (a sandbox, another user's checkout): said, not a crash
       {:error, reason} ->
         message =
@@ -22,13 +26,14 @@ defmodule Menard.Run.Lock do
 
         %{ok: false, exit: 1, failures: [%{kind: "error", message: message}]}
 
-      {:taken, waited} ->
+      {:taken, waited, watcher} ->
         try do
           reply = check.()
           if waited > 0, do: Map.put(reply, :waited, waited), else: reply
         after
-          :global.unregister_name({Run, :check, lock})
-          File.rm(lock)
+          ref = Process.monitor(watcher)
+          send(watcher, :release)
+          receive do: ({:DOWN, ^ref, :process, _, _} -> :ok)
         end
 
       # the lock is its holder's: nothing is run beside it, and it is not this run's to remove
@@ -45,13 +50,12 @@ defmodule Menard.Run.Lock do
   defp take(lock, deadline, waited) do
     case File.open(lock, [:write, :exclusive]) do
       {:ok, io} ->
-        # the holder in this VM, by name: a check the MCP server killed at its deadline never ran
-        # its `after`, and its lock, the server's own (live) OS pid, would have stood for good.
-        # Named before the pid is written, so no waiter of this VM reads the pid with no name
-        :global.register_name({Run, :check, lock}, self())
-        IO.write(io, System.pid())
+        # named before the pid is written, so no waiter of this VM reads the pid with no name
+        token = Integer.to_string(System.unique_integer([:positive]))
+        watcher = watch(lock, token)
+        IO.write(io, "#{System.pid()} #{token}")
         File.close(io)
-        {:taken, waited}
+        {:taken, waited, watcher}
 
       {:error, :eexist} ->
         cond do
@@ -59,10 +63,11 @@ defmodule Menard.Run.Lock do
             unstale(lock)
             take(lock, deadline, waited)
 
-          deadline && System.monotonic_time(:millisecond) > deadline ->
+          System.monotonic_time(:millisecond) > deadline ->
             {:busy, waited}
 
           true ->
+            say_waiting(lock, deadline, waited)
             Process.sleep(1_000)
             take(lock, deadline, waited + 1)
         end
@@ -71,6 +76,42 @@ defmodule Menard.Run.Lock do
         error
     end
   end
+
+  # The lock goes with its holder, killed or not: the MCP server kills a call at its deadline and
+  # lives on, and another VM's run read the server's live pid in the lock and waited for good. The
+  # watcher is the holder's name in this VM until the lock is gone.
+  defp watch(lock, token) do
+    holder = self()
+
+    watcher =
+      spawn(fn ->
+        ref = Process.monitor(holder)
+
+        receive do
+          :release -> File.rm(lock)
+          {:DOWN, ^ref, :process, _, _} -> File.rm(lock)
+        end
+      end)
+
+    :yes = :global.register_name({Run, :check, lock, token}, watcher)
+    watcher
+  end
+
+  defp say_waiting(lock, deadline, 0) do
+    holder = lock |> File.read() |> elem(1) |> to_string() |> String.split() |> List.first()
+    left = div(deadline - System.monotonic_time(:millisecond), 1000)
+    line = "menard: waiting for another run in this project (pid #{holder}) to finish, up to #{left}s\n"
+
+    # bin/menard holds the verb's stderr until it exits, and gives the stderr it was given here
+    with path when is_binary(path) <- System.get_env("MENARD_NOTICE"),
+         :ok <- File.write(path, line, [:append]) do
+      :ok
+    else
+      _ -> IO.write(:stderr, line)
+    end
+  end
+
+  defp say_waiting(_lock, _deadline, _waited), do: :ok
 
   # A dead holder's lock out of the way. Two waiters that both found it dead each removed "the"
   # lock, and the second's would be the first's new one: moved aside by a rename only one of them
@@ -97,13 +138,17 @@ defmodule Menard.Run.Lock do
           _ -> false
         end
 
-      {:ok, pid} ->
-        if String.trim(pid) == System.pid(),
-          do: :global.whereis_name({Run, :check, lock}) != :undefined,
-          else: match?({_, 0}, System.cmd("kill", ["-0", String.trim(pid)], stderr_to_stdout: true))
+      {:ok, held} ->
+        alive?(lock, String.split(held), System.pid())
 
       _ ->
         false
     end
   end
+
+  defp alive?(lock, [own, token], own), do: :global.whereis_name({Run, :check, lock, token}) != :undefined
+  defp alive?(_lock, [own | _], own), do: false
+
+  defp alive?(_lock, [pid | _], _own),
+    do: match?({_, 0}, System.cmd("kill", ["-0", pid], stderr_to_stdout: true))
 end

@@ -350,7 +350,8 @@ fi
 # a sandbox that denies the temp dir gets the verb's stderr uncaptured, not no answer at all
 err=$(mktemp 2>/dev/null) || exec ${run[@]+"${run[@]}"} elixir "${pa[@]}" -e "$script" -- "$verb" "$@"
 trap 'rm -f "$err"' EXIT
-${run[@]+"${run[@]}"} elixir "${pa[@]}" -e "$script" -- "$verb" "$@" 2>"$err" && status=0 || status=$?
+# fd 3 is the stderr as given, for what a verb says while it runs (a wait), not once it exits
+MENARD_NOTICE=/dev/fd/3 ${run[@]+"${run[@]}"} elixir "${pa[@]}" -e "$script" -- "$verb" "$@" 3>&2 2>"$err" && status=0 || status=$?
 # the reader went away (`| head`): the BEAM's writer crashed on the closed stdout (:epipe) with a
 # stack trace, and nothing is wrong. What was read was the answer; exit as a shell tool does.
 if ((status != 0)) && grep -q "Writer crashed (:epipe)" "$err"; then

@@ -217,6 +217,51 @@ defmodule Menard.RunCheckTest do
   end
 
   @tag :tmp_dir
+  test "a run killed while it holds the lock leaves none behind for another VM to wait on", %{tmp_dir: dir} do
+    # the MCP server kills a call at its deadline and lives on: its OS pid in the lock is alive, so a
+    # CLI run, in a VM of its own, waited on it for good
+    lock = Path.join(dir, "_build/.menard-check.lock")
+    test = self()
+
+    holder =
+      spawn(fn ->
+        Lock.one_at_a_time(%{dir: dir, deadline: nil}, fn ->
+          send(test, :holding)
+          Process.sleep(:infinity)
+        end)
+      end)
+
+    assert_receive :holding, 5_000
+    assert File.exists?(lock)
+    Process.exit(holder, :kill)
+
+    assert gone?(lock, 50)
+  end
+
+  defp gone?(_file, 0), do: false
+  defp gone?(file, tries), do: not File.exists?(file) or (Process.sleep(20) == :ok and gone?(file, tries - 1))
+
+  @tag :tmp_dir
+  test "a run that waits on another says so, naming the holder", %{tmp_dir: dir} do
+    lock = Path.join(dir, "_build/.menard-check.lock")
+    File.mkdir_p!(Path.dirname(lock))
+    holder = Port.open({:spawn, "sleep 30"}, [])
+    {:os_pid, pid} = Port.info(holder, :os_pid)
+    File.write!(lock, to_string(pid))
+
+    soon = System.monotonic_time(:millisecond) + 1_500
+
+    said =
+      ExUnit.CaptureIO.capture_io(:stderr, fn ->
+        assert %{ok: false, exit: 124} =
+                 Lock.one_at_a_time(%{dir: dir, deadline: soon}, fn -> flunk("ran") end)
+      end)
+
+    assert said =~ "waiting for another run in this project (pid #{pid})"
+    Port.close(holder)
+  end
+
+  @tag :tmp_dir
   test "a test run waits for a run already in the project, as a check does", %{tmp_dir: dir} do
     # ExUnit gives a test the same tmp/ directory in every run of a checkout, and clears it as the
     # test starts: a second run beside the first deleted the files its tests were reading
