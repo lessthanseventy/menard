@@ -22,6 +22,23 @@ defmodule Menard.MoveTest do
     assert File.read!(from) == "defmodule A do\n  def stays, do: 2\nend\n"
   end
 
+  test "a move given a version the source no longer has leaves the source as it is", %{tmp_dir: dir} do
+    Host.mix_project(dir, :app)
+    File.mkdir_p!(Path.join(dir, "lib"))
+    from = Path.join(dir, "lib/a.ex")
+    original = "defmodule A do\n  def go, do: 1\n\n  def stays, do: 2\nend\n"
+    File.write!(from, original)
+    version = Menard.remember(original)
+    changed = String.replace(original, "stays, do: 2", "stays, do: 3")
+    File.write!(from, changed)
+
+    assert {:error, message} =
+             Menard.Move.run(from, Path.join(dir, "lib/b.ex"), "go/0", root: dir, as: "B", version: version)
+
+    assert message =~ "changed since"
+    assert File.read!(from) == changed
+  end
+
   test "a require only the moved code used goes with it: an unused require warns", %{tmp_dir: dir} do
     Host.mix_project(dir, :app)
     File.mkdir_p!(Path.join(dir, "lib"))

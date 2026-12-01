@@ -75,6 +75,8 @@ defmodule Menard.Split do
 
     Enum.reduce_while(plan, {:ok, []}, fn entry, {:ok, done} ->
       move = [as: entry[:as], moduledoc: entry[:moduledoc], delegate: delegate, root: opts[:root]]
+      # the first move rewrites the source: the version the caller read is the one to hold it to
+      move = if done == [], do: move ++ Keyword.take(opts, [:version, :force]), else: move
 
       case Move.run(file, entry.to, entry.functions, move) do
         {:ok, moved} -> {:cont, {:ok, done ++ [lean(moved)]}}

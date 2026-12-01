@@ -160,7 +160,9 @@ defmodule Menard.Verbs.Clause do
              moduledoc: p[:moduledoc],
              delegate: p[:delegate] == true,
              public: p[:public] == true,
-             root: p[:root]
+             root: p[:root],
+             version: p[:version],
+             force: p[:force] == true
            ) do
       {:ok, Map.put(moved, :did, "move #{Enum.join(names, ", ")} to #{Path.basename(dest)}")}
     end
@@ -173,7 +175,12 @@ defmodule Menard.Verbs.Clause do
          {:ok, file} <- resolve(p.file, p),
          {:ok, plan} <- plan(p.plan, p),
          :ok <- fresh(file, p) do
-      Menard.Split.run(file, plan, delegate: p[:delegate] != false, root: p[:root])
+      Menard.Split.run(file, plan,
+        delegate: p[:delegate] != false,
+        root: p[:root],
+        version: p[:version],
+        force: p[:force] == true
+      )
     end
   end
 

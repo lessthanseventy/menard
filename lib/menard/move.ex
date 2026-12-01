@@ -57,7 +57,9 @@ defmodule Menard.Move do
   `moduledoc:` gives it its `@moduledoc`; `delegate: true` leaves a `defdelegate` for each public
   function moved; `public: true` makes each moved function public in its new module (helpers into
   test/support), listed under `published` with the helpers that stayed and were made public;
-  `root:` is where the calls left behind are looked for, without `delegate`.
+  `root:` is where the calls left behind are looked for, without `delegate`; `version:` is the
+  source's version the caller read, refused when it has changed (unless `force: true`), again under
+  the write's lock.
 
   Returns `{:ok, reply}`: `created` (the new module's name, else nil), `moved`, `carried` (the
   private helpers that came along), `attributes` and `directives` (what the destination gained),
@@ -76,6 +78,7 @@ defmodule Menard.Move do
     listed = Enum.join(names, ", ")
 
     with :ok <- apart(file, dest),
+         :ok <- source_fresh(file, opts),
          {:ok, dest_source, created} <- dest_source(file, dest, opts[:as], opts[:moduledoc]),
          {:ok, plan} <- plan(File.read!(file), dest_source, names, opts),
          dest_out = with_moduledoc(plan.dest, opts[:moduledoc]),
@@ -84,7 +87,12 @@ defmodule Menard.Move do
          {:ok, _} <- Menard.Write.checked(file, plan.source),
          :ok <- File.mkdir_p!(Path.dirname(dest)),
          {:ok, to} <- Menard.write(dest, dest_out, did: "move #{listed} into #{Path.basename(dest)}"),
-         {:ok, from} <- Menard.write(file, plan.source, did: "move #{listed} out of #{Path.basename(file)}") do
+         {:ok, from} <-
+           Menard.write(file, plan.source,
+             did: "move #{listed} out of #{Path.basename(file)}",
+             version: opts[:version],
+             force: opts[:force] == true
+           ) do
       left =
         if opts[:delegate], do: [], else: left(opts[:root] || Menard.caller_dir(), file, plan.report.moved)
 
@@ -1669,5 +1677,11 @@ defmodule Menard.Move do
       {there, _} ->
         {:error, "refused, nothing written: #{Enum.join(there, ", ")} exists"}
     end
+  end
+
+  defp source_fresh(file, opts) do
+    if opts[:version] && opts[:force] != true,
+      do: Menard.check_versions([{file, opts[:version]}]),
+      else: :ok
   end
 end

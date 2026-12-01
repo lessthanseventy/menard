@@ -99,14 +99,14 @@ defmodule Menard.Verbs.Rename do
   defp rename(file, old, new, opts) do
     with {:ok, source} <- read(file),
          out when is_binary(out) <- Menard.Rename.run(source, old, new, opts) do
-      if out == source, do: :unchanged, else: written(file, out, old, new)
+      if out == source, do: :unchanged, else: written(file, out, old, new, Menard.remember(source))
     else
       {:error, why} -> {:skipped, why}
     end
   end
 
-  defp written(file, out, old, new) do
-    case Menard.write(file, out, did: "rename #{old} → #{new} in #{Path.basename(file)}") do
+  defp written(file, out, old, new, version) do
+    case Menard.write(file, out, did: "rename #{old} → #{new} in #{Path.basename(file)}", version: version) do
       {:ok, reply} -> {:changed, reply}
       {:error, why} -> {:skipped, why}
     end
