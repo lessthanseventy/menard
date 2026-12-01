@@ -95,7 +95,9 @@ defmodule Menard.ExUnitFormatter do
   defp write(acc) do
     if path = acc.out do
       acc = %{acc | failures: Enum.reverse(acc.failures), running: Map.values(acc.running)}
-      File.write!(path, :erlang.term_to_binary(added(acc.prior, acc)))
+      # written whole, then named: a kill at the deadline never leaves the reader half a file
+      File.write!(path <> ".part", :erlang.term_to_binary(added(acc.prior, acc)))
+      File.rename!(path <> ".part", path)
     end
   end
 
