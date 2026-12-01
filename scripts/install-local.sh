@@ -50,4 +50,3 @@ chmod --reference="$registry" "$tmp"
 mv -f "$tmp" "$registry"
 
 echo "menard $id is installed"
-echo "babylon: restart menard"

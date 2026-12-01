@@ -20,8 +20,8 @@ with the plugin as a skill, and it is the one copy of that reference.
 - A new public function goes above the module's first `defp` (credo's StrictModuleLayout, held on
   the lines you touch).
 - A landing goes live on this machine through `mise run install` (babylon runs it): it unpacks
-  main's HEAD as the installed plugin (`VERSION-dev.SHA`) and prints `babylon: restart menard`.
-  No push or Hex release.
+  main's HEAD as the installed plugin (`VERSION-dev.SHA`); a running session's servers take it up
+  at their next call. No push or Hex release.
 - A release: write CHANGELOG.md's `## VERSION` section, then `bin/release VERSION "SUMMARY"`
   bumps, gates, commits, tags, pushes and updates the installed plugin; the tag's push publishes to
   Hex (`.github/workflows/release.yml`). The plugin follows main,
