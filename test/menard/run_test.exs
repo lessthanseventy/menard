@@ -292,10 +292,36 @@ defmodule Menard.RunTest do
     test "check runs its mise task, and red is its tail", %{dir: dir} do
       mise_task(dir, "check", "echo gate-said-no; exit 3")
 
-      assert %{ok: false, exit: 3, ran: "mise run check", failures: [], tail: tail} =
+      assert %{ok: false, exit: 3, ran: "mise run check", failures: [%{message: message}], tail: tail} =
                Menard.Run.result(dir, "check", [])
 
       assert tail =~ "gate-said-no"
+      assert message =~ "mise task check failed"
+    end
+
+    test "check in a repo with no mix.exs lists a prefixed e2e FAIL by name", %{dir: dir} do
+      mise_task(dir, "check", ~S"""
+      echo "[e2e] FAIL  plan board"
+      echo "[e2e]       | row one"
+      echo "[e2e] ERROR task failed"
+      exit 1
+      """)
+
+      assert %{ok: false, failures: [%{kind: "e2e", name: "plan board", screen: "row one"}]} =
+               Menard.Run.result(dir, "check", [])
+    end
+
+    test "a red mise task with no failures parsed names the task from its ERROR line", %{dir: dir} do
+      mise_task(dir, "check", ~S"""
+      echo "[lint] looked"
+      echo "[lint] ERROR task failed"
+      exit 1
+      """)
+
+      assert %{ok: false, failures: [%{kind: "error", message: message}]} =
+               Menard.Run.result(dir, "check", [])
+
+      assert message =~ "mise task lint failed"
     end
 
     test "e2e runs its mise task, and each FAIL line is a failure with its screen", %{dir: dir} do

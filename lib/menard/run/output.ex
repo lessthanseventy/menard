@@ -112,6 +112,13 @@ defmodule Menard.Run.Output do
     )
   end
 
+  @doc """
+  The e2e task's `FAIL  name` lines, each with the `      | ` screen under it. mise puts `[task] ` in
+  front of every line of a task run inside another, and the prefix is whatever the task is called.
+  """
+  @spec e2e_failures(String.t()) :: [map()]
+  def e2e_failures(out), do: out |> String.split("\n") |> Enum.map(&unprefixed/1) |> e2e_entries()
+
   @doc "The last lines of `out`: what a verb with nothing parsed has to show."
   @spec tail(String.t()) :: String.t()
   def tail(out), do: out |> String.split("\n") |> Enum.take(-12) |> Enum.join("\n")
@@ -126,6 +133,18 @@ defmodule Menard.Run.Output do
   end
 
   def explain_red(reply, _out), do: reply
+
+  @doc "mise's own `[task] ERROR task failed` in `out`, as a failure naming the task and where its lines are in the log."
+  @spec task_failed(String.t()) :: [map()]
+  def task_failed(out) do
+    case Regex.run(~r/^\[([\w:.-]+)\] ERROR\s+task failed/m, out) do
+      [_, task] ->
+        [%{kind: "error", message: "mise task #{task} failed: its lines in the log start with `[#{task}] `"}]
+
+      nil ->
+        []
+    end
+  end
 
   @doc "The files changed since HEAD, tracked and untracked, from `dir`; `:unknown` outside git."
   @spec changed_tests(String.t()) :: MapSet.t(String.t()) | :unknown
@@ -490,7 +509,8 @@ defmodule Menard.Run.Output do
 
   # Everything `check` can fail on, one shape: the files not formatted, the compiler's warnings and
   # errors, the failing tests
-  defp problems(out, dir), do: unformatted(out, dir) ++ diagnostics(out, dir) ++ failures(out)
+  defp problems(out, dir),
+    do: unformatted(out, dir) ++ diagnostics(out, dir) ++ failures(out) ++ e2e_failures(out)
 
   # a run stopped at its deadline: the tests it was still running are failures too, by name
   defp running(held) do
@@ -505,4 +525,15 @@ defmodule Menard.Run.Output do
   # an exit with no counts read: `ok` is the exit's word alone, and the reply says so
   defp unparsed(reply, nil), do: Map.put(reply, :parsed, false)
   defp unparsed(reply, _tests), do: reply
+
+  defp e2e_entries(["FAIL  " <> name | rest]) do
+    {screen, rest} = Enum.split_while(rest, &String.starts_with?(&1, "      |"))
+    screen = Enum.map_join(screen, "\n", &String.replace_prefix(&1, "      | ", ""))
+    [%{kind: "e2e", name: name, screen: screen} | e2e_entries(rest)]
+  end
+
+  defp e2e_entries([_line | rest]), do: e2e_entries(rest)
+  defp e2e_entries([]), do: []
+
+  defp unprefixed(line), do: Regex.replace(~r/^\[[\w:.-]+\] /, line, "")
 end

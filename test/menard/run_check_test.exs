@@ -70,6 +70,27 @@ defmodule Menard.RunCheckTest do
     refute message =~ "Mix.Tasks.Cmd.run"
   end
 
+  test "check lists the e2e task's failures by name, whatever task prefix mise puts on the line", %{
+    tmp_dir: dir
+  } do
+    File.write!(Path.join(dir, "mix.exs"), """
+    defmodule Prefixed.MixProject do
+      use Mix.Project
+
+      def project,
+        do: [
+          app: :prefixed,
+          version: "0.1.0",
+          aliases: [precommit: ["cmd sh -c \\"echo '[e2e] FAIL  plan board'; echo '[e2e]       | row one'; echo '[e2e]       | row two'; echo '[e2e] ERROR task failed'; exit 1\\""]]
+        ]
+    end
+    """)
+
+    result = Menard.Run.result(dir, "check", [])
+    refute result.ok
+    assert [%{kind: "e2e", name: "plan board", screen: "row one\nrow two"}] = result.failures
+  end
+
   test "check answers with its failures in the one shape: a file not formatted, a failing test", %{
     tmp_dir: dir
   } do

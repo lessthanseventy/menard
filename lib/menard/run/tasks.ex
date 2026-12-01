@@ -30,18 +30,9 @@ defmodule Menard.Run.Tasks do
     {only, args} = only(args, nil, [])
     reply = task_of(run, "e2e", args, [{"E2E_ONLY", only}])
     out = if File.exists?(run.log), do: File.read!(run.log), else: ""
-    failures = e2e_failures(String.split(out, "\n"))
+    failures = Output.e2e_failures(out)
     if failures == [], do: reply, else: %{reply | failures: failures}
   end
-
-  defp e2e_failures(["FAIL  " <> name | rest]) do
-    {screen, rest} = Enum.split_while(rest, &String.starts_with?(&1, "      |"))
-    screen = Enum.map_join(screen, "\n", &String.replace_prefix(&1, "      | ", ""))
-    [%{kind: "e2e", name: name, screen: screen} | e2e_failures(rest)]
-  end
-
-  defp e2e_failures([_line | rest]), do: e2e_failures(rest)
-  defp e2e_failures([]), do: []
 
   defp only(["--only", regex | rest], _only, acc), do: only(rest, regex, acc)
   defp only(["--only=" <> regex | rest], _only, acc), do: only(rest, regex, acc)
@@ -78,15 +69,18 @@ defmodule Menard.Run.Tasks do
       }
 
       # a task of its own that runs zig: its failures read as `zig build`'s are
-      if zig?(dir) do
-        parsed = Zig.parse(out, status, dir)
+      reply =
+        if zig?(dir) do
+          parsed = Zig.parse(out, status, dir)
 
-        reply
-        |> Map.merge(Map.take(parsed, [:tests, :failed]))
-        |> Map.put(:failures, stuck ++ parsed.failures)
-      else
-        reply
-      end
+          reply
+          |> Map.merge(Map.take(parsed, [:tests, :failed]))
+          |> Map.put(:failures, stuck ++ parsed.failures)
+        else
+          reply
+        end
+
+      listed(reply, out)
     else
       nil ->
         if zig_verb?(dir, verb), do: Zig.result(run, verb, args), else: %{ok: false, failures: [], tail: none}
@@ -99,6 +93,15 @@ defmodule Menard.Run.Tasks do
         end
     end
   end
+
+  # a red task lists the e2e steps it printed (mise prefixes them when the task runs inside another),
+  # else names the task mise says failed: never ok:false with nothing in `failures`
+  defp listed(%{ok: false, failures: failures} = reply, out) do
+    failures = failures ++ Output.e2e_failures(out)
+    %{reply | failures: if(failures == [], do: Output.task_failed(out), else: failures)}
+  end
+
+  defp listed(reply, _out), do: reply
 
   defp no_task(dir, verb) do
     if verb == "e2e" or File.regular?(Path.join(dir, "mix.exs")),
