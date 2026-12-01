@@ -171,6 +171,9 @@ defmodule Menard.Run.Output do
   """
   @spec read_held(String.t()) :: map() | nil
   def read_held(path) do
+    # the half a snapshot a kill at the deadline left unnamed: the run is over, nothing will read it
+    File.rm(path <> ".part")
+
     case File.read(path) do
       {:ok, bin} ->
         File.rm(path)
