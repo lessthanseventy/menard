@@ -60,6 +60,11 @@ if Code.ensure_loaded?(Anubis.Server) do
       end
     end
 
+    # a writing verb's `then` run is killed short of the call's deadline, as `run` is: a run stuck
+    # for a job slot answers `queued` beside the write, where the deadline would drop both
+    def call(verbs, %{then: then} = params, frame, ms) when is_binary(then) and then != "",
+      do: answer(frame, Verbs.call(verbs, params |> params() |> Map.put_new(:timeout, ms - 20_000)))
+
     def call(verbs, params, frame, _ms), do: answer(frame, Verbs.call(verbs, params(params)))
 
     @doc """

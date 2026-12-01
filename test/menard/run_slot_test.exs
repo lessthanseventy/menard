@@ -2,7 +2,10 @@ defmodule Menard.RunSlotTest do
   # PATH is the VM's, so a fake job-slot on it is global: not async
   use ExUnit.Case, async: false
 
+  alias Anubis.Server.Frame
+  alias Menard.MCP.Reply
   alias Menard.Test.Host
+  alias Menard.Verbs
 
   @moduletag :tmp_dir
   @moduletag timeout: 150_000
@@ -82,6 +85,34 @@ defmodule Menard.RunSlotTest do
     refute reply.ok
     assert reply.queued
     refute Map.has_key?(reply, :waited_s)
+  end
+
+  test "an edit's then-compile stuck in the queue answers within the call's deadline, the write kept", %{
+    tmp_dir: dir,
+    bin: bin
+  } do
+    fake_slot(bin, """
+    echo "job-slot: all 3 slots busy, waiting" >&2
+    exec sleep 60
+    """)
+
+    project = Path.join(dir, "p")
+    File.mkdir_p!(Path.join(project, "lib"))
+    Host.mix_project(project, :edited)
+    File.write!(Path.join(project, "lib/e.ex"), "defmodule E do\n  def a, do: 1\nend\n")
+    Process.put(:menard_cwd, project)
+
+    params = %{edits: [%{file: "lib/e.ex", old: "a, do: 1", new: "a, do: 2"}], then: "compile"}
+    started = System.monotonic_time(:second)
+
+    {:reply, response, _} =
+      Reply.call(Verbs.Edit, params, Frame.new(), 23_000)
+
+    assert System.monotonic_time(:second) - started < 20
+    refute response.isError
+    assert File.read!(Path.join(project, "lib/e.ex")) =~ "a, do: 2"
+    reply = response.content |> hd() |> Map.fetch!("text") |> JSON.decode!()
+    assert reply["run"]["queued"] == true
   end
 
   # the pool itself, on machines that have it
