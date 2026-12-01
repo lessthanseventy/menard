@@ -2,7 +2,6 @@ defmodule Menard.RunSlotTest do
   # PATH is the VM's, so a fake job-slot on it is global: not async
   use ExUnit.Case, async: false
 
-  alias Anubis.Server.Frame
   alias Menard.MCP.Reply
   alias Menard.Test.Host
   alias Menard.Verbs
@@ -87,7 +86,13 @@ defmodule Menard.RunSlotTest do
     refute Map.has_key?(reply, :waited_s)
   end
 
-  test "an edit's then-compile stuck in the queue answers within the call's deadline, the write kept", %{
+  test "every writing verb's then-run is bound by the call's deadline, not by the verb's own" do
+    # clause's own deadline is 90s; its `then` lifts the call to the run's 600s
+    assert Reply.run_bound(90_000, Verbs.Clause, %{then: "check"}) == 580_000
+    assert Reply.run_bound(600_000, Verbs.Edit, %{then: "compile"}) == 580_000
+  end
+
+  test "an edit in two projects, both stuck in the queue, shares one deadline across their runs", %{
     tmp_dir: dir,
     bin: bin
   } do
@@ -96,23 +101,28 @@ defmodule Menard.RunSlotTest do
     exec sleep 60
     """)
 
-    project = Path.join(dir, "p")
-    File.mkdir_p!(Path.join(project, "lib"))
-    Host.mix_project(project, :edited)
-    File.write!(Path.join(project, "lib/e.ex"), "defmodule E do\n  def a, do: 1\nend\n")
-    Process.put(:menard_cwd, project)
+    for name <- ~w(a b) do
+      project = Path.join(dir, name)
+      File.mkdir_p!(Path.join(project, "lib"))
+      Host.mix_project(project, String.to_atom(name))
+      File.write!(Path.join(project, "lib/e.ex"), "defmodule E#{name} do\n  def a, do: 1\nend\n")
+    end
 
-    params = %{edits: [%{file: "lib/e.ex", old: "a, do: 1", new: "a, do: 2"}], then: "compile"}
-    started = System.monotonic_time(:second)
+    Process.put(:menard_cwd, dir)
 
-    {:reply, response, _} =
-      Reply.call(Verbs.Edit, params, Frame.new(), 23_000)
+    params = %{
+      root: dir,
+      edits: for(name <- ~w(a b), do: %{file: "#{name}/lib/e.ex", old: "a, do: 1", new: "a, do: 2"}),
+      then: "compile",
+      timeout: 4_000
+    }
 
-    assert System.monotonic_time(:second) - started < 20
-    refute response.isError
-    assert File.read!(Path.join(project, "lib/e.ex")) =~ "a, do: 2"
-    reply = response.content |> hd() |> Map.fetch!("text") |> JSON.decode!()
-    assert reply["run"]["queued"] == true
+    started = System.monotonic_time(:millisecond)
+    assert {:ok, reply} = Verbs.call(Verbs.Edit, params)
+
+    assert System.monotonic_time(:millisecond) - started < 7_000
+    assert [%{queued: true}, %{queued: true}] = reply.run
+    assert File.read!(Path.join(dir, "b/lib/e.ex")) =~ "a, do: 2"
   end
 
   # the pool itself, on machines that have it

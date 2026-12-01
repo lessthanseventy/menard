@@ -63,7 +63,11 @@ if Code.ensure_loaded?(Anubis.Server) do
     # a writing verb's `then` run is killed short of the call's deadline, as `run` is: a run stuck
     # for a job slot answers `queued` beside the write, where the deadline would drop both
     def call(verbs, %{then: then} = params, frame, ms) when is_binary(then) and then != "",
-      do: answer(frame, Verbs.call(verbs, params |> params() |> Map.put_new(:timeout, ms - 20_000)))
+      do:
+        answer(
+          frame,
+          Verbs.call(verbs, params |> params() |> Map.put(:timeout, run_bound(ms, verbs, params)))
+        )
 
     def call(verbs, params, frame, _ms), do: answer(frame, Verbs.call(verbs, params(params)))
 
@@ -81,6 +85,10 @@ if Code.ensure_loaded?(Anubis.Server) do
       do: max(ms, Verbs.Noun.deadline(Verbs.Run.noun()))
 
     def deadline(ms, _verbs, _params), do: ms
+
+    @doc "The time a writing verb's `then` run gets: the call's bound (`deadline/3`) less the 20s its reply needs."
+    @spec run_bound(pos_integer(), module(), map()) :: pos_integer()
+    def run_bound(ms, verbs, params), do: deadline(ms, verbs, params) - 20_000
 
     @doc """
     The newest mtime of `files`, 0 where none can be read. A reinstall removes files while this

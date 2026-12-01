@@ -246,6 +246,7 @@ defmodule Menard.Verbs do
 
   defp then_run(reply, p, verb, []) do
     root = p[:root] || Menard.caller_dir()
+    started = System.monotonic_time(:millisecond)
 
     runs =
       for {dir, files} <- by_project(written(reply), root) do
@@ -258,7 +259,7 @@ defmodule Menard.Verbs do
               %{skipped: why}
 
             args ->
-              ran(Map.merge(Map.take(p, [:root, :timeout, :run]), %{verb: verb, args: args, dir: dir}))
+              ran(Map.merge(left(p, started), %{verb: verb, args: args, dir: dir}))
           end
 
         if dir == root, do: run, else: Map.put(run, :dir, Path.relative_to(dir, root))
@@ -267,6 +268,15 @@ defmodule Menard.Verbs do
     run = with [one] <- runs, do: one
     reply |> Map.update(:did, "then run #{verb}", &(&1 <> ", then run #{verb}")) |> Map.put(:run, run)
   end
+
+  # one deadline for the whole `then`: each project's run gets what the ones before it left
+  defp left(%{timeout: ms} = p, started) when is_integer(ms) do
+    p
+    |> Map.take([:root, :run])
+    |> Map.put(:timeout, max(ms - (System.monotonic_time(:millisecond) - started), 1))
+  end
+
+  defp left(p, _started), do: Map.take(p, [:root, :timeout, :run])
 
   defp run_args(verb, files, dir) do
     mix? = File.regular?(Path.join(dir, "mix.exs"))
