@@ -105,9 +105,10 @@ changed goes back to the agent as context, so its next edit is written against t
 now; a file that does not parse is named with the compiler's why. For a shell command the hook
 marks the time before and formats every Elixir file newer than the mark after, on
 `PostToolUseFailure` too. Each hook is an `mcp_tool` call to the hooks server already running, a
-relay into the session's MCP server's VM (`Menard.Hook`, `Menard.MCP.Socket`), with each project's formatter kept warm between writes (`Menard.Format.Worker`),
-so a write costs milliseconds and starts no process. `bin/menard` in a session hands its verb to
-that server over localhost (`Menard.Door`) and boots no VM of its own.
+relay into the session's MCP server's VM (`Menard.Hook`, `Menard.MCP.Socket`), with each project's
+formatter kept warm between writes (`Menard.Format.Worker`), so a write costs milliseconds and
+starts no process. `bin/menard` in a session hands its verb to that MCP server over localhost
+(`Menard.Door`) and boots no VM of its own.
 
 **The tools** are the verbs above, for what an edit by hand does badly: a rename across files, who
 calls what, one function read out of a big module, a function moved with its docs, a module split

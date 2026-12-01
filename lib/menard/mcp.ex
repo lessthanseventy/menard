@@ -331,9 +331,11 @@ if Code.ensure_loaded?(Anubis.Server) do
 
   defmodule Menard.MCP.Hooks do
     @moduledoc """
-    The hooks' own server (`bin/menard mcp --hooks`), its one tool `hook`. A server takes one call
-    at a time, and with the verbs' it would hold every hook behind a `run check`, to the hooks'
-    timeout. Apart, a hook waits on no verb.
+    The hooks' own server, its one tool `hook`: a session of its own in the session's MCP server's
+    VM, through `bin/menard mcp --hooks`'s relay (`Menard.MCP.Socket`), or that command's own VM
+    when there is no MCP server to relay into. A session takes one call at a time, and in the
+    verbs' it would hold every hook behind a `run check`, to the hooks' timeout. Apart, a hook
+    waits on no verb.
     """
     use Anubis.Server,
       name: "menard-hooks",

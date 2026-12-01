@@ -6,7 +6,7 @@ defmodule Mix.Tasks.Menard.Sleepy do
 end
 
 defmodule Menard.DoorTest do
-  # bin/menard hands a verb to the session's running hooks server (Menard.Door), so an edit boots
+  # bin/menard hands a verb to the session's running MCP server (Menard.Door), so an edit boots
   # no VM: far faster than a VM per verb under load. The door here is this test VM's, under its own OS pid,
   # the parent of every process System.cmd starts; the project edited is outside menard's checkout,
   # as a host's is, since a verb from inside the checkout is never forwarded.
