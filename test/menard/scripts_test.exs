@@ -31,6 +31,23 @@ defmodule Menard.ScriptsTest do
     end
   end
 
+  test "a project's own tool built on node runs, and the refusal and the upfront line say so" do
+    for command <- [
+          "npm test",
+          "npx playwright test",
+          "mise exec -- node x.js",
+          "mise run e2e",
+          "mix excessibility.run"
+        ] do
+      refute refused?(command), command
+    end
+
+    for text <- [Scripts.refused("node x.js", @menard), Scripts.upfront(@menard)] do
+      assert text =~ "`npx`"
+      assert text =~ "`mise exec -- <tool>`"
+    end
+  end
+
   test "a command that only names an interpreter runs" do
     for command <- [
           "grep -rn python lib",

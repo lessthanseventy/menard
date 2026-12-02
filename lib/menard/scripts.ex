@@ -64,7 +64,7 @@ defmodule Menard.Scripts do
         filtered_why(command)
 
       script && not (programs?(command, root) or harmless?(command)) ->
-        "#{script} does not run here. " <> in_the_shell(menard)
+        "#{script} does not run here. " <> node_tools() <> in_the_shell(menard)
 
       true ->
         nil
@@ -109,7 +109,9 @@ defmodule Menard.Scripts do
       "TOML, YAML, GDScript, Python, Go, Rust and C# are parse-checked too, and, where a linter " <>
       "exists (Nix, bash, TypeScript, JavaScript, JSON, GDScript, Python, Zig), linted on the " <>
       "lines changed. " <>
-      "There is no python, perl, ruby or node in this session: a command that runs one is refused. " <>
+      "There is no python, perl, ruby or node in this session: a command that starts with one is " <>
+      "refused. " <>
+      node_tools() <>
       instead(menard) <>
       "\nFor a module too big to read whole, when you want them: `#{menard} outline FILE` lists every " <>
       "function and its lines, `#{menard} clause get FILE NAME` reads one, `#{menard} find calls " <>
@@ -328,6 +330,11 @@ defmodule Menard.Scripts do
     The same edit is menard's `edit` tool (`#{edit_tool()}`, `edits: [{file, old, new}]` and \
     `then`). #{shells()}\
     """
+  end
+
+  defp node_tools do
+    "That is for throwaway scripts in another language; a project's own tool that runs on node " <>
+      "(`npm`, `npx`, `mise exec -- <tool>`, or its mix or mise task) is not one, and runs. "
   end
 
   defp shells do
