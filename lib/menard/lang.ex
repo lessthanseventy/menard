@@ -405,12 +405,14 @@ defmodule Menard.Lang do
   # numbers are then the HTML file's. A script with a `src`, or a type that is no JavaScript (JSON,
   # a template), is not parsed.
   defp parse_scripts(file, html) do
-    js = Path.rootname(file) <> ".html.js"
+    virtual = Path.rootname(file) <> ".html"
 
-    Enum.find_value(inline_scripts(html), :ok, fn {line, script} ->
-      case parse_code(js, String.duplicate("\n", line - 1) <> script) do
+    Enum.find_value(inline_scripts(html), :ok, fn {line, kind, script} ->
+      ext = if kind == :module, do: ".js", else: ".cjs"
+
+      case parse_code(virtual <> ext, String.duplicate("\n", line - 1) <> script) do
         :ok -> nil
-        refused -> refused
+        {:error, why} -> {:error, String.replace(why, virtual <> ext, file)}
       end
     end)
   end
@@ -418,19 +420,35 @@ defmodule Menard.Lang do
   defp inline_scripts(html) do
     for [{start, _}, {attrs_at, attrs_len}, {body_at, body_len}] <-
           Regex.scan(~r/<script\b([^>]*)>(.*?)<\/script\s*>/is, html, return: :index),
-        javascript?(binary_part(html, attrs_at, attrs_len)),
-        do:
-          {line_at(html, start) + count_newlines(html, start, body_at - start),
-           binary_part(html, body_at, body_len)}
+        kind = script_kind(binary_part(html, attrs_at, attrs_len)),
+        kind != nil,
+        body = binary_part(html, body_at, body_len),
+        not (body =~ ~r/\{\{|\{%|<%/),
+        do: {line_at(html, start) + count_newlines(html, start, body_at - start), kind, uncomment(kind, body)}
   end
 
-  defp javascript?(attrs) do
-    not (attrs =~ ~r/\ssrc\s*=/i) and
+  # a classic script runs sloppy, a module strict: `:classic` is parsed as script, `:module` as module.
+  # A script with a `src`, or of another type, is no inline JavaScript. A body with a template's
+  # markers is not JavaScript until its server has filled it in.
+  defp script_kind(attrs) do
+    if attrs =~ ~r/\ssrc\s*=/i do
+      nil
+    else
       case Regex.run(~r/\stype\s*=\s*["']?([^\s"'>]*)/i, attrs) do
-        nil -> true
-        [_, type] -> String.downcase(type) in ["", "module", "text/javascript", "application/javascript"]
+        nil -> :classic
+        [_, type] -> script_kind_of_type(String.downcase(type))
       end
+    end
   end
+
+  # the `<!--` … `-->` wrapper of old pages is a line comment to a classic script, which biome has no
+  # parser for; a module has none
+  defp uncomment(:classic, body), do: String.replace(body, ~r/^(\s*)(?:<!--|-->)/m, "\\1//")
+  defp uncomment(:module, body), do: body
+
+  defp script_kind_of_type("module"), do: :module
+  defp script_kind_of_type(type) when type in ["", "text/javascript", "application/javascript"], do: :classic
+  defp script_kind_of_type(_type), do: nil
 
   defp line_at(html, offset), do: 1 + count_newlines(html, 0, offset)
 

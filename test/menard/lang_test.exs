@@ -45,7 +45,8 @@ defmodule Menard.LangTest do
              edit(dir, [%{file: "a.html", old: "{a: 1},\n", new: "{a: 1}\n"}])
 
     assert why =~ "a.html: with these edits it is not parseable"
-    assert why =~ "a.html.js:8"
+    assert why =~ "a.html:8"
+    refute why =~ "a.html.js"
     assert File.read!(Path.join(dir, "a.html")) == @page
   end
 
@@ -53,6 +54,21 @@ defmodule Menard.LangTest do
     repo(dir, [{"a.html", @page}])
 
     assert {:ok, _} = edit(dir, [%{file: "a.html", old: "{a: 2},", new: "{a: 3},"}])
+  end
+
+  test "a classic script is parsed as one that runs sloppy, a module as strict", %{tmp_dir: dir} do
+    classic = "<script>\n<!--\nwith (Math) { var a = 010 }\n-->\n</script>\n"
+    f = Path.join(dir, "c.html")
+
+    assert :ok = Lang.parse(f, classic)
+    assert {:error, _} = Lang.parse(f, String.replace(classic, "<script>", ~s(<script type="module">)))
+  end
+
+  test "a template's script is no JavaScript, new page or not", %{tmp_dir: dir} do
+    page = "<script>\nvar rows = {{ data|tojson }};\n{% if x %}\n</script>\n"
+
+    assert :ok = Lang.parse(Path.join(dir, "new.html"), page)
+    assert {:ok, _} = Verbs.call(Verbs.Write, %{root: dir, file: Path.join(dir, "new.html"), code: page})
   end
 
   test "shell that does not parse is refused, and nothing is written", %{tmp_dir: dir} do
