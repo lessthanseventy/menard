@@ -570,7 +570,7 @@ defmodule Menard.Clause do
 
     with false <- String.contains?(String.trim(code), "\n"),
          {{:ok, ast}, warnings} <- Code.with_diagnostics(fn -> Code.string_to_quoted(out, columns: true) end),
-         ast = Menard.Source.graphemes(ast, out),
+         ast = Menard.Source.graphemes(ast, out, &Code.string_to_quoted(&1, columns: true)),
          {{:ok, want}, _} <- Code.with_diagnostics(fn -> Code.string_to_quoted(code) end),
          {_kind, _meta, [_head, [do: body]]} <- def_at(ast, line, column) do
       no_meta(body) == no_meta(want) and (warnings == [] or length(warnings) <= parse_warnings(source))

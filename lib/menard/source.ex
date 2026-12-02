@@ -291,20 +291,23 @@ defmodule Menard.Source do
   end
 
   @doc """
-  `ast`, parsed from `code` by `Code.string_to_quoted/2` with columns, with those columns in
-  graphemes. The parser counts codepoints; Sourceror ends a node by adding a grapheme count to its
-  start, and patches and slices by graphemes. A decomposed `é` is two codepoints and one grapheme,
-  so every column after it on its line is moved to graphemes, the unit everything downstream uses.
+  `ast`, which `parse` made of `code`, with the columns of a parse in graphemes. The tokenizer counts
+  an identifier's codepoints but a string's graphemes, and Sourceror ends a node by adding a
+  grapheme count to its start and patches and slices by graphemes: a decomposed `é` in an
+  identifier moves every column after it on its line. Parsing `code` with each grapheme cut to its
+  first codepoint gives the columns every consumer counts in; they are copied onto `ast`.
   """
-  @spec graphemes(Macro.t(), String.t()) :: Macro.t()
-  def graphemes(ast, code) do
-    lines =
-      for {text, no} <- Enum.with_index(String.split(code, "\n"), 1),
-          length(String.codepoints(text)) != String.length(text),
-          into: %{},
-          do: {no, String.codepoints(text)}
+  @spec graphemes(Macro.t(), String.t(), (String.t() -> {:ok, Macro.t()} | term())) :: Macro.t()
+  def graphemes(ast, code, parse) do
+    cut = code |> String.split("\n") |> Enum.map_join("\n", &first_codepoints/1)
 
-    if lines == %{}, do: ast, else: Macro.prewalk(ast, &regrid(&1, lines))
+    with true <- cut != code,
+         {:ok, cut_ast} <- parse.(cut),
+         {:ok, same} <- copy_metas(ast, node_metas(cut_ast)) do
+      same
+    else
+      _ -> ast
+    end
   end
 
   @doc """
@@ -530,36 +533,39 @@ defmodule Menard.Source do
     FunctionClauseError -> Sourceror.parse_string(String.replace(code, ~r/(\s*\n[ \t]*#[^\n]*)+\s*\z/, ""))
   end
 
-  defp grapheme_columns({:ok, ast}, code), do: {:ok, graphemes(ast, code)}
+  defp grapheme_columns({:ok, ast}, code), do: {:ok, graphemes(ast, code, &parse_string/1)}
   defp grapheme_columns(error, _code), do: error
 
-  defp regrid({form, meta, args}, lines) when is_list(meta), do: {form, regrid_meta(meta, lines), args}
-  defp regrid(node, _lines), do: node
-
-  defp regrid_meta(meta, lines) do
-    line = Keyword.get(meta, :line)
-
-    Enum.map(meta, fn
-      {:column, column} when is_integer(column) -> {:column, regrid_column(lines[line], column)}
-      {key, value} -> {key, regrid_value(value, lines)}
+  defp first_codepoints(line) do
+    line
+    |> String.graphemes()
+    |> Enum.map_join(fn grapheme ->
+      [codepoint | _] = String.to_charlist(grapheme)
+      <<codepoint::utf8>>
     end)
   end
 
-  defp regrid_value(value, lines) when is_list(value) do
-    if Keyword.keyword?(value),
-      do: regrid_meta(value, lines),
-      else: Enum.map(value, &regrid_value(&1, lines))
+  defp node_metas(ast) do
+    {_, metas} =
+      Macro.prewalk(ast, [], fn
+        {_form, meta, _args} = node, acc when is_list(meta) -> {node, [meta | acc]}
+        node, acc -> {node, acc}
+      end)
+
+    Enum.reverse(metas)
   end
 
-  defp regrid_value(%{line: line, column: column} = comment, lines),
-    do: %{comment | column: regrid_column(lines[line], column)}
+  # Both ASTs read the same tokens, so their nodes pair up in walk order; any other shape is no pair.
+  defp copy_metas(ast, metas) do
+    {same, rest} =
+      Macro.prewalk(ast, metas, fn
+        {form, meta, args}, [next | rest] when is_list(meta) -> {{form, next, args}, rest}
+        {_form, meta, _args} = node, [] when is_list(meta) -> {node, :short}
+        node, rest -> {node, rest}
+      end)
 
-  defp regrid_value(value, _lines), do: value
-
-  defp regrid_column(nil, column), do: column
-
-  defp regrid_column(codepoints, column),
-    do: codepoints |> Enum.take(column - 1) |> Enum.join() |> String.length() |> Kernel.+(1)
+    if rest == [], do: {:ok, same}, else: :error
+  end
 
   defp patch_lf(source, patches),
     do: Sourceror.patch_string(source, Enum.map(patches, &Map.put(&1, :preserve_indentation, false)))
