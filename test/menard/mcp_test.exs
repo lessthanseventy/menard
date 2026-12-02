@@ -319,7 +319,8 @@ defmodule Menard.MCPTest do
 
     # eight times the files is about eight times the work (8.06 measured); an append or a
     # membership test per file grows it past 12
-    {ms, small} = :timer.tc(fn -> cost.(500) end, :millisecond)
+    # bounded too: with ExUnit's timeout off, a hang here would hold the suite forever
+    {ms, small} = :timer.tc(fn -> Task.await(Task.async(fn -> cost.(500) end), 60_000) end, :millisecond)
     # the time is only a hang's bound, scaled to this machine's pace now: a loaded host took 60s
     large = Task.await(Task.async(fn -> cost.(4_000) end), max(60_000, 50 * ms))
     assert large / small < 12
