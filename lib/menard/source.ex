@@ -143,9 +143,7 @@ defmodule Menard.Source do
   """
   @spec quoted(String.t()) :: {:ok, Macro.t()} | {:error, term()}
   def quoted(code) do
-    Sourceror.parse_string(code)
-  rescue
-    FunctionClauseError -> Sourceror.parse_string(String.replace(code, ~r/(\s*\n[ \t]*#[^\n]*)+\s*\z/, ""))
+    code |> parse_string() |> grapheme_columns(code)
   end
 
   @doc """
@@ -290,6 +288,23 @@ defmodule Menard.Source do
   def indented(code, col) do
     indent = String.duplicate(" ", col - 1)
     indent <> reindent(code, indent)
+  end
+
+  @doc """
+  `ast`, parsed from `code` by `Code.string_to_quoted/2` with columns, with those columns in
+  graphemes. The parser counts codepoints; Sourceror ends a node by adding a grapheme count to its
+  start, and patches and slices by graphemes. A decomposed `é` is two codepoints and one grapheme,
+  so every column after it on its line is moved to graphemes, the unit everything downstream uses.
+  """
+  @spec graphemes(Macro.t(), String.t()) :: Macro.t()
+  def graphemes(ast, code) do
+    lines =
+      for {text, no} <- Enum.with_index(String.split(code, "\n"), 1),
+          length(String.codepoints(text)) != String.length(text),
+          into: %{},
+          do: {no, String.codepoints(text)}
+
+    if lines == %{}, do: ast, else: Macro.prewalk(ast, &regrid(&1, lines))
   end
 
   @doc """
@@ -508,6 +523,43 @@ defmodule Menard.Source do
   end
 
   defp excerpt(_content, _line), do: ""
+
+  defp parse_string(code) do
+    Sourceror.parse_string(code)
+  rescue
+    FunctionClauseError -> Sourceror.parse_string(String.replace(code, ~r/(\s*\n[ \t]*#[^\n]*)+\s*\z/, ""))
+  end
+
+  defp grapheme_columns({:ok, ast}, code), do: {:ok, graphemes(ast, code)}
+  defp grapheme_columns(error, _code), do: error
+
+  defp regrid({form, meta, args}, lines) when is_list(meta), do: {form, regrid_meta(meta, lines), args}
+  defp regrid(node, _lines), do: node
+
+  defp regrid_meta(meta, lines) do
+    line = Keyword.get(meta, :line)
+
+    Enum.map(meta, fn
+      {:column, column} when is_integer(column) -> {:column, regrid_column(lines[line], column)}
+      {key, value} -> {key, regrid_value(value, lines)}
+    end)
+  end
+
+  defp regrid_value(value, lines) when is_list(value) do
+    if Keyword.keyword?(value),
+      do: regrid_meta(value, lines),
+      else: Enum.map(value, &regrid_value(&1, lines))
+  end
+
+  defp regrid_value(%{line: line, column: column} = comment, lines),
+    do: %{comment | column: regrid_column(lines[line], column)}
+
+  defp regrid_value(value, _lines), do: value
+
+  defp regrid_column(nil, column), do: column
+
+  defp regrid_column(codepoints, column),
+    do: codepoints |> Enum.take(column - 1) |> Enum.join() |> String.length() |> Kernel.+(1)
 
   defp patch_lf(source, patches),
     do: Sourceror.patch_string(source, Enum.map(patches, &Map.put(&1, :preserve_indentation, false)))
