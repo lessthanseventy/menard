@@ -245,7 +245,7 @@ defmodule Menard.Run do
   defp unparsed_named(reply, out, run) do
     case if(Lint.credo?(run.dir), do: Lint.unparsed(out), else: []) do
       [] -> reply
-      unparsed -> %{reply | ok: false, failures: reply.failures ++ unparsed}
+      unparsed -> %{reply | ok: false, failures: Enum.uniq(reply.failures ++ unparsed)}
     end
   end
 

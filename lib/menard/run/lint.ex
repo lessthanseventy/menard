@@ -59,9 +59,9 @@ defmodule Menard.Run.Lint do
   @doc "A failure for each file credo's output says it left unparsed in its time limit."
   @spec unparsed(String.t()) :: [Run.issue()]
   def unparsed(out) do
-    case Regex.run(~r/not parsed in the time allotted: ([^\n]+)/, out) do
-      [_, files] ->
-        for file <- String.split(files, ~r/,\s*/, trim: true) do
+    case Regex.run(~r/not parsed in the time allotted:\n((?:[ \t]*\d+\) [^\n]+\n?)+)/, out) do
+      [_, list] ->
+        for [_, file] <- Regex.scan(~r/^[ \t]*\d+\) (\S.*?)\s*$/m, list) do
           %{
             kind: "credo",
             at: "#{file}:1",
