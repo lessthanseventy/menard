@@ -70,8 +70,10 @@ if Code.ensure_loaded?(Anubis.Server) do
     """
     @spec root() :: String.t()
     def root do
-      session = System.get_env("CLAUDE_CODE_SESSION_ID")
-      (session && Menard.Hook.session_dir(session)) || System.get_env("MENARD_ROOT") || Menard.caller_dir()
+      session = Menard.session_env("CLAUDE_CODE_SESSION_ID")
+
+      (session && Menard.Hook.session_dir(session)) || Menard.session_env("MENARD_ROOT") ||
+        Menard.caller_dir()
     end
 
     @doc "A path under the root or in a sibling checkout under the home, or a refusal (`Menard.Verbs.resolve/2`)."
@@ -186,12 +188,13 @@ if Code.ensure_loaded?(Anubis.Server) do
 
   defmodule Menard.MCP.Socket do
     @moduledoc """
-    An MCP session over a door connection (`Menard.Door`, its verb `hooks`): `bin/menard mcp --hooks`
-    relays the harness's stdio here, so the session's MCP server's VM serves its hooks too, in a
-    session of their own, and a hook waits on no verb.
+    An MCP session over a door connection (`Menard.Door`, its verbs `mcp` and `hooks`):
+    `bin/menard mcp` and `mcp --hooks` relay the harness's stdio here, so one VM serves every
+    session of its user and install, each connection a session of its own, and a hook waits on no
+    verb.
 
-    One connection a server: a newer one takes the session's name from an older one, which is
-    closed. The session is started again when it ends (idle past its timeout, or crashed), already
+    The connection's hello is its client session's env (`Menard.session_env/1`), handed to every
+    call. The session is started again when it ends (idle past its timeout, or crashed), already
     initialized, as `Menard.MCP.Keeper` does over stdio, since the client never initializes twice.
     """
     use GenServer
@@ -203,21 +206,20 @@ if Code.ensure_loaded?(Anubis.Server) do
     alias Anubis.Server.Transport.STDIO
     alias Menard.MCP.Reply
 
+    require Logger
     require Message
 
-    @doc "Serve `server`'s session on `socket`, `buffered` the bytes already read past the door's header; returns when the connection ends."
-    @spec serve(:gen_tcp.socket(), module(), binary()) :: :ok
-    def serve(socket, server, buffered) do
-      case Supervisor.start_child(
-             Menard.Supervisor,
-             {Task.Supervisor, name: Registry.task_supervisor_name(server)}
-           ) do
-        {:ok, _} -> :ok
-        {:error, {:already_started, _}} -> :ok
-      end
+    @connections Menard.MCP.Connections
 
-      take_over(Registry.transport_name(server, :socket))
-      {:ok, pid} = GenServer.start(__MODULE__, {server, buffered})
+    @doc """
+    Serve a session of `server` on `socket` for the client session whose env is `env`, `buffered`
+    the bytes already read past the door's header; returns when the connection ends.
+    """
+    @spec serve(:gen_tcp.socket(), module(), %{String.t() => String.t()}, binary()) :: :ok
+    def serve(socket, server, env, buffered) do
+      started!(Task.Supervisor, name: Registry.task_supervisor_name(server))
+      started!(Elixir.Registry, keys: :unique, name: @connections)
+      {:ok, pid} = GenServer.start(__MODULE__, {server, env, buffered})
       ref = Process.monitor(pid)
       :ok = :gen_tcp.controlling_process(socket, pid)
       GenServer.cast(pid, {:socket, socket})
@@ -227,11 +229,34 @@ if Code.ensure_loaded?(Anubis.Server) do
       end
     end
 
+    @doc "How many connections this VM serves now."
+    @spec count() :: non_neg_integer()
+    def count do
+      if Process.whereis(@connections),
+        do: Elixir.Registry.count_select(@connections, [{{{:conn, :_}, :_, :_}, [], [true]}]),
+        else: 0
+    end
+
+    @doc """
+    Whether client session `id`, or the harness whose pid is `id`, has a connection to `server`
+    whose session takes calls.
+    """
+    @spec alive?(module(), String.t()) :: boolean()
+    def alive?(server, id) do
+      Process.whereis(@connections) != nil and
+        @connections
+        |> Elixir.Registry.select([{{{:conn, :_}, :"$1", {server, :"$2"}}, [], [{{:"$1", :"$2"}}]}])
+        |> Enum.any?(fn {connection, ids} -> id in ids and initialized?(connection) end)
+    end
+
     @impl true
-    def init({server, buffered}) do
+    def init({server, env, buffered}) do
       Process.flag(:trap_exit, true)
-      true = Process.register(self(), Registry.transport_name(server, :socket))
-      state = %{server: server, socket: nil, buffer: buffered, session: nil}
+
+      {:ok, _} =
+        Elixir.Registry.register(@connections, {:conn, make_ref()}, {server, Menard.Door.session_keys(env)})
+
+      state = %{server: server, env: env, socket: nil, buffer: buffered, session: nil}
       {:ok, %{state | session: session(server, false)}}
     end
 
@@ -247,6 +272,7 @@ if Code.ensure_loaded?(Anubis.Server) do
     # send_message/3 is this call
     @impl true
     def handle_call({:send, message}, _from, state), do: {:reply, :gen_tcp.send(state.socket, message), state}
+    def handle_call(:session, _from, state), do: {:reply, state.session, state}
 
     @impl true
     def handle_info({:tcp, socket, data}, state) do
@@ -257,33 +283,42 @@ if Code.ensure_loaded?(Anubis.Server) do
     def handle_info({:tcp_closed, _socket}, state), do: {:stop, :normal, state}
     def handle_info({:tcp_error, _socket, _reason}, state), do: {:stop, :normal, state}
 
-    def handle_info({:EXIT, pid, _reason}, %{session: pid} = state),
-      do: {:noreply, %{state | session: session(state.server, true)}}
+    def handle_info({:EXIT, pid, reason}, %{session: pid} = state) do
+      Logger.warning("menard: the MCP session ended (#{inspect(reason)}) and was started again")
+      {:noreply, %{state | session: session(state.server, true)}}
+    end
 
     def handle_info(_message, state), do: {:noreply, state}
 
-    defp take_over(name) do
-      with pid when is_pid(pid) <- Process.whereis(name) do
-        ref = Process.monitor(pid)
-        Process.exit(pid, :kill)
+    # the session is linked, and this process traps exits: it would outlive the connection
+    @impl true
+    def terminate(_reason, state) do
+      if is_pid(state.session), do: Process.exit(state.session, :kill)
+    end
 
-        receive do
-          {:DOWN, ^ref, :process, ^pid, _} -> :ok
-        end
+    defp started!(module, opts) do
+      case Supervisor.start_child(Menard.Supervisor, Supervisor.child_spec({module, opts}, id: opts[:name])) do
+        {:ok, _} -> :ok
+        {:error, {:already_started, _}} -> :ok
       end
     end
 
+    defp initialized?(connection) do
+      %{initialized: true} = :sys.get_state(GenServer.call(connection, :session, 1_000), 1_000)
+      true
+    catch
+      _, _ -> false
+    end
+
     defp session(server, initialized) do
-      name = Registry.stdio_session_name(server)
-      # the old connection's, still ending as it is killed
-      take_over(name)
       transport = Reply.transport()
 
       {:ok, pid} =
         Session.start_link(
           session_id: "socket",
           server_module: server,
-          name: name,
+          # a name of its own each start: the registry drops a dead one's name in its own time
+          name: {:via, Elixir.Registry, {@connections, {:session, make_ref()}}},
           transport: [layer: STDIO, name: self()],
           session_idle_timeout: transport[:session_idle_timeout],
           timeout: transport[:request_timeout],
@@ -313,7 +348,12 @@ if Code.ensure_loaded?(Anubis.Server) do
     end
 
     defp dispatch(message, state) do
-      context = %{type: :stdio, env: System.get_env(), pid: System.pid()}
+      context = %{
+        type: :stdio,
+        env: System.get_env(),
+        pid: System.pid(),
+        assigns: %{menard_session: state.env}
+      }
 
       if Message.is_notification(message) do
         Dispatch.dispatch_notification(state.session, message, context)

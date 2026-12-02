@@ -18,7 +18,7 @@ defmodule Menard.Format.Worker do
   @idle 10 * 60_000
   # A host VM each, 100 MB and its boot: a session that wrote into forty small projects in ten
   # minutes kept forty.
-  @warm 4
+  @warm 8
 
   @doc """
   `request` (what `priv/format.exs` takes) answered by `project`'s worker within `ms`: `{:ok,

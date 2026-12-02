@@ -1,7 +1,10 @@
 # One menard server for every session
 
-Status: step 1 is built. One idle session's servers measured 196 MB PSS before it and 105 MB
-after, the relay 1.1 MB of that (`ps`, then `smaps_rollup` of each process under the session).
+Status: all four steps are built. One idle session's servers measured 196 MB PSS before step 1
+and 105 MB after, the relay 1.1 MB of that (`ps`, then `smaps_rollup` of each process under the
+session). With steps 3 and 4, 11 sessions (an MCP and a hooks relay each, 22 connections, each
+answered in its own root) ran one VM of 121 MB PSS (151 MB RSS), and their 22 relays 156 MB PSS
+between them, on 2026-12-02. No formatter worker had started: the calls were `outline`s.
 
 ## Measured, 2026-11-30
 
@@ -83,7 +86,8 @@ running". So `bin/menard mcp` becomes a relay:
 2. It finds the door of the shared VM for its user and install. If there is none, it starts the
    VM detached, with `setsid`, so the VM outlives this client.
 3. It connects, then sends a hello: the token, the server it wants (`mcp` or `--hooks`), and the
-   session's id, root, env file and project directory.
+   session's id, root, env file and project directory, and the harness's pid, which its hooks
+   find it by once `/clear` has given the session a new id.
 4. It sends the client's `initialize`, then pumps stdin to the socket and the socket to stdout.
    That is `bash` with `/dev/tcp`, as the door's launcher already uses, plus two `cat`s: about 8 MB
    per relay, against 100–160 MB per VM today.
@@ -115,12 +119,13 @@ becomes 8, to be tuned once it runs.
    keyed by session. `menard-hooks` becomes a relay into the session's MCP VM, which serves the
    hooks as a second Anubis session. That saves about half of today's server memory (the 13 hooks
    VMs: 957 MB PSS) and the duplicated formatters. Versions and blast radius stay as they are.
-2. **The take-up waits on calls in flight.** Add the read/write lock. It is needed before any two
+2. **Built: the take-up waits on calls in flight** (`Menard.Calls.alone`). Add the read/write lock. It is needed before any two
    sessions share a VM, and it already closes the door-verb race in today's hooks VM.
-3. **The VM is keyed by user and install, not session.** Add the hello's per-connection values, and
-   take `MCP.root/0` and `Hook` off the env. After this, 11 sessions run one VM (an estimate of
-   150–250 MB, unmeasured until built), against about 1.7 GB PSS of server VMs now.
-4. **The relay survives the VM.** Add reconnect and the `initialize` replay. It must land before or
+3. **Built: the VM is keyed by user and install, not session.** Add the hello's per-connection
+   values, and take `MCP.root/0` and `Hook` off the env. After this, 11 sessions run one VM
+   (measured 121 MB PSS, plus 156 MB for their relays), against about 1.15 GB after step 1
+   (105 MB a session) and about 1.7 GB of server VMs before it.
+4. **Built: the relay survives the VM.** Add reconnect and the `initialize` replay. It must land before or
    with step 3, because without it one crash takes every session's tools.
 
 Steps 3 and 4 land together: a shared VM without the reconnect is worse than today.
@@ -130,4 +135,5 @@ Steps 3 and 4 land together: a shared VM without the reconnect is worse than tod
 - The `expert` language server is the biggest single cost seen, and it is per session. It comes
   from the plugin's `lspServers` and the harness owns it. Whether menard's own `Menard.Lsp` should
   stand in for it is a separate question.
-- The estimate for one VM serving 11 sessions is unmeasured until step 3 is built.
+- The relays now cost more than the VM they share: about 7 MB PSS each, a bash, its writer
+  subshell and two `cat`s, two relays a session. A relay of one small process would cut most of it.

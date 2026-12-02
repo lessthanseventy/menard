@@ -19,12 +19,14 @@ if [[ ! -e "$first" ]]; then
 fi
 
 doors="${TMPDIR:-/tmp}/menard-$(id -u)"
-door="$doors/menard-door-$session"
+key=$session
+door="$doors/menard-door-$key"
 mine() { [[ -n "$(find "$1" -maxdepth 0 -user "$(id -u)" 2>/dev/null)" ]]; }
-# a session whose id changed under its server (`/clear`): the door is under the harness's pid too
+# a session whose id changed under its server (`/clear`): the door is under the harness's pid too,
+# and the shared VM knows the session's connection by that pid
 p=$PPID
 while [[ ! -r "$door" && -n "$p" && "$p" -gt 1 ]]; do
-  [[ -r "$doors/menard-door-$p" ]] && door="$doors/menard-door-$p" && break
+  [[ -r "$doors/menard-door-$p" ]] && key=$p && door="$doors/menard-door-$p" && break
   p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ')
 done
 # A port that takes the connection is no server that answers: a wedged VM's kernel still accepts,
@@ -35,7 +37,7 @@ alive() {
   [[ "$port" =~ ^[0-9]+$ ]] || return 1
   (
     exec 3<>"/dev/tcp/127.0.0.1/$port" || exit 1
-    printf '%s\0' "$token" "$root" alive 0 0 >&3
+    printf '%s\0' "$token" "$root" alive 1 "$key" 0 >&3
     # 1 is a session that ended; a server older than `alive` answers that it has no such task, and is up
     read -t 2 -r greeting <&3 && read -t 2 -r answer <&3 && [[ "$greeting" == menard && -n "$answer" && "$answer" != 1 ]]
   ) 2>/dev/null

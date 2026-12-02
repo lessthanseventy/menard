@@ -1,15 +1,18 @@
 defmodule Menard.Door do
   @moduledoc """
-  The launcher's way into the session's running MCP server, so a CLI verb boots no VM, and the
-  hooks' relay's (`hooks`, `Menard.MCP.Socket`), so the hooks need no VM of their own.
+  The launcher's way into the running menard VM, so a CLI verb boots no VM, and the MCP and hooks
+  relays' (`mcp`, `hooks`, `Menard.MCP.Socket`), so every session of a user and install shares one VM.
 
   Every `bin/menard VERB` started a VM of its own: mise and mix, menard's compile check, then the
   host formatter's VM. Idle that is 1.4 s, and far more under load, where the MCP door's `edit`,
-  warm, takes 1 s. The MCP server runs for the whole session with the formatters warm, so it listens on
-  a port of localhost's and leaves the port, then its checkout's root, in `$TMPDIR/menard-UID/menard-door-KEY`, KEY the session's id
-  (`CLAUDE_CODE_SESSION_ID`, which the harness gives its servers and its shells alike) or, without
-  one, its parent's PID (the harness). `bin/menard` looks for the session's file, then walks up its
-  ancestors, and sends the verb there over bash's `/dev/tcp`: no VM of its own.
+  warm, takes 1 s. The shared VM runs with the formatters warm, so it listens on a port of localhost's and
+  leaves the port, its checkout's root, the token and its OS pid in
+  `$TMPDIR/menard-UID/menard-door-vm-KEY`, KEY a checksum of the install and the machine-level env,
+  and a `menard-door-SESSION` for each session connected through it (`CLAUDE_CODE_SESSION_ID`, which
+  the harness gives its servers and its shells alike). A session whose relay found no VM runs a
+  server of its own, with a door keyed the same way. `bin/menard` looks for the session's file, then
+  walks up its ancestors, then takes the shared VM's, and sends the verb there over bash's
+  `/dev/tcp`: no VM of its own.
 
   The door says `menard LF` to whoever connects, so a launcher knows in seconds that a server is
   there to answer. The request: `TOKEN NUL CWD NUL VERB NUL N NUL ARG1 NUL … ARGN NUL LEN NUL`, then
@@ -24,7 +27,7 @@ defmodule Menard.Door do
   `version` goes through the door too: the shell's `menard` is the install the session started
   with, and only the server knows which it runs now.
 
-  The launcher keeps `run` to itself (minutes of mix would hold the server), `mcp`, `hook` and the
+  The launcher keeps `run` to itself (minutes of mix would hold the server), `hook` and the
   trivial verbs, and every verb from inside menard's own checkout, where the running server is the
   installed plugin's build and `--frozen` means the working tree's.
 
@@ -42,8 +45,10 @@ defmodule Menard.Door do
   # anubis_mcp is optional: a host without it has no hooks server, and `alive` answers 1 there
   @compile {:no_warn_undefined, [Anubis.Server.Registry, Menard.MCP.Hooks, Menard.MCP.Socket]}
 
-  # the launcher's own, and no door's: minutes of mix, the server itself, the harness's plumbing
-  @kept ~w(run mcp hook guard)
+  # the launcher's own, and no door's: minutes of mix, the harness's plumbing
+  @kept ~w(run hook guard)
+  # a connection that is an MCP session for as long as it stays open, and the server it serves
+  @servers %{"mcp" => Menard.MCP, "hooks" => Hooks}
   # a request is a verb's arguments and a file's worth of stdin
   @most 64 * 1024 * 1024
   # connections served at once (a further one is closed unanswered, and the launcher runs its verb
@@ -54,6 +59,13 @@ defmodule Menard.Door do
   @doc "Listen for the launcher, under `Menard.Supervisor`; `key:` and `dir:` for a test's own."
   @spec open(keyword()) :: Supervisor.on_start_child()
   def open(opts \\ []), do: Supervisor.start_child(Menard.Supervisor, {__MODULE__, opts})
+
+  @doc """
+  What a relay's client session is found by: its id, and its harness's pid, which outlives an id
+  that changed (`/clear`).
+  """
+  @spec session_keys(%{String.t() => String.t()}) :: [String.t()]
+  def session_keys(env), do: [env["CLAUDE_CODE_SESSION_ID"], env["MENARD_HARNESS_PID"]] -- [nil]
 
   @doc "The user's own directory for door files under `tmp`, which `bin/menard` finds the same way."
   @spec dir(Path.t()) :: Path.t()
@@ -95,7 +107,9 @@ defmodule Menard.Door do
     # leaves the door alone
     token = Base.url_encode64(:crypto.strong_rand_bytes(32), padding: false)
 
-    for file <- files, do: write_file(file, "#{port}\n#{File.cwd!()}\n#{token}\n")
+    # and the VM's pid, the one to stop
+    content = "#{port}\n#{File.cwd!()}\n#{token}\n#{System.pid()}\n"
+    for file <- files, do: write_file(file, content)
 
     door = self()
 
@@ -107,11 +121,24 @@ defmodule Menard.Door do
     }
 
     {:ok, _} = Task.start_link(fn -> accept(listen, door, limits) end)
-    {:ok, %{listen: listen, files: files, port: port, served: 0}}
+    {:ok, %{listen: listen, files: files, port: port, served: 0, dir: dir, content: content}}
   end
 
   @impl true
   def handle_call(:served, _from, state), do: {:reply, state.served, state}
+
+  # a client session's own file, which its hooks find it by (hooks/server-up.sh), however many
+  # VMs its user runs; it goes with the door
+  def handle_call({:session, id}, _from, state) do
+    file = Path.join(state.dir, "menard-door-#{id}")
+
+    if file in state.files or not (id =~ ~r/\A[\w-]+\z/) do
+      {:reply, :ok, state}
+    else
+      write_file(file, state.content)
+      {:reply, :ok, %{state | files: [file | state.files]}}
+    end
+  end
 
   @impl true
   def handle_cast(:served, state), do: {:noreply, %{state | served: state.served + 1}}
@@ -170,9 +197,15 @@ defmodule Menard.Door do
     end
   end
 
+  # `alive SESSION`: 0 while that session's hooks connection takes calls, else as a server of one
+  # session's own over stdio answers
+  defp alive([id]) do
+    if Code.ensure_loaded?(Socket) and Socket.alive?(Hooks, id), do: 0, else: alive([])
+  end
+
   # `alive`: 0 while the hooks' MCP session takes calls. One that ended is never initialized again by
   # its client, so every hook after it goes unanswered while this port still answers
-  defp alive do
+  defp alive(_none) do
     with true <- Code.ensure_loaded?(Anubis.Server.Registry),
          pid when is_pid(pid) <-
            GenServer.whereis(Anubis.Server.Registry.stdio_session_name(Hooks)),
@@ -227,26 +260,36 @@ defmodule Menard.Door do
     :counters.sub(limits.active, 1, 1)
   end
 
-  defp serve(socket, door, %{token: token, timeout: timeout}) do
+  defp serve(socket, door, %{token: token} = limits) do
     :gen_tcp.send(socket, "menard\n")
 
     with {:ok, request} <- request(socket, "", System.monotonic_time(:millisecond) + 30_000),
          true <- byte_size(request.token) == byte_size(token) and :crypto.hash_equals(request.token, token),
          true <- request.verb not in @kept do
-      answer(socket, request, door, timeout)
+      answer(socket, request, door, limits)
     end
 
     :gen_tcp.close(socket)
   end
 
-  # a hooks relay's connection is the hooks' MCP session for as long as it stays open
-  defp answer(socket, %{verb: "hooks"} = request, _door, _timeout) do
-    if Code.ensure_loaded?(Socket), do: Socket.serve(socket, Hooks, request.rest)
+  # A relay's connection, its args the client session's env as NAME=VALUE: one of the many it
+  # holds, not a verb that runs, so it is not counted against the door's cap
+  defp answer(socket, %{verb: verb} = request, door, limits) when is_map_key(@servers, verb) do
+    env = Map.new(request.args, &List.to_tuple(String.split(&1, "=", parts: 2)))
+    for key <- session_keys(env), do: GenServer.call(door, {:session, key})
+    if verb == "mcp" and env["MENARD_ROOT"], do: Menard.Lsp.warm(env["MENARD_ROOT"])
+    :counters.sub(limits.active, 1, 1)
+
+    try do
+      if Code.ensure_loaded?(Socket), do: Socket.serve(socket, @servers[verb], env, request.rest)
+    after
+      :counters.add(limits.active, 1, 1)
+    end
   end
 
-  defp answer(socket, request, door, timeout) do
+  defp answer(socket, request, door, limits) do
     {out, err, status} =
-      if request.verb == "alive", do: {"", "", alive()}, else: run_within(request, timeout)
+      if request.verb == "alive", do: {"", "", alive(request.args)}, else: run_within(request, limits.timeout)
 
     :gen_tcp.send(socket, [out, 0, err, 0, Integer.to_string(status), "\n"])
     GenServer.cast(door, :served)

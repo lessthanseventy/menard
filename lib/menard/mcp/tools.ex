@@ -328,6 +328,8 @@ if Code.ensure_loaded?(Anubis.Server) do
       tag = make_ref()
       # the caller's directory is its process's (`Menard.caller_dir/0`), and goes with the call
       cwd = Process.get(:menard_cwd)
+      # and the session's env, which a connection to a VM every session shares said in its hello
+      session = Map.get(frame.assigns, :menard_session)
 
       # Monitored, not linked: in a linked Task, an exit the tool did not catch (or a process it had
       # linked dying) took the server's own process with it. A raise, a throw or an exit is an answer,
@@ -335,6 +337,7 @@ if Code.ensure_loaded?(Anubis.Server) do
       {pid, monitor} =
         spawn_monitor(fn ->
           if cwd, do: Process.put(:menard_cwd, cwd)
+          if session, do: Process.put(:menard_session, session)
 
           reply =
             try do

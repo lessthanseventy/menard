@@ -24,6 +24,13 @@ defmodule Menard do
   def caller_dir, do: Process.get(:menard_cwd) || System.get_env("MENARD_CWD") || File.cwd!()
 
   @doc """
+  `name` as the calling session set it (the hello of `Menard.MCP.Socket`'s connection, in the
+  call's process), else as this VM's env has it. A VM every session shares has none of its own.
+  """
+  @spec session_env(String.t()) :: String.t() | nil
+  def session_env(name), do: Map.get(Process.get(:menard_session, %{}), name) || System.get_env(name)
+
+  @doc """
   This menard as a shell runs it, by its path. Whatever menard tells an agent to run, it names by
   this: a plugin's `bin/` is the LAST place the harness's shell looks, so a bare `menard` is
   whichever one the PATH holds before it (an older install of the user's, or a stub that says no

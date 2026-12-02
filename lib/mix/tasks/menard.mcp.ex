@@ -9,29 +9,41 @@ defmodule Mix.Tasks.Menard.Mcp do
   use Mix.Task
 
   alias Menard.MCP.Reply
+  alias Menard.MCP.Socket
   alias Mix.Shell
 
   # anubis_mcp is optional: a library host has no Registry, nor the Menard.MCP modules built on it,
   # and never reaches the calls
-  @compile {:no_warn_undefined, [Anubis.Server.Registry, Menard.MCP, Menard.MCP.Keeper, Menard.MCP.Reply]}
+  @compile {:no_warn_undefined,
+            [Anubis.Server.Registry, Menard.MCP, Menard.MCP.Keeper, Menard.MCP.Reply, Menard.MCP.Socket]}
 
   @impl true
+  def run(["--shared", key]) do
+    start!()
+    Mix.shell(Shell.Process)
+
+    with {:error, reason} <- Menard.Door.open(key: "vm-" <> key) do
+      IO.puts(:stderr, "menard: no door for the shared VM: #{inspect(reason)}")
+      System.halt(1)
+    end
+
+    Reply.loaded!()
+
+    {:ok, _} =
+      System.trap_signal(:sigterm, fn ->
+        Menard.Door.close()
+        System.halt(0)
+      end)
+
+    idle = String.to_integer(System.get_env("MENARD_VM_IDLE_MS") || "600000")
+    idle(idle, System.monotonic_time(:millisecond))
+  end
+
   def run(argv) do
     # `--hooks`: the hooks' own server, so no hook waits on a verb (Menard.MCP.Hooks)
     server = if "--hooks" in argv, do: Menard.MCP.Hooks, else: Menard.MCP
 
-    Code.ensure_loaded?(Menard.MCP) ||
-      Mix.raise(
-        ~s(the MCP door needs the optional anubis_mcp: add {:anubis_mcp, "~> 2.0"} to your deps, ) <>
-          "then `mix deps.compile menard --force` if menard was built without it"
-      )
-
-    # `--frozen` runs outside any mix project, where app.start dies; the line below starts menard
-    if Mix.Project.get(), do: Mix.Task.run("app.start", ["--no-compile"])
-    # a host takes menard `runtime: false`, and app.start leaves it (and anubis) stopped
-    {:ok, _} = Application.ensure_all_started(:menard)
-
-    logs_to_stderr()
+    start!()
     {:ok, _} = Supervisor.start_child(Menard.Supervisor, {server, Reply.transport()})
     # a session that ends is started again: its client never initializes a second time
     {:ok, _} =
@@ -70,6 +82,38 @@ defmodule Mix.Tasks.Menard.Mcp do
       {:DOWN, ^ref, :process, _pid, _reason} ->
         Menard.Door.close()
         System.halt(0)
+    end
+  end
+
+  defp start! do
+    Code.ensure_loaded?(Menard.MCP) ||
+      Mix.raise(
+        ~s(the MCP door needs the optional anubis_mcp: add {:anubis_mcp, "~> 2.0"} to your deps, ) <>
+          "then `mix deps.compile menard --force` if menard was built without it"
+      )
+
+    # `--frozen` runs outside any mix project, where app.start dies; the line below starts menard
+    if Mix.Project.get(), do: Mix.Task.run("app.start", ["--no-compile"])
+    # a host takes menard `runtime: false`, and app.start leaves it (and anubis) stopped
+    {:ok, _} = Application.ensure_all_started(:menard)
+    logs_to_stderr()
+  end
+
+  # the shared VM ends once no session has been connected for `ms`; the next relay starts another
+  defp idle(ms, since) do
+    Process.sleep(min(ms, 5_000))
+    now = System.monotonic_time(:millisecond)
+
+    cond do
+      Socket.count() > 0 ->
+        idle(ms, now)
+
+      now - since >= ms ->
+        Menard.Door.close()
+        System.halt(0)
+
+      true ->
+        idle(ms, since)
     end
   end
 

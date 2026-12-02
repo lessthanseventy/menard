@@ -5,6 +5,7 @@ defmodule Menard.MCPTest do
 
   alias Anubis.Server.Frame
   alias Menard.MCP.Reply
+  alias Menard.Test.SharedVM
   alias Menard.Verbs
 
   setup do
@@ -28,6 +29,7 @@ defmodule Menard.MCPTest do
   # answer lands inside a window, and no window to wait out once it has.
   defp serve(script, env, messages, id) do
     env = [{"BIN", Path.join(@root, "bin/menard")}, {"MIX_ENV", "dev"} | env]
+    env = if List.keymember?(env, "TMPDIR", 0), do: env, else: [{"TMPDIR", vm_tmp!()} | env]
 
     port =
       Port.open({:spawn_executable, "/bin/sh"}, [
@@ -45,6 +47,9 @@ defmodule Menard.MCPTest do
     Port.close(port)
     out
   end
+
+  defp vm_tmp!,
+    do: SharedVM.tmp!(Path.join(System.tmp_dir!(), "menard-vm-#{System.unique_integer([:positive])}"))
 
   # no deadline of its own: a server that never answers is the test's timeout
   defp answer(port, needle, out) do
@@ -205,7 +210,8 @@ defmodule Menard.MCPTest do
         cd: @root,
         env: [
           {~c"BIN", String.to_charlist(Path.join(@root, "bin/menard"))},
-          {~c"MENARD_ROOT", String.to_charlist(dir)}
+          {~c"MENARD_ROOT", String.to_charlist(dir)},
+          {~c"TMPDIR", String.to_charlist(vm_tmp!())}
         ]
       ])
 
@@ -446,13 +452,14 @@ defmodule Menard.MCPTest do
     }
 
     err = Path.join(root, "err.log")
+    tmp = vm_tmp!()
 
     # up to the answer to a second request: the logger writes stderr from a process of its own, and
     # the first frame's lines are well out by then
     out =
       serve(
         ~S[exec "$BIN" mcp 2>"$ERR"],
-        [{"MENARD_ROOT", root}, {"MENARD_LOG_LEVEL", "debug"}, {"ERR", err}],
+        [{"MENARD_ROOT", root}, {"MENARD_LOG_LEVEL", "debug"}, {"ERR", err}, {"TMPDIR", tmp}],
         [initialize, %{jsonrpc: "2.0", id: 2, method: "ping"}],
         2
       )
@@ -461,7 +468,7 @@ defmodule Menard.MCPTest do
     assert [_ | _] = lines
     for line <- lines, do: assert({:ok, _} = JSON.decode(line), "not protocol on stdout: #{line}")
     # and the logs did happen, where they belong
-    assert File.read!(err) =~ "[debug]"
+    assert File.read!(err) <> SharedVM.log(tmp) =~ "[debug]"
   end
 
   test "a stale version is refused through the door, and force writes anyway", %{root: root} do
@@ -594,8 +601,13 @@ defmodule Menard.MCPTest do
     # --frozen runs a build that must be there already: in a fresh checkout nothing else made it
     {_, 0} = System.cmd(Path.join(@root, "bin/menard"), ["version"], env: [{"MIX_ENV", "dev"}])
 
-    assert serve(~S[exec "$BIN" --frozen mcp 2>/dev/null], [{"MENARD_ROOT", root}], [initialize], 1) =~
-             ~s("id":1)
+    # the launcher answers the initialize itself: the ping is the VM's
+    assert serve(
+             ~S[exec "$BIN" --frozen mcp 2>/dev/null],
+             [{"MENARD_ROOT", root}],
+             [initialize, %{jsonrpc: "2.0", id: 2, method: "ping"}],
+             2
+           ) =~ ~s("id":2)
   end
 
   test "attr set names the attribute once, whether or not it was given with its @", %{root: root} do

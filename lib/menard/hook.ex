@@ -96,7 +96,7 @@ defmodule Menard.Hook do
       tool: payload["tool_name"] || "",
       input: object(payload["tool_input"]),
       response: object(payload["tool_response"]),
-      root: nonempty(payload["cwd"]) || System.get_env("CLAUDE_PROJECT_DIR") || File.cwd!(),
+      root: nonempty(payload["cwd"]) || Menard.session_env("CLAUDE_PROJECT_DIR") || File.cwd!(),
       mode: payload["permission_mode"],
       # an empty one named every session's files in a glob (`menard-*#{""}*`)
       session: id(payload["session_id"]) || "none",
@@ -117,11 +117,11 @@ defmodule Menard.Hook do
     %{
       state: opts[:state_dir] || System.tmp_dir!(),
       home: opts[:home] || System.user_home(),
-      env_file: Keyword.get(opts, :env_file, System.get_env("CLAUDE_ENV_FILE")),
+      env_file: Keyword.get(opts, :env_file, Menard.session_env("CLAUDE_ENV_FILE")),
       run: opts[:run] || (&Menard.Run.result/3),
       # under the hooks server, whose process outlives the call: credo off the call's path
       async: opts[:async] == true,
-      compile: Keyword.get(opts, :compile, System.get_env("MENARD_HOOK_COMPILE") not in [nil, ""])
+      compile: Keyword.get(opts, :compile, Menard.session_env("MENARD_HOOK_COMPILE") not in [nil, ""])
     }
   end
 

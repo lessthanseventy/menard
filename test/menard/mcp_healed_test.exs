@@ -7,14 +7,19 @@ defmodule Menard.MCPHealedTest do
   @moduletag timeout: 300_000
   @moduletag :tmp_dir
 
+  alias Menard.Test.SharedVM
+
   @bin Path.expand("../../bin/menard", __DIR__)
+
+  # the relay's stderr, and the shared VM's, whose TMPDIR is the test's dir
+  defp said(stderr), do: File.read!(stderr) <> SharedVM.log(Path.dirname(stderr))
 
   defp answer(port, id, stderr) do
     receive do
       {^port, {:data, {_eol, line}}} -> if line =~ ~s("id":#{id}), do: line, else: answer(port, id, stderr)
-      {^port, {:exit_status, status}} -> flunk("the server exited #{status}:\n" <> File.read!(stderr))
+      {^port, {:exit_status, status}} -> flunk("the server exited #{status}:\n" <> said(stderr))
     after
-      60_000 -> flunk("no answer to #{id}:\n" <> File.read!(stderr))
+      60_000 -> flunk("no answer to #{id}:\n" <> said(stderr))
     end
   end
 
@@ -37,7 +42,7 @@ defmodule Menard.MCPHealedTest do
     cond do
       answer(port, id, stderr) =~ ~s("isError":false) -> :ok
       tries > 1 -> hooked!(port, id + 100, dir, stderr, tries - 1)
-      true -> flunk("no hook answered in 5 tries:\n" <> File.read!(stderr))
+      true -> flunk("no hook answered in 5 tries:\n" <> said(stderr))
     end
   end
 
@@ -45,19 +50,19 @@ defmodule Menard.MCPHealedTest do
   defp healed!(stderr, n, left \\ 600) do
     times =
       stderr
-      |> File.read!()
+      |> said()
       |> String.split("the MCP session ended ({:shutdown, :session_expired})")
       |> length()
 
     cond do
       times > n -> :ok
-      left == 0 -> flunk("the session was not started again #{n} times:\n" <> File.read!(stderr))
+      left == 0 -> flunk("the session was not started again #{n} times:\n" <> said(stderr))
       true -> Process.sleep(100) && healed!(stderr, n, left - 1)
     end
   end
 
   test "a hooks server whose session ended answers the next hook", %{tmp_dir: dir} do
-    stderr = Path.join(dir, "stderr")
+    stderr = Path.join(SharedVM.tmp!(dir), "stderr")
 
     port =
       Port.open({:spawn_executable, "/bin/sh"}, [

@@ -72,7 +72,7 @@ export ERL_CRASH_DUMP="${ERL_CRASH_DUMP:-${TMPDIR:-/tmp}/menard-erl_crash.dump}"
 # nothing a client's next request needs. Not `mcp --help`: nothing will be piped to that.
 mcp_first_line=
 answered_init=0
-if [[ "${1:-}" == "mcp" && "${2:-}" != "--help" && "${2:-}" != "-h" ]] && IFS= read -r mcp_first_line; then
+if [[ "${1:-}" == "mcp" && "${2:-}" != "--help" && "${2:-}" != "-h" && "${2:-}" != --shared ]] && IFS= read -r mcp_first_line; then
   if [[ "$mcp_first_line" == *'"method":"initialize"'* ]]; then
     id=$(sed -n 's/.*"id":\([0-9]*\).*/\1/p' <<<"$mcp_first_line")
     version=$(sed -n 's/.*"protocolVersion":"\([^"]*\)".*/\1/p' <<<"$mcp_first_line")
@@ -85,26 +85,15 @@ if [[ "${1:-}" == "mcp" && "${2:-}" != "--help" && "${2:-}" != "-h" ]] && IFS= r
   fi
 fi
 
-# The session's door (Menard.Door): its port is in menard-door-KEY, KEY the session's id or the
-# harness's PID, an ancestor's. Sets door_port and door_token.
+# A door (Menard.Door) is a file in menard-UID: its port, the install its server runs, its token.
+# Sets door_port and door_token.
+doors="${TMPDIR:-/tmp}/menard-$(id -u)"
 connect() { exec 3<>"/dev/tcp/127.0.0.1/$1"; }
 # a door of another user's is theirs to point anywhere: only the user's own directory and file are read
 mine() { [[ -n "$(find "$1" -maxdepth 0 -user "$(id -u)" 2>/dev/null)" ]]; }
-find_door() {
-  local p=$PPID file='' doors
-  doors="${TMPDIR:-/tmp}/menard-$(id -u)"
-  mine "$doors" || return 1
-  [[ -n "${CLAUDE_CODE_SESSION_ID:-}" && -r "$doors/menard-door-$CLAUDE_CODE_SESSION_ID" ]] &&
-    file="$doors/menard-door-$CLAUDE_CODE_SESSION_ID"
-  while [[ -z "$file" && -n "$p" && "$p" -gt 1 ]]; do
-    [[ -r "$doors/menard-door-$p" ]] && file="$doors/menard-door-$p" && break
-    if [[ -r "/proc/$p/stat" ]]; then
-      p=$(sed 's/^.*) //' "/proc/$p/stat" | awk '{print $2}')
-    else
-      p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ')
-    fi
-  done
-  [[ -n "$file" && -r "$file" ]] && mine "$file" || return 1
+door_in() {
+  local file=$1
+  [[ -r "$file" ]] && mine "$file" || return 1
   door_port=$(head -n1 "$file")
   [[ "$door_port" =~ ^[0-9]+$ ]] || return 1
   # another checkout's server (the installed plugin's, for a dev checkout run from a project) would
@@ -113,40 +102,125 @@ find_door() {
   door_token=$(sed -n 3p "$file")
   [[ -n "$door_token" ]]
 }
-
-# `mcp --hooks` is a relay into the session's MCP server, which serves the hooks in a session of
-# their own (Menard.MCP.Socket): one VM for the session, not two. It waits for that server's door
-# while the server is starting, a sibling of this process under the harness; with none, or no door
-# within 90 s, it is a server of its own, below.
-mcp_sibling() {
-  ps -A -ww -o ppid=,args= 2>/dev/null |
-    awk -v p="$PPID" -v root="$PWD/" '$1 == p && / mcp$/ && index($0, root) { found = 1 } END { exit !found }'
+# The VM every session of this user and install shares, and its door menard-door-vm-KEY: KEY is the
+# install and the machine-wide settings it runs by, so a client whose settings differ gets its own.
+vm_key=$(printf '%s\n' "$PWD" "${CLAUDE_CONFIG_DIR:-}" "${MENARD_LSP:-}" "${MENARD_TOOL_PREFIX:-}" | cksum | cut -d' ' -f1)
+vm_door() { mine "$doors" && door_in "$doors/menard-door-vm-$vm_key"; }
+# A verb's: the door of its session's server, by the session's id or the harness's PID (an
+# ancestor's) where a server of the session's own runs, else the shared VM's.
+find_door() {
+  local p=$PPID
+  mine "$doors" || return 1
+  [[ -n "${CLAUDE_CODE_SESSION_ID:-}" ]] && door_in "$doors/menard-door-$CLAUDE_CODE_SESSION_ID" && return 0
+  while [[ -n "$p" && "$p" -gt 1 ]]; do
+    door_in "$doors/menard-door-$p" && return 0
+    if [[ -r "/proc/$p/stat" ]]; then
+      p=$(sed 's/^.*) //' "/proc/$p/stat" | awk '{print $2}')
+    else
+      p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ')
+    fi
+  done
+  vm_door
 }
-relay() {
-  local greeting reader writer
+
+# `mcp` and `mcp --hooks` are relays into the shared VM (Menard.MCP.Socket), each connection an MCP
+# session of its own there; with no VM within 60 s, a server of their own, below. The relay outlives
+# the VM: when its connection closes and the client is still there, it starts the VM again and
+# replays the client's `initialize`, whose answer the client has had. A call in flight is lost.
+is_init=0
+[[ "$mcp_first_line" == *'"method":"initialize"'* ]] && is_init=1
+# Started detached, so it outlives the client that started it, with no session's env: what a
+# session says of itself, it says in its hello. One relay starts it, the others wait on its door.
+start_vm() {
+  local lock="$doors/menard-vm-$vm_key.starting" bin="$PWD/bin/menard" detach=() how=()
+  ((frozen)) && how=(--frozen)
+  mkdir -p "$doors" && chmod 700 "$doors" && mine "$doors" || return 1
+  # a starter that died leaves its lock: past a minute it is anyone's
+  [[ -n "$(find "$lock" -maxdepth 0 -mmin +1 2>/dev/null)" ]] && rmdir "$lock" 2>/dev/null
+  mkdir "$lock" 2>/dev/null || return 0
+  command -v setsid >/dev/null 2>&1 && detach=(setsid)
+  (
+    cd / &&
+      exec env -u CLAUDE_CODE_SESSION_ID -u MENARD_ROOT -u CLAUDE_ENV_FILE -u CLAUDE_PROJECT_DIR \
+        -u MENARD_HOOK_COMPILE -u MENARD_CWD -u MISE_ORIGINAL_CWD ${detach[@]+"${detach[@]}"} \
+        "$bin" ${how[@]+"${how[@]}"} mcp --shared "$vm_key" </dev/null >/dev/null 2>"$doors/menard-vm-$vm_key.log"
+  ) &
+  # not the relay's job: its death is no word on the client's stderr
+  disown
+}
+# fd 3 to the VM, its hello said: the session's env as NAME=VALUE, then, on a reconnect, the
+# client's `initialize` again with its answer dropped, and the notification that ends the handshake
+hello() {
+  local again=$1 greeting name pairs=()
   connect "$door_port" 2>/dev/null || return 1
   IFS= read -r -t 5 greeting <&3 && [[ "$greeting" == menard ]] || { exec 3<&-; return 1; }
-  printf '%s\0' "$door_token" "$MENARD_CWD" hooks 0 0 >&3 || { exec 3<&-; return 1; }
-  [[ -n "$mcp_first_line" && "$answered_init" == 0 ]] && printf '%s\n' "$mcp_first_line" >&3
-  # the client gone closes the socket whole, so the session ends; the server gone ends the relay.
-  # A background job's stdin is /dev/null unless it is said.
-  exec 4<&0
-  cat <&3 &
-  reader=$!
-  { cat <&4 >&3; kill "$reader" 2>/dev/null; } &
-  writer=$!
-  exec 3<&- 4<&-
-  wait "$reader" || true
-  pkill -P "$writer" 2>/dev/null || true
-  kill "$writer" 2>/dev/null || true
-  exit 0
+  MENARD_ROOT=${MENARD_ROOT:-$MENARD_CWD}
+  for name in CLAUDE_CODE_SESSION_ID MENARD_ROOT CLAUDE_ENV_FILE CLAUDE_PROJECT_DIR MENARD_HOOK_COMPILE; do
+    [[ -n "${!name:-}" ]] && pairs+=("$name=${!name}")
+  done
+  # and the harness's pid, which its hooks find the session by once its id changed (`/clear`)
+  pairs+=("MENARD_HARNESS_PID=$PPID")
+  printf '%s\0' "$door_token" "$MENARD_CWD" "$server" "${#pairs[@]}" ${pairs[@]+"${pairs[@]}"} 0 >&3 ||
+    { exec 3<&-; return 1; }
+  if ((is_init && (again || answered_init))); then
+    printf '%s\n' "$mcp_first_line" >&3
+    IFS= read -r -t 60 _ <&3 || { exec 3<&-; return 1; }
+    ((again)) && printf '%s\n' '{"jsonrpc":"2.0","method":"notifications/initialized"}' >&3
+  elif ((!again)) && [[ -n "$mcp_first_line" ]]; then
+    printf '%s\n' "$mcp_first_line" >&3
+  fi
+  return 0
 }
-if [[ "${1:-}" == mcp && "${2:-}" == --hooks ]]; then
-  until_s=$((SECONDS + 90))
-  while ((SECONDS < until_s)) && mcp_sibling; do
-    find_door && relay
+attach() {
+  local tries=0
+  until vm_door && hello "$1"; do
+    ((tries++)) || start_vm
+    ((tries < 300)) || return 1
     sleep 0.2
   done
+  rmdir "$doors/menard-vm-$vm_key.starting" 2>/dev/null || true
+}
+# the harness stops a server by SIGINT, then SIGTERM: the relay's two cats hold the pipes and the
+# socket open past its own end
+# shellcheck disable=SC2329 # the trap's
+relay_stop() {
+  kill "$reader" "$writer" 2>/dev/null
+  exit 0
+}
+relay() {
+  local again=0 status
+  reader='' writer=''
+  attach 0 || return 1
+  trap relay_stop INT TERM HUP
+  # a background job's stdin is /dev/null unless it is said
+  exec 4<&0
+  while true; do
+    cat <&3 &
+    reader=$!
+    # the client gone: the writer ends the reader, and the socket closes whole. Killed, it kills its
+    # cat itself, so the relay's stop forks nothing: the harness's SIGKILL follows close behind
+    {
+      trap 'kill "$!" 2>/dev/null; exit 0' TERM
+      cat <&4 >&3 &
+      wait "$!" || true
+      kill "$reader" 2>/dev/null
+    } 2>/dev/null &
+    writer=$!
+    exec 3<&-
+    wait "$reader" && status=0 || status=$?
+    kill "$writer" 2>/dev/null || true
+    # reaped here, or bash says the job's "Terminated" on the client's stderr
+    wait "$writer" 2>/dev/null || true
+    # killed by the writer: the client is gone. Else the VM is (EOF, or a reset from its kill)
+    ((status > 128)) && exit 0
+    again=1
+    attach "$again" || exit 1
+  done
+}
+if [[ "${1:-}" == mcp && "${2:-}" != --shared && "${2:-}" != --help && "${2:-}" != -h ]]; then
+  server=mcp
+  [[ "${2:-}" == --hooks ]] && server=hooks
+  relay
 fi
 
 # deps/ as mix.lock has them. A fresh install has none: git carries neither deps/ nor _build, and

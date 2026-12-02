@@ -7,6 +7,7 @@ defmodule Menard.MCPReplacedTest do
   import Menard.Test.Checkout
 
   alias Menard.MCP.Reply
+  alias Menard.Test.SharedVM
 
   @moduletag timeout: 300_000
   @moduletag :tmp_dir
@@ -67,7 +68,8 @@ defmodule Menard.MCPReplacedTest do
           {~c"BIN", String.to_charlist(Path.join(copy, "bin/menard"))},
           {~c"ERR", String.to_charlist(stderr)},
           {~c"MIX_ENV", ~c"dev"},
-          {~c"MENARD_LOG_LEVEL", ~c"info"}
+          {~c"MENARD_LOG_LEVEL", ~c"info"},
+          {~c"TMPDIR", String.to_charlist(SharedVM.tmp!(Path.join(dir, "tmp")))}
         ]
       ])
 
@@ -119,6 +121,8 @@ defmodule Menard.MCPReplacedTest do
 
   defp start!(dir, install, project, config, mode \\ ["mcp"], env \\ []) do
     stderr = Path.join(dir, "stderr")
+    tmp = SharedVM.tmp!(Path.join(dir, "tmp"))
+    env = Enum.uniq_by(env ++ [{"TMPDIR", tmp}], &elem(&1, 0))
 
     port =
       Port.open({:spawn_executable, "/bin/sh"}, [
