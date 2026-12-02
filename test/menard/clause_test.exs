@@ -55,6 +55,34 @@ defmodule Menard.ClauseTest do
     assert Clause.delete_function(src, "f/1") == gone
   end
 
+  test "an attribute between a @doc and its def is the def's: delete takes both, insert_before goes above both" do
+    src = """
+    defmodule D do
+      @doc "f"
+      @trace level: :debug
+      def f(x), do: x
+
+      def g(x), do: x
+    end
+    """
+
+    gone = String.replace(src, "  @doc \"f\"\n  @trace level: :debug\n  def f(x), do: x\n\n", "")
+    assert Clause.delete(src, "f/1", "x") == gone
+    assert Clause.delete_function(src, "f/1") == gone
+
+    assert Clause.insert_before(src, "f/1", "x", "def e(x), do: x") ==
+             String.replace(src, "  @doc \"f\"\n", "  def e(x), do: x\n\n  @doc \"f\"\n")
+  end
+
+  test "an attribute over a def with no @doc above it may be the module's constant, and stays" do
+    for above <- ["", "  @dialyzer {:nowarn_function, f: 1}\n"] do
+      src =
+        "defmodule D do\n#{above}  @limit 3\n  def f(x), do: x + @limit\n\n  def g(x), do: x + @limit\nend\n"
+
+      assert Clause.delete(src, "f/1", "x") == String.replace(src, "  def f(x), do: x + @limit\n", "")
+    end
+  end
+
   test "insert_after then delete gives the file back when the clause is glued to what follows" do
     for src <- [
           "defmodule G do\n  def a(x), do: x\n  def b(x), do: x\nend\n",

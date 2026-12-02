@@ -1136,13 +1136,35 @@ defmodule Menard.Clause do
   end
 
   # The attributes attached above the statement that starts on `line`, nearest first: none when no
-  # statement of this module body starts there.
+  # statement of this module body starts there. An attribute this module does not know is the
+  # def's when one the compiler gives to the next def is above it (`@doc` over `@trace`): that
+  # @doc is no other def's. With none above, or only a `@dialyzer`, which names its functions
+  # from anywhere, it may be a constant the module reads, and stays.
   defp attached_above(statements, line) do
     case Enum.find_index(statements, &(start_line(&1) == line)) do
-      nil -> []
-      i -> statements |> Enum.take(i) |> Enum.reverse() |> Enum.take_while(&attached_attr?/1)
+      nil ->
+        []
+
+      i ->
+        above = statements |> Enum.take(i) |> Enum.reverse()
+        known = Enum.take_while(above, &attached_attr?/1)
+
+        between =
+          above
+          |> Enum.take_while(&(attached_attr?(&1) or attr_set?(&1)))
+          |> Enum.reverse()
+          |> Enum.drop_while(&(not def_bound?(&1)))
+          |> Enum.reverse()
+
+        Enum.max_by([known, between], &length/1)
     end
   end
+
+  defp attr_set?({:@, _meta, [{name, _inner, [_value]}]}) when is_atom(name), do: true
+  defp attr_set?(_node), do: false
+
+  defp def_bound?({:@, _meta, [{:dialyzer, _inner, _args}]}), do: false
+  defp def_bound?(node), do: attached_attr?(node)
 
   defp attached_attr?({:@, _meta, [{name, _inner, _args}]}) when is_atom(name), do: name in @attached
   # A Phoenix component's `attr`/`slot` declarations belong to the def below as its @doc does: a
