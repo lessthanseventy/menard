@@ -28,6 +28,7 @@ defmodule Menard.RunCredoTest do
   test "names the files credo left unparsed in its time limit" do
     out = """
     info: Some source files were not parsed in the time allotted:
+
         1) lib/a.ex
         2) lib/b.ex
     {"issues": []}

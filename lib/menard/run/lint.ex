@@ -55,11 +55,12 @@ defmodule Menard.Run.Lint do
     end)
   end
 
-  # credo prints this as an `info:` line and exits 0: a file it never read passes
+  # credo prints this as an `info:` line and exits 0: a file it never read passes. Its header ends in
+  # "\n" and goes out through IO.puts, so a blank line comes before the numbered list
   @doc "A failure for each file credo's output says it left unparsed in its time limit."
   @spec unparsed(String.t()) :: [Run.issue()]
   def unparsed(out) do
-    case Regex.run(~r/not parsed in the time allotted:\n((?:[ \t]*\d+\) [^\n]+\n?)+)/, out) do
+    case Regex.run(~r/not parsed in the time allotted:\s*\n((?:[ \t]*\d+\) [^\n]+\n?)+)/, out) do
       [_, list] ->
         for [_, file] <- Regex.scan(~r/^[ \t]*\d+\) (\S.*?)\s*$/m, list) do
           %{
