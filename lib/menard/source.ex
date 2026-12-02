@@ -559,12 +559,26 @@ defmodule Menard.Source do
   defp copy_metas(ast, metas) do
     {same, rest} =
       Macro.prewalk(ast, metas, fn
-        {form, meta, args}, [next | rest] when is_list(meta) -> {{form, next, args}, rest}
+        {form, meta, args}, [next | rest] when is_list(meta) -> {{form, own_comments(next, meta), args}, rest}
         {_form, meta, _args} = node, [] when is_list(meta) -> {node, :short}
         node, rest -> {node, rest}
       end)
 
     if rest == [], do: {:ok, same}, else: :error
+  end
+
+  # The cut parse's comments have cut text (`# café ❤️` lost its marks): a reprint of the node wrote
+  # it. Each comment keeps the cut parse's place and its own words.
+  defp own_comments(cut, meta) do
+    Enum.reduce([:leading_comments, :trailing_comments], cut, fn key, acc ->
+      case {acc[key], meta[key]} do
+        {[_ | _] = cuts, [_ | _] = own} when length(cuts) == length(own) ->
+          Keyword.put(acc, key, Enum.zip_with(cuts, own, &%{&1 | text: &2.text}))
+
+        _ ->
+          acc
+      end
+    end)
   end
 
   defp patch_lf(source, patches),

@@ -26,4 +26,10 @@ defmodule Menard.NfdColumnsTest do
       assert verb.(nfd(source)) == nfd(want)
     end
   end
+
+  test "a comment keeps its own text when the columns are moved" do
+    comment = "# #{@nfd} ❤️"
+    {:ok, ast} = Menard.Source.quoted("x = \"#{@nfd}\"\n#{comment}\ny = 1\n")
+    assert Menard.Source.render(ast) =~ comment
+  end
 end
