@@ -18,22 +18,22 @@ defmodule Menard.Test.Identity do
   `:formatted` (different bytes that format the same), `:changed` (a miss), `:refused`, or
   `:skipped` (a move that carried something along, which a move back does not undo).
   """
-  def run(source, check) do
+  def run(source, check, opts \\ []) do
     formatted = formatted(source)
-    for {label, out} <- outs(source, check), do: {label, outcome(out, source, formatted)}
+    for {label, out} <- outs(source, check, opts), do: {label, outcome(out, source, formatted)}
   end
 
   @doc "The edits of `check` that changed the file, each with the hunks it changed: what a miss was."
   def changes(source, check) do
     formatted = formatted(source)
 
-    for {label, out} <- outs(source, check),
+    for {label, out} <- outs(source, check, []),
         outcome(out, source, formatted) == :changed,
         do: {label, Menard.Diff.hunks(source, out)}
   end
 
   @doc "The edits of `check` that changed the file."
-  def misses(source, check), do: for({label, :changed} <- run(source, check), do: label)
+  def misses(source, check, opts \\ []), do: for({label, :changed} <- run(source, check, opts), do: label)
 
   # A refusal is not a miss (an ambiguous head, a name two modules share); a changed file is.
   # Bytes first — formatting both sides is the slow part, and most writes are byte-identical. The
@@ -321,9 +321,12 @@ defmodule Menard.Test.Identity do
   # Every edit made, in parallel: each parses the whole source (clause.ex's stmt check is 573 of
   # them: 44 s at load 21, one after another). The outcome stays in this process, whose cache of
   # the source's own format is the slow part a task of its own would remake per edit.
-  defp outs(source, check) do
+  defp outs(source, check, opts) do
+    every = Keyword.get(opts, :every, 1)
+
     source
     |> edits(check)
+    |> Enum.take_every(every)
     |> Task.async_stream(fn {label, edit} -> {label, edit.()} end, ordered: true, timeout: :infinity)
     |> Enum.map(fn {:ok, made} -> made end)
   end
