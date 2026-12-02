@@ -6,9 +6,10 @@ defmodule Menard.Hook.Pulse do
   menard knows nothing of tickets: a reader finds the session by its record's pane.
   """
 
+  alias Menard.Verbs.Noun
+
   @keep 100
   @cap 64 * 1024
-  @writes ~w(edit write rename clause stmt directive attr block module deps)
 
   @doc "The sessions directory: `config :menard, :pulse_dir`, else `$XDG_RUNTIME_DIR/sessions`, or nil."
   @spec dir() :: String.t() | nil
@@ -62,7 +63,7 @@ defmodule Menard.Hook.Pulse do
   defp event(%{tool: "mcp__plugin_menard_menard__" <> noun} = hook, _answer) do
     cond do
       noun == "run" and hook.input["verb"] in ~w(test check) -> ran(text(hook.reply))
-      noun in @writes and hook.input["verb"] not in ~w(get list refs) -> edited(written(hook.input))
+      noun in Noun.writing() and hook.input["verb"] not in ~w(get list refs) -> edited(written(hook.input))
       true -> nil
     end
   end
