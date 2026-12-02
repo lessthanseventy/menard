@@ -417,6 +417,8 @@ defmodule Menard.Lang do
     end)
   end
 
+  # A body with a template's markers (`{{`, `{%`, `<%`) is not JavaScript until its server has
+  # filled it in, so it is skipped.
   defp inline_scripts(html) do
     for [{start, _}, {attrs_at, attrs_len}, {body_at, body_len}] <-
           Regex.scan(~r/<script\b([^>]*)>(.*?)<\/script\s*>/is, html, return: :index),
@@ -428,8 +430,7 @@ defmodule Menard.Lang do
   end
 
   # a classic script runs sloppy, a module strict: `:classic` is parsed as script, `:module` as module.
-  # A script with a `src`, or of another type, is no inline JavaScript. A body with a template's
-  # markers is not JavaScript until its server has filled it in.
+  # A script with a `src`, or of another type, is no inline JavaScript.
   defp script_kind(attrs) do
     if attrs =~ ~r/\ssrc\s*=/i do
       nil

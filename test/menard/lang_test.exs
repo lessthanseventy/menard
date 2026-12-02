@@ -46,7 +46,7 @@ defmodule Menard.LangTest do
 
     assert why =~ "a.html: with these edits it is not parseable"
     assert why =~ "a.html:8"
-    refute why =~ "a.html.js"
+    refute why =~ ~r/a\.html\.c?js/
     assert File.read!(Path.join(dir, "a.html")) == @page
   end
 
