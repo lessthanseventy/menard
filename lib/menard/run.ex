@@ -83,7 +83,8 @@ defmodule Menard.Run do
 
   @doc """
   The reply as both doors print it: what a reader looks for, nothing it has to filter out. Green,
-  `ok` and the counts; red, the failures and the seed that reproduces them. `ok`, `failures`
+  `ok` and the counts; red, the failures and the seed that reproduces them. Either way the `log`,
+  so a green that looks wrong can be searched. `ok`, `failures`
   and `v`, the version of this shape, are always there, so every reply is the same shape. A tail stays only where it is the answer: a
   verb with no counts (`check`, `compile`), or a failure nothing parsed.
   """
@@ -99,7 +100,6 @@ defmodule Menard.Run do
       {:skipped, 0} -> true
       {:excluded, 0} -> true
       {:exit, _} -> ok
-      {:log, _} -> ok
       {:seed, _} -> ok
       {:runs, runs} -> runs <= 1
       {:tail, _} -> (ok and result[:tests] != nil) or result[:failures] not in [nil, []]

@@ -147,7 +147,7 @@ defmodule Menard.RunHostTest do
     assert result.fetched == ["dep"]
   end
 
-  test "a red run keeps its whole output in a log and names it; a green one names none", %{tmp_dir: dir} do
+  test "a run keeps its whole output in a log and names it, green or red", %{tmp_dir: dir} do
     # a host's rule: run once, read the log; never run again with another grep to see more
     Host.mix_project(dir, :logged)
 
@@ -163,7 +163,7 @@ defmodule Menard.RunHostTest do
     File.write!(test, "defmodule LoggedTest do\n  use ExUnit.Case\n  test \"one\", do: assert(1 == 1)\nend\n")
     green = Menard.Run.lean(Menard.Run.result(dir, "test", [], []))
     assert green.ok
-    refute Map.has_key?(green, :log)
+    assert File.read!(green.log) =~ "Result: 1 passed"
   end
 
   test "a run past its deadline kills the host's mix and says what it was doing", %{tmp_dir: dir} do

@@ -862,7 +862,7 @@ defmodule Menard.RunTest do
     end
     """)
 
-    assert dir |> Menard.Run.result("test", []) |> Run.lean() |> Map.delete(:waited_s) == %{
+    assert dir |> Menard.Run.result("test", []) |> Run.lean() |> Map.drop([:waited_s, :log]) == %{
              ok: true,
              v: 1,
              failures: [],
@@ -952,14 +952,15 @@ defmodule Menard.RunTest do
     assert message =~ "no test ran"
     assert message =~ "--include slow"
 
-    assert dir |> Run.result("test", ["test/fast_test.exs"]) |> Run.lean() |> Map.delete(:waited_s) == %{
-             ok: true,
-             failures: [],
-             v: 1,
-             tests: 1,
-             failed: 0,
-             excluded: 1
-           }
+    assert dir |> Run.result("test", ["test/fast_test.exs"]) |> Run.lean() |> Map.drop([:waited_s, :log]) ==
+             %{
+               ok: true,
+               failures: [],
+               v: 1,
+               tests: 1,
+               failed: 0,
+               excluded: 1
+             }
   end
 
   test "run test FILE:LINE names the test the line ran, green as red", %{tmp_dir: dir} do
@@ -1025,14 +1026,15 @@ defmodule Menard.RunTest do
       "defmodule TwoTest do\n  use ExUnit.Case\n\n  test \"one\", do: :ok\n\n  test \"two\", do: :ok\nend\n"
     )
 
-    assert dir |> Run.result("test", ["test/two_test.exs:4"]) |> Run.lean() |> Map.delete(:waited_s) == %{
-             ok: true,
-             failures: [],
-             v: 1,
-             tests: 1,
-             failed: 0,
-             ran: [%{name: "one", at: "test/two_test.exs:4"}]
-           }
+    assert dir |> Run.result("test", ["test/two_test.exs:4"]) |> Run.lean() |> Map.drop([:waited_s, :log]) ==
+             %{
+               ok: true,
+               failures: [],
+               v: 1,
+               tests: 1,
+               failed: 0,
+               ran: [%{name: "one", at: "test/two_test.exs:4"}]
+             }
   end
 
   test "past the first few failures, each is where and what: the log has the rest" do
