@@ -339,10 +339,24 @@ defmodule Menard.RunCheckTest do
     lock = Path.join(dir, "_build/.menard-check.lock")
     File.mkdir_p!(Path.dirname(lock))
 
-    holder = Port.open({:spawn, "sleep 3"}, [])
+    release = Path.join(dir, "release")
+    holder = Port.open({:spawn, "sh -c 'while [ ! -e #{release} ]; do sleep 0.05; done'"}, [])
     {:os_pid, pid} = Port.info(holder, :os_pid)
     File.write!(lock, to_string(pid))
-    assert %{ok: true, waited: waited} = Run.result(dir, "test", [])
-    assert waited >= 2
+
+    run = Task.async(fn -> Run.result(dir, "test", []) end)
+    assert polling?(run.pid, 500), "the run never waited on the lock"
+    File.write!(release, "")
+
+    assert %{ok: true, waited: waited} = Task.await(run, 60_000)
+    assert waited >= 1
+  end
+
+  # asleep between two polls of the lock: it has met the holder and is waiting on it
+  defp polling?(_pid, 0), do: false
+
+  defp polling?(pid, tries) do
+    match?({:current_function, {Process, :sleep, 1}}, Process.info(pid, :current_function)) or
+      (Process.sleep(20) == :ok and polling?(pid, tries - 1))
   end
 end
