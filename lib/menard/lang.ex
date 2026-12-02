@@ -33,6 +33,9 @@ defmodule Menard.Lang do
     lint: [~w(biome lint --colors=off --reporter=json FILE)]
   }
 
+  # An HTML file's check is its inline scripts', each parsed as the JS file it would be (`parse/2`).
+  @html %{@biome | format: [], lint: []}
+
   # -f: no startup file is read to check another's syntax; the file by name, for its line numbers
   @zsh %{parse: ~w(zsh -f -n /dev/stdin), format: [], lint: []}
 
@@ -123,6 +126,8 @@ defmodule Menard.Lang do
     ".tsx" => @biome,
     ".mts" => @biome,
     ".cts" => @biome,
+    ".html" => @html,
+    ".htm" => @html,
     ".js" => @biome,
     ".jsx" => @biome,
     ".mjs" => @biome,
@@ -156,13 +161,9 @@ defmodule Menard.Lang do
   @doc "`:ok`, or why `code` is not written to `file`: it does not parse."
   @spec parse(String.t(), String.t()) :: :ok | {:error, String.t()}
   def parse(file, code) do
-    with %{parse: argv} = row <- row(file, code),
-         {out, status} when status != 0 <- tool(argv, file, parsed_as(file, code), ~s(2>&1 >/dev/null)),
-         true <- out =~ Map.get(row, :syntax, ~r//) do
-      {:error, "not parseable: #{String.trim(out)}"}
-    else
-      _ -> :ok
-    end
+    if Path.extname(file) in [".html", ".htm"],
+      do: parse_scripts(file, code),
+      else: parse_code(file, code)
   end
 
   @doc "`code` through `file`'s formatter, or as it is: the file is not in its style at HEAD."
@@ -398,5 +399,51 @@ defmodule Menard.Lang do
         "async function workflow() {" <>
           String.replace(code, "export const meta", "const meta", global: false) <> "\n}\n",
       else: code
+  end
+
+  # Each script on its own, as its own file, under the lines it has in the HTML: biome's line
+  # numbers are then the HTML file's. A script with a `src`, or a type that is no JavaScript (JSON,
+  # a template), is not parsed.
+  defp parse_scripts(file, html) do
+    js = Path.rootname(file) <> ".html.js"
+
+    Enum.find_value(inline_scripts(html), :ok, fn {line, script} ->
+      case parse_code(js, String.duplicate("\n", line - 1) <> script) do
+        :ok -> nil
+        refused -> refused
+      end
+    end)
+  end
+
+  defp inline_scripts(html) do
+    for [{start, _}, {attrs_at, attrs_len}, {body_at, body_len}] <-
+          Regex.scan(~r/<script\b([^>]*)>(.*?)<\/script\s*>/is, html, return: :index),
+        javascript?(binary_part(html, attrs_at, attrs_len)),
+        do:
+          {line_at(html, start) + count_newlines(html, start, body_at - start),
+           binary_part(html, body_at, body_len)}
+  end
+
+  defp javascript?(attrs) do
+    not (attrs =~ ~r/\ssrc\s*=/i) and
+      case Regex.run(~r/\stype\s*=\s*["']?([^\s"'>]*)/i, attrs) do
+        nil -> true
+        [_, type] -> String.downcase(type) in ["", "module", "text/javascript", "application/javascript"]
+      end
+  end
+
+  defp line_at(html, offset), do: 1 + count_newlines(html, 0, offset)
+
+  defp count_newlines(html, from, len),
+    do: html |> binary_part(from, len) |> :binary.matches("\n") |> length()
+
+  defp parse_code(file, code) do
+    with %{parse: argv} = row <- row(file, code),
+         {out, status} when status != 0 <- tool(argv, file, parsed_as(file, code), ~s(2>&1 >/dev/null)),
+         true <- out =~ Map.get(row, :syntax, ~r//) do
+      {:error, "not parseable: #{String.trim(out)}"}
+    else
+      _ -> :ok
+    end
   end
 end

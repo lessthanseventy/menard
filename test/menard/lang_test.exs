@@ -11,6 +11,21 @@ defmodule Menard.LangTest do
   @messy "if true; then\n      echo hi\nfi\n"
   @tidy "if true; then\n\techo hi\nfi\n"
 
+  @page """
+  <html>
+  <body>
+  <script src="a.js"></script>
+  <script type="application/json">{"a": 1 "b": 2}</script>
+  <script>
+  const rows = [
+    {a: 1},
+    {a: 2},
+  ];
+  </script>
+  </body>
+  </html>
+  """
+
   defp repo(dir, files) do
     for {name, code} <- files, do: File.write!(Path.join(dir, name), code)
 
@@ -22,6 +37,23 @@ defmodule Menard.LangTest do
 
   defp git(dir, args), do: {_, 0} = System.cmd("git", ["-C", dir | args], stderr_to_stdout: true)
   defp edit(dir, edits), do: Verbs.call(Verbs.Edit, %{root: dir, edits: edits})
+
+  test "an HTML page whose inline script does not parse is refused, naming the HTML's line", %{tmp_dir: dir} do
+    repo(dir, [{"a.html", @page}])
+
+    assert {:error, why} =
+             edit(dir, [%{file: "a.html", old: "{a: 1},\n", new: "{a: 1}\n"}])
+
+    assert why =~ "a.html: with these edits it is not parseable"
+    assert why =~ "a.html.js:8"
+    assert File.read!(Path.join(dir, "a.html")) == @page
+  end
+
+  test "an HTML page with a JSON script, a src script and a good script is written", %{tmp_dir: dir} do
+    repo(dir, [{"a.html", @page}])
+
+    assert {:ok, _} = edit(dir, [%{file: "a.html", old: "{a: 2},", new: "{a: 3},"}])
+  end
 
   test "shell that does not parse is refused, and nothing is written", %{tmp_dir: dir} do
     repo(dir, [{"a.sh", @tidy}])
