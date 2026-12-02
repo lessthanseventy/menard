@@ -1086,6 +1086,14 @@ defmodule Menard.RunTest do
     assert cut.right == "1"
   end
 
+  test "a non-ASCII message over 2,000 bytes but within 2,000 characters is not cut" do
+    text = String.duplicate("é", 1_500)
+    failure = %{kind: "test", name: "t", at: "test/a_test.exs:1", message: text, left: "1", right: "2"}
+
+    assert %{failures: [out]} = Run.lean(%{ok: false, exit: 2, failures: [failure], log: "/l"})
+    assert out.message == text
+  end
+
   @tag :tmp_dir
   test "run test --slowest-modules N answers with the N test files that took longest, their tests counted", %{
     tmp_dir: dir

@@ -405,9 +405,8 @@ defmodule Menard.Run do
   # an inspected value of pages (the map a KeyError missed in) is its start: the log has it whole
   defp cut(failure) do
     Map.new(failure, fn
-      {key, text} when key in [:message, :left, :right] and is_binary(text) and byte_size(text) > @page ->
-        more = String.length(text) - @page
-        {key, String.slice(text, 0, @page) <> "\n… #{more} more characters, in the log"}
+      {key, text} when key in [:message, :left, :right] and is_binary(text) ->
+        {key, cut_to(text, @page)}
 
       pair ->
         pair
