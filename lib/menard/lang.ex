@@ -467,9 +467,10 @@ defmodule Menard.Lang do
   end
 
   # biome reports every token after the first error as one more `FILE:L:C parse ━━━` diagnostic,
-  # each with its frames: the first is the cause, the rest are counted
+  # each with its frames: the first is the cause, the rest are counted. A header's path may hold a
+  # space; a frame line starts with one, so it is never taken for a header
   defp first_error(out) do
-    case Regex.split(~r/^(?=\S+:\d+:\d+ parse )/m, out, trim: true) do
+    case Regex.split(~r/^(?=\S.*:\d+:\d+ parse )/m, out, trim: true) do
       [first, _ | _] = all ->
         n = length(all) - 1
 
