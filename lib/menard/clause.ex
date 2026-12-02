@@ -292,7 +292,9 @@ defmodule Menard.Clause do
       |> merge_spans()
       |> Enum.map(&{&1, []})
 
-    edits = drops ++ Enum.map(kept, &{&1, String.split(Map.fetch!(replace, &1), "\n")})
+    edits =
+      drops ++
+        Enum.map(kept, fn {_a, b} = span -> {span, ended_as(Map.fetch!(replace, span), Enum.at(lines, b))} end)
 
     edits
     |> Enum.sort_by(fn {{a, _b}, _text} -> a end, :desc)
@@ -426,7 +428,14 @@ defmodule Menard.Clause do
     lines = String.split(source, "\n")
     {before, rest} = Enum.split(lines, line - 1)
 
-    Enum.join(before ++ [text] ++ rest, "\n")
+    Enum.join(before ++ ended_as(text, List.first(rest) || List.last(before)) ++ rest, "\n")
+  end
+
+  # the lines of `text`, each ending as `line` does: split on "\n", a CRLF file's lines keep their
+  # "\r", and text written among them without one leaves a file of both endings
+  defp ended_as(text, line) do
+    cr = if is_binary(line) and String.ends_with?(line, "\r"), do: "\r", else: ""
+    text |> String.split("\n") |> Enum.map(&(String.trim_trailing(&1, "\r") <> cr))
   end
 
   # When the replacement carries its own leading comment, the range grows upward to swallow the
@@ -448,7 +457,7 @@ defmodule Menard.Clause do
   defp replace_line_range(source, a, b, text) do
     lines = String.split(source, "\n")
 
-    (Enum.take(lines, a - 1) ++ [text] ++ Enum.drop(lines, b))
+    (Enum.take(lines, a - 1) ++ ended_as(text, Enum.at(lines, b - 1)) ++ Enum.drop(lines, b))
     |> Enum.join("\n")
   end
 
