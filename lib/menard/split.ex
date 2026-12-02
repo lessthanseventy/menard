@@ -25,9 +25,10 @@ defmodule Menard.Split do
   leaves a `defdelegate` for each public function moved, so the source keeps its API; `root:` is
   where the calls left behind are looked for, without it; `format_as:` is `Menard.Move.run/4`'s.
 
-  Returns `{:ok, reply}`: `modules`, each entry's `to`, `version` and what `Menard.Move` said of
-  it (`created`, `moved`, `carried`, `published`, `unresolved`, `left`, `unformatted`, …), and the source's
-  `file` and `version`. No stages: what moved is what was there, and the new files are it.
+  Returns `{:ok, reply}`: `changed`, each new module's file and then the source, with its version
+  and stages (the source's are every move's, in the order made), and `modules`, each entry's `to`
+  and what `Menard.Move` said of it: `moved`, `carried`, `published`, `left` and `cycle` always,
+  the rest (`created`, `unresolved`, `undocumented`, …) where there is any.
   """
   @spec run(String.t(), [entry()], keyword()) :: {:ok, map()} | {:error, String.t()}
   def run(file, plan, opts \\ []) do
@@ -39,13 +40,21 @@ defmodule Menard.Split do
     end
   end
 
-  defp done({:ok, modules}, file, plan, _before) do
+  defp done({:ok, moves}, file, plan, _before) do
+    froms = for %{changed: [_to, from]} <- moves, do: from
+
+    source =
+      froms
+      |> List.last()
+      |> Map.put(:stages, Enum.flat_map(froms, & &1.stages))
+      |> unformatted(Enum.find_value(froms, & &1[:unformatted]))
+
     {:ok,
      %{
        did: did(file, plan),
-       file: file,
-       version: List.last(modules).from,
-       modules: Enum.map(modules, &Map.delete(&1, :from))
+       changed: for(%{changed: [to, _from]} <- moves, do: to) ++ [source],
+       modules: Enum.map(moves, &lean/1),
+       note: hd(moves).note
      }}
   end
 
@@ -82,24 +91,24 @@ defmodule Menard.Split do
       move = if done == [], do: move ++ Keyword.take(opts, [:version, :force]), else: move
 
       case Move.run(file, entry.to, entry.functions, move) do
-        {:ok, moved} -> {:cont, {:ok, done ++ [lean(moved)]}}
+        {:ok, moved} -> {:cont, {:ok, done ++ [moved]}}
         {:error, reason} -> {:halt, {:error, entry, reason}}
       end
     end)
   end
 
-  # each file's reply is its path and version: the stages of a move are the functions themselves
-  defp lean(%{to: to, from: from} = moved) do
+  # a move of the split: its file is in `changed`, and what every move says is said empty or not
+  defp lean(%{changed: [to, _from]} = moved) do
     moved
-    |> Map.drop([:to, :from])
+    |> Map.drop([:changed, :note])
     |> Map.reject(fn {_key, value} -> value in [nil, []] end)
-    |> Map.merge(%{to: to.file, version: to.version, moved: moved.moved, from: from.version})
-    |> unformatted(to[:unformatted] || from[:unformatted])
+    |> Map.merge(Map.take(moved, [:moved, :carried, :published, :left, :cycle]))
+    |> Map.put(:to, to.file)
   end
 
-  # written but not formatted is an answer the agent has to see, here as in every write
-  defp unformatted(module, nil), do: module
-  defp unformatted(module, reason), do: Map.put(module, :unformatted, reason)
+  # one move's write left unformatted leaves the source so, whatever the later ones said
+  defp unformatted(source, nil), do: source
+  defp unformatted(source, reason), do: Map.put(source, :unformatted, reason)
 
   defp restore(before) do
     for {file, was} <- before do

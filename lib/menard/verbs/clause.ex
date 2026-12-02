@@ -34,8 +34,9 @@ defmodule Menard.Verbs.Clause do
         they need comes along: private helpers, attributes, alias/import/require lines. `delegate: true`
         leaves a `defdelegate` for each public one, so callers keep working; `public: true` makes each
         moved function public in its new module (helpers into test/support). A missing file is created
-        (`as` names its module, `moduledoc` its doc). The reply says what moved, what came along and
-        what is left to fix; `undocumented` names the destination module where it has no
+        (`as` names its module, `moduledoc` its doc). The reply says what moved, what came along
+        (`carried`), what was made public (`published`), each call left to fix (`left`) and whether
+        the two modules now need each other (`cycle`), each there empty or not; `undocumented` names the destination module where it has no
         `@moduledoc` ("Mod (moduledoc)") and each function it made public that has no `@doc` or
         `@spec` yet.
       - `split`: a module into several in ONE call. `plan` is a list, one `{to, functions, as?,
@@ -208,7 +209,7 @@ defmodule Menard.Verbs.Clause do
          {:ok, file} <- resolve(p.file, p),
          {:ok, source} <- read(file),
          out when is_binary(out) <- delete_all(source, names),
-         {:ok, reply} <-
+         {:ok, write} <-
            Menard.write(
              file,
              out,
@@ -216,7 +217,7 @@ defmodule Menard.Verbs.Clause do
            ) do
       root = p[:root] || Menard.caller_dir()
       left = names |> Enum.flat_map(&Menard.Find.left(root, file, source, &1)) |> Enum.uniq()
-      {:ok, Map.put(reply, :left, left)}
+      {:ok, write.did |> wrote([write]) |> Map.put(:left, left)}
     end
   end
 

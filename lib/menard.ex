@@ -105,8 +105,9 @@ defmodule Menard do
 
   @doc """
   Write `content` to `file` through the staged pipeline: parse-check, format in-memory, diff each
-  stage, write the result. Returns `{:ok, reply}` where reply is `%{did, file, version, stages}` —
-  the LiveView reply (docs/live.md). `stages` has `:patch` (what the verb changed) and `:formatter`
+  stage, write the result. Returns `{:ok, reply}` where reply is `%{did, file, version, stages}`:
+  one file's part of the reply every writing verb gives (`Menard.Verbs.wrote/2`, docs/live.md).
+  `stages` has `:patch` (what the verb changed) and `:formatter`
   (what `mix format` changed after it), each as a list of `%{start, removed, added}` hunks.
 
   `did` is a human-readable one-liner (`opts[:did]`), `version` is `sha256:` + the hex digest of the

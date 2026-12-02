@@ -81,7 +81,7 @@ defmodule Menard.EditTest do
     assert {Path.basename(a), Path.basename(b)} == {"a.ex", "b.ex"}
     # what the caller wrote is not said back: what the formatter made of it is, where it made anything
     assert [%{stage: :formatter, hunks: [%{added: ["  def uno, do: 1"]}]}] = first.stages
-    refute is_map_key(second, :stages)
+    assert second.stages == []
   end
 
   test "a text that is not there refuses the whole call, and says which", %{tmp_dir: dir} do

@@ -36,12 +36,22 @@ defmodule Menard.Verbs.Write do
          {:ok, file} <- resolve(p.file, p) do
       did = "write #{Path.basename(file)}"
 
-      if File.exists?(file) and File.read!(file) == String.trim_trailing(p.code, "\n") <> "\n" do
-        {:ok, %{did: did, file: file, unchanged: true}}
-      else
-        File.mkdir_p!(Path.dirname(file))
-        Menard.write(file, p.code, [did: did] ++ stale(p))
-      end
+      content = String.trim_trailing(p.code, "\n") <> "\n"
+
+      if File.exists?(file) and File.read!(file) == content,
+        do:
+          {:ok,
+           %{
+             did: did,
+             unchanged: true,
+             changed: [%{file: file, version: Menard.remember(content), stages: []}]
+           }},
+        else: write(file, did, p)
     end
+  end
+
+  defp write(file, did, p) do
+    File.mkdir_p!(Path.dirname(file))
+    with {:ok, write} <- Menard.write(file, p.code, [did: did] ++ stale(p)), do: {:ok, wrote(did, [write])}
   end
 end

@@ -149,14 +149,25 @@ that moved. `unformatted` means written but not formatted, and says why. `moved`
 write laid out for you: a new clause beside its function's others, a new private function at its
 module's end, below the public ones. Write either where it is handy; it lands there.
 
-Pass the reply's `version` back on your next edit to that file. If another session changed it
-since, the edit is refused with the diff: re-read and redo it. `clause move` answers `{did,
-created, moved, carried, attributes, directives, unresolved, qualified, delegated, published, undocumented, left, to, from}`:
-`to` and `from` are each file's own reply, its `version` and stages; `created` is the new module's
-name when `to` did not exist; `carried` the helpers that came along; `published` the ones that stayed, made public (and a private function you named that what stays calls too: it goes, public, and the staying calls name it there); `undocumented` the destination module as `Mod (moduledoc)` where it has no `@moduledoc`, then each of those made public that still has no `@doc` or `@spec`: the next edit; `cycle`, only when the two modules now call each other, what to name in a move to end it; `unresolved` each call a `use`
-or an import without `only:` may answer, which is not copied: add the one it names. `rename` answers `{did, changed,
-unchanged, skipped}`: `changed` is each file's own reply, `unchanged` the count of files the name was not in, `skipped` each file it could not parse
-or write, with why. Both doors give one reply: the CLI prints the MCP tool's map as one JSON
+**Every write answers one shape**: `did`, what it did in a line, and `changed`, a list for one
+file as for many, each entry a `file` with its `version` and `stages`, and what else was said of
+that file (`moved`, `lint`, `unformatted`). There is no `file` or `version` at the top:
+
+    {"did": "replace total/1 `cart` in cart.ex",
+     "changed": [{"file": "lib/shop/cart.ex", "version": "sha256:3f2a…", "stages": [{"stage": "patch", "hunks": […]}]}]}
+
+Pass a file's `version`, from its entry in `changed`, back on your next edit to that file. If
+another session changed it since, the edit is refused with the diff: re-read and redo it. An
+`edit`'s `stages` leave out the patch, which is your own text, and are empty where the formatter
+changed nothing; a `write` that changed nothing answers `unchanged: true` with the file's entry.
+
+`clause move` answers `{did, created, moved, carried, attributes, directives, unresolved, qualified, delegated, published, undocumented, left, cycle, changed, note}`:
+`changed` is the destination, then the source; `carried`, `published`, `left` and `cycle` are there on every move (`block move` too), empty or not; `created` is the new module's
+name when `to` did not exist; `carried` the helpers that came along; `published` the ones that stayed, made public (and a private function you named that what stays calls too: it goes, public, and the staying calls name it there); `undocumented` the destination module as `Mod (moduledoc)` where it has no `@moduledoc`, then each of those made public that still has no `@doc` or `@spec`: the next edit; `cycle`, null unless the two modules now call each other, what to name in a move to end it; `unresolved` each call a `use`
+or an import without `only:` may answer, which is not copied: add the one it names. `clause split` answers `{did, changed, modules}`:
+`changed` is each new module's file, then the source, and `modules` is each move's own report, its `to` the file. `rename` answers `{did, changed,
+unchanged, skipped}`: `unchanged` is the count of files the name was not in, `skipped` each file it could not parse
+or write, with why. `find` answers `hits`, capped near 12,000 characters, and `cut`, how many the cap left out: name fewer files. Both doors give one reply: the CLI prints the MCP tool's map as one JSON
 line, and a refusal is the same sentence at either.
 
 ## Done

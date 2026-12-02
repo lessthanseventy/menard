@@ -477,14 +477,14 @@ defmodule Menard.Edit do
   end
 
   # The patch is what the caller wrote, to the letter: said back, a reply was the call over again.
-  # What is news is what came after it, the formatter's changes and the plugins', and only where
-  # there were any.
+  # What is news is what came after it, the formatter's changes and the plugins': `stages` holds
+  # those alone, and is empty where there were none.
   defp lean(reply) do
     after_it = for %{stage: stage, hunks: [_ | _]} = s <- reply.stages, stage != :patch, do: s
 
     reply
     |> Map.take([:file, :version, :unformatted, :moved, :lint, :skipped])
-    |> Map.merge(if(after_it == [], do: %{}, else: %{stages: after_it}))
+    |> Map.put(:stages, after_it)
   end
 
   defp restore(files, before, made) do

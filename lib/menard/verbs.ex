@@ -102,15 +102,32 @@ defmodule Menard.Verbs do
   @doc """
   The pipeline every writing verb is: `params.file` resolved and read, `change.(source)` (the new
   source, or `{:error, reason}`), written through `Menard.write/3` under the `version` and `force`
-  the params carry, and the staged reply, its `did` from `did.(file)`.
+  the params carry, and the reply every write gives (`wrote/2`), its `did` from `did.(file)`.
   """
   @spec edit(params(), (String.t() -> String.t()), (String.t() -> String.t() | {:error, String.t()})) ::
           result()
   def edit(params, did, change) do
     with {:ok, file} <- resolve(params.file, params),
          {:ok, source} <- read(file),
-         out when is_binary(out) <- change.(source) do
-      Menard.write(file, out, [did: did.(Path.basename(file))] ++ stale(params))
+         out when is_binary(out) <- change.(source),
+         {:ok, write} <- Menard.write(file, out, [did: did.(Path.basename(file))] ++ stale(params)) do
+      {:ok, wrote(write.did, [write])}
+    end
+  end
+
+  @doc """
+  What every writing verb answers, from each file's own write (`Menard.write/3`'s reply): `did`, and
+  `changed`, a list for one file as for many, each entry the `file` with its `version`, its
+  `stages` and what else was said of that file (`moved`, `lint`, `unformatted`). One rule, so a
+  reader that is a program never asks which shape it holds.
+  """
+  @spec wrote(String.t(), [map()]) :: map()
+  def wrote(did, writes) do
+    reply = %{did: did, changed: Enum.map(writes, &Map.drop(&1, [:did, :note]))}
+
+    case Enum.find_value(writes, & &1[:note]) do
+      nil -> reply
+      note -> Map.put(reply, :note, note)
     end
   end
 
@@ -339,11 +356,7 @@ defmodule Menard.Verbs do
     end
   end
 
-  # the files a write's reply names: one (`file`), or each it changed (`changed`, edit's and rename's)
-  defp written(reply) do
-    changed = for %{file: file} <- List.wrap(reply[:changed]), do: file
-    Enum.uniq(List.wrap(reply[:file]) ++ changed)
-  end
+  defp written(reply), do: Enum.uniq(for(%{file: file} <- List.wrap(reply[:changed]), do: file))
 
   # a run while working, not the gate: an edited test file, and the test file of an edited lib file
   # (lib/a/b.ex, test/a/b_test.exs); none of those, the tests stale since the last run

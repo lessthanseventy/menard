@@ -1,7 +1,7 @@
 defmodule Menard.Verbs.Rename do
   @moduledoc """
   The `rename` verb (`Menard.Verbs`): `old` to `new` in `files` (paths or globs). The reply is
-  `did`, `changed` (each file's write reply: its version and stages), `unchanged` (how many files
+  `did`, `changed` (each file written, with its version and stages), `unchanged` (how many files
   the name was not in) and `skipped` (not parseable or not written, with why). `versions` is
   `FILE=SHA` per file, from each one's last reply, all checked before any file is written: a rename
   refused halfway leaves the name changed in some files and not the others.
@@ -58,14 +58,15 @@ defmodule Menard.Verbs.Rename do
       opts = [atoms: p[:atoms] == true, comments: p[:comments] == true, docs: p[:docs] != false, only: only]
       results = Enum.map(files, &{&1, rename(&1, p.old, p.new, opts)})
 
+      writes = for {_file, {:changed, write}} <- results, do: write
+
       {:ok,
-       %{
-         did:
-           "rename #{p.old} → #{p.new} in #{Enum.count(results, &match?({_, {:changed, _}}, &1))} of #{length(files)} file(s)",
-         changed: for({_file, {:changed, reply}} <- results, do: reply),
+       "rename #{p.old} → #{p.new} in #{length(writes)} of #{length(files)} file(s)"
+       |> wrote(writes)
+       |> Map.merge(%{
          unchanged: Enum.count(results, &match?({_, :unchanged}, &1)),
          skipped: for({file, {:skipped, why}} <- results, do: %{file: file, why: why})
-       }}
+       })}
     end
   end
 

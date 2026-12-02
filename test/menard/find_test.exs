@@ -192,6 +192,28 @@ defmodule Menard.FindTest do
     assert_raise Mix.Error, ~r/nope\.ex matches no file/, fn -> find.(["defs", "go", missing]) end
   end
 
+  @tag :tmp_dir
+  test "the hits are capped near 12,000 characters, and what the cap cut is counted", %{tmp_dir: dir} do
+    calls = Enum.map_join(1..400, "\n", &"  def f#{&1}, do: wanted(#{&1})")
+    File.write!(Path.join(dir, "many.ex"), "defmodule Many do\n#{calls}\n  def wanted(x), do: x\nend\n")
+
+    File.write!(
+      Path.join(dir, "few.ex"),
+      "defmodule Few do\n  def f, do: wanted()\n  def wanted, do: 1\nend\n"
+    )
+
+    find = &Menard.Verbs.Find.run(%{kind: "calls", target: "wanted", files: [Path.join(dir, &1)]})
+
+    assert {:ok, %{hits: [_], cut: 0}} = find.("few.ex")
+
+    assert {:ok, %{hits: hits, cut: cut} = reply} = find.("many.ex")
+    assert cut > 0
+    assert length(hits) + cut == 400
+    text = Menard.Verbs.Find.text(reply, %{kind: "calls", target: "wanted"})
+    assert byte_size(text) < 12_100
+    assert text =~ "… #{cut} more hits not shown"
+  end
+
   test "calls: a call inside a ~H template, aliased or local, not text around it" do
     # callers in templates count beside the others
     src = ~S'''

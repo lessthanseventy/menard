@@ -32,15 +32,29 @@ its picture of the file is the file, with no re-read needed.
 ```elixir
 %{
   did: "replace go/1 `:b` in lib/a.ex",
-  version: "sha256:…",   # the file after every stage: pass it back on the next call
-  stages: [
-    %{stage: :patch,     hunks: [...]},                     # exactly what the verb wrote
-    %{stage: :formatter, hunks: [...]},                     # what `mix format` changed after it
-    %{stage: :plugins,   plugins: ["Styler"], hunks: [...]}, # what the host's plugins rewrote after it
-    %{stage: :credo,     issues: [...]}                     # only on the lines this edit touched
+  changed: [
+    %{
+      file: "lib/a.ex",
+      version: "sha256:…",   # the file after every stage: pass it back on the next call
+      stages: [
+        %{stage: :patch,     hunks: [...]},                     # exactly what the verb wrote
+        %{stage: :formatter, hunks: [...]},                     # what `mix format` changed after it
+        %{stage: :plugins,   plugins: ["Styler"], hunks: [...]}, # what the host's plugins rewrote after it
+        %{stage: :credo,     issues: [...]}                     # only on the lines this edit touched
+      ]
+    }
   ]
 }
 ```
+
+Every verb that writes answers `did` and `changed`, and `changed` is a list for one file as for
+many (`edit`, `rename`, a move, a split), each entry a `file` with its `version` and `stages`: a
+reader that is a program holds one shape, with no `file` or `version` at the top to look for
+first. A move (`clause move`, `block move`, each entry of a split's `modules`) also carries
+`carried`, `published`, `left` and `cycle`, empty or not. `test/menard/reply_shape_test.exs`
+holds both over every verb. What stays outside it: `run` and `deps add|upgrade` answer as a run
+does (`ok`, `failures`), and `Menard.write/3`, the one file's write underneath, still answers
+that file's `did`, `file`, `version` and `stages`.
 
 Each stage runs **separately**, so every change is attributed to whatever made it. Today the
 formatter and Styler run as one pass, so their changes can't be told apart. The CLI prints this as

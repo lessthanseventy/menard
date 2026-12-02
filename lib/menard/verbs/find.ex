@@ -1,11 +1,16 @@
 defmodule Menard.Verbs.Find do
-  @moduledoc "The `find` verb (`Menard.Verbs`): `kind` (`calls`, `defs`, `aliases`) of `target` in `files` (paths, directories or globs); the reply is `hits`."
+  @moduledoc """
+  The `find` verb (`Menard.Verbs`): `kind` (`calls`, `defs`, `aliases`) of `target` in `files`
+  (paths, directories or globs); the reply is `hits`, capped near 12,000 characters as lines, and
+  `cut`, how many hits the cap left out.
+  """
 
   import Menard.Verbs
   alias Menard.Find
   alias Menard.Verbs.Outline
 
   @kinds ~w(calls defs aliases)
+  @cap 12_000
 
   @doc "The noun, as both doors are made from it (`Menard.Verbs.Noun`)."
   @spec noun() :: Menard.Verbs.Noun.t()
@@ -22,7 +27,8 @@ defmodule Menard.Verbs.Find do
       (target: "name" or "name/arity") or `aliases` (target: "Mod.Sub"). Strings and comments never
       match. `files` may be globs, under the launch root. `calls` of "Mod.fun" also asks the
       language server: what it finds that the AST cannot (a call through an import, a
-      defdelegate, an apply) comes back as `kind: reference`, and `lsp` says what answered.
+      defdelegate, an apply) comes back as `kind: reference`, and `lsp` says what answered. The
+      hits are capped near 12,000 characters; `cut` counts the ones left out: name fewer files.
       """,
       fields: [
         # `verb` as every other noun names it, `kind` as find always has: either, one needed
@@ -50,7 +56,7 @@ defmodule Menard.Verbs.Find do
 
       hits = Enum.flat_map(files, &hits_in(&1, needle, finder))
 
-      {:ok, %{hits: hits} |> with_lsp(p, files) |> with_mentions(p.target, files)}
+      {:ok, %{hits: hits} |> with_lsp(p, files) |> capped() |> with_mentions(p.target, files)}
     end
   end
 
@@ -59,7 +65,10 @@ defmodule Menard.Verbs.Find do
   nothing was found and where the name is written.
   """
   @spec text(map(), Menard.Verbs.params()) :: String.t()
-  def text(%{hits: [_ | _] = hits}, _params), do: Enum.map_join(hits, "\n", &line/1)
+  def text(%{hits: [_ | _] = hits, cut: cut}, _params) do
+    more = if cut > 0, do: ["… #{cut} more hits not shown: name fewer files"], else: []
+    Enum.join(Enum.map(hits, &line/1) ++ more, "\n")
+  end
 
   def text(reply, p) do
     Enum.join(
@@ -67,6 +76,18 @@ defmodule Menard.Verbs.Find do
         for(m <- reply[:mentions] || [], do: "  written in: " <> m),
       "\n"
     )
+  end
+
+  # a name called everywhere answered more than an agent reads whole: capped as `outline map` is,
+  # by its size as lines
+  defp capped(%{hits: hits} = reply) do
+    {shown, _size} =
+      Enum.reduce_while(hits, {[], 0}, fn hit, {shown, size} ->
+        size = size + byte_size(line(hit)) + 1
+        if size > @cap, do: {:halt, {shown, size}}, else: {:cont, {[hit | shown], size}}
+      end)
+
+    Map.merge(reply, %{hits: Enum.reverse(shown), cut: length(hits) - length(shown)})
   end
 
   # A def's text is its head, which already starts with its kind: `def go(x)`, not `def def go(x)`.

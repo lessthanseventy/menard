@@ -58,7 +58,13 @@ defmodule Menard.DoorsTest do
   end
 
   # a version differs per write, and a note is prose: the rest is the reply
-  defp same(reply), do: reply |> Map.drop(["version", "note"]) |> put_in(["stages"], nil)
+  defp same(reply) do
+    reply
+    |> Map.delete("note")
+    |> Map.update!("changed", fn files ->
+      Enum.map(files, &(&1 |> Map.delete("version") |> Map.put("stages", nil)))
+    end)
+  end
 
   test "every noun answers the same map at both doors, on success and on a refusal" do
     reads = [
@@ -139,8 +145,7 @@ defmodule Menard.DoorsTest do
              ])
 
     assert {File.read!(a), File.read!(Path.join(dir, "lib/b.ex"))} == after_mcp
-    files = &(&1 |> Map.update!("to", fn r -> same(r) end) |> Map.update!("from", fn r -> same(r) end))
-    assert files.(from_mcp) == files.(from_cli)
+    assert same(from_mcp) == same(from_cli)
 
     assert %{
              "moved" => ["go/1", "two/1"],
@@ -184,7 +189,7 @@ defmodule Menard.DoorsTest do
 
   test "a write the formatter could not finish is said on the CLI's stderr too, from the reply" do
     # the core no longer prints: the door does, from `unformatted`
-    reply = %{did: "x", file: "f.ex", version: "sha256:0", stages: [], unformatted: "no plugin"}
+    reply = %{did: "x", changed: [%{file: "f.ex", version: "sha256:0", stages: [], unformatted: "no plugin"}]}
 
     assert ExUnit.CaptureIO.capture_io(:stderr, fn ->
              ExUnit.CaptureIO.capture_io(fn -> Menard.CLI.answer({:ok, reply}) end)
@@ -271,8 +276,7 @@ defmodule Menard.DoorsTest do
     assert {:ok, from_cli} = cli(Mix.Tasks.Menard.Edit, [blocks])
     assert File.read!(a) == after_mcp
     assert from_mcp["did"] == "edit a.ex: 2 replacements"
-    strip = &Map.update!(&1, "changed", fn files -> Enum.map(files, fn file -> same(file) end) end)
-    assert strip.(from_mcp) == strip.(from_cli)
+    assert same(from_mcp) == same(from_cli)
 
     # and a refusal is the same sentence
     miss = [%{file: "lib/a.ex", old: "def three", new: "x"}]

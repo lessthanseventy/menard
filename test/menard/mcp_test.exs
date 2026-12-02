@@ -338,7 +338,7 @@ defmodule Menard.MCPTest do
 
     # both files' replies, as any write gives: the version for the next edit, and what changed
     reply = response.content |> hd() |> Map.fetch!("text") |> JSON.decode!()
-    assert %{"created" => "B", "to" => to, "from" => from} = reply
+    assert %{"created" => "B", "changed" => [to, from]} = reply
     # named from the root
     assert to["file"] == "lib/b.ex"
     assert from["file"] == "lib/a.ex"
@@ -471,8 +471,9 @@ defmodule Menard.MCPTest do
     # `write` answers with the staged reply like every other writing tool, version included
     first = call(Menard.MCP.Write, %{file: "lib/v.ex", code: "defmodule V do\n  def go, do: 1\nend\n"})
     refute first.isError
-    version = JSON.decode!(text.(first))["version"]
-    assert "sha256:" <> _ = version
+
+    assert %{"changed" => [%{"file" => "lib/v.ex", "version" => "sha256:" <> _ = version}]} =
+             JSON.decode!(text.(first))
 
     File.write!(file, "defmodule V do\n  def go, do: 2\nend\n")
 

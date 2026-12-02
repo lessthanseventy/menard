@@ -73,8 +73,9 @@ defmodule Menard.SplitTest do
     assert reply.did == "split shop.ex into catalog.ex, pricing.ex"
     assert [%{created: "Split2.Shop.Catalog", moved: ["list/0", "get/1"]}, pricing] = reply.modules
     assert %{created: "Split2.Shop.Pricing", moved: ["total/1", "net/1"], carried: ["sum/1"]} = pricing
-    assert "sha256:" <> _ = reply.version
-    assert "sha256:" <> _ = pricing.version
+
+    assert [%{version: "sha256:" <> _}, %{version: "sha256:" <> _}, %{file: ^file, version: "sha256:" <> _}] =
+             reply.changed
 
     source = File.read!(file)
     # a split keeps the module's API unless told not to
@@ -113,7 +114,7 @@ defmodule Menard.SplitTest do
 
     assert dry.dry_run == true
     assert dry.did == "dry run, nothing written: split shop.ex into catalog.ex, pricing.ex"
-    assert dry.file == file
+    assert [_catalog, _pricing, %{file: ^file}] = dry.changed
     assert [catalog, pricing] = dry.modules
     assert %{created: "Split2.Shop.Catalog", undocumented: ["Split2.Shop.Catalog (moduledoc)"]} = catalog
     assert catalog.to == Path.join(dir, "lib/shop/catalog.ex")
@@ -121,8 +122,12 @@ defmodule Menard.SplitTest do
     assert %{created: "Split2.Shop.Pricing", published: ["sum/1"], undocumented: ["sum/1"]} = pricing
 
     assert {:ok, real} = Verbs.Clause.run(split)
-    unversioned = fn reply -> Map.drop(reply, [:version]) end
-    real = %{unversioned.(real) | modules: Enum.map(real.modules, unversioned)}
+
+    real =
+      real
+      |> Map.delete(:note)
+      |> Map.update!(:changed, fn files -> Enum.map(files, &Map.delete(&1, :version)) end)
+
     assert real == Map.drop(%{dry | did: real.did}, [:dry_run])
   end
 
@@ -166,11 +171,11 @@ defmodule Menard.SplitTest do
     assert File.read!(file) == @shop
   end
 
-  test "a split the formatter could not finish says so, module by module", %{tmp_dir: dir} do
+  test "a split the formatter could not finish says so, file by file", %{tmp_dir: dir} do
     file = shop(dir)
     File.write!(Path.join(dir, ".formatter.exs"), "[plugins: [MenardNeverBuiltPlug]]")
 
-    assert {:ok, %{modules: [%{unformatted: why}]}} =
+    assert {:ok, %{changed: [%{unformatted: why}, %{unformatted: _}]}} =
              Verbs.Clause.run(%{
                verb: "split",
                file: file,

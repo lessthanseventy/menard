@@ -177,14 +177,17 @@ defmodule Menard.MoveTest do
     assert dry.undocumented == ["MyApp.B (moduledoc)"]
     assert ["lib/c.ex:2:" <> _] = dry.left
     assert dry.did == "dry run, nothing written: move go/0 to b.ex"
-    assert dry.to.file == dest
-    assert [%{stage: :patch} | _] = dry.to.stages
-    refute is_map_key(dry.from, :version)
+    assert [%{file: ^dest, stages: [%{stage: :patch} | _]} = to, %{file: ^from}] = dry.changed
+    refute is_map_key(to, :version)
 
     assert {:ok, real} = Clause.run(move)
     assert File.exists?(dest)
-    unversioned = fn reply -> Map.drop(reply, [:version, :note]) end
-    real = %{real | to: unversioned.(real.to), from: unversioned.(real.from)}
+
+    real =
+      real
+      |> Map.delete(:note)
+      |> Map.update!(:changed, fn files -> Enum.map(files, &Map.delete(&1, :version)) end)
+
     assert real == Map.drop(%{dry | did: real.did}, [:dry_run])
   end
 

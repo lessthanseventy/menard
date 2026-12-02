@@ -1064,7 +1064,7 @@ defmodule Menard.ClauseTest do
       "defmodule R do\n  def a, do: go(1)\n\n  defp go(1), do: :one\n  defp go(n), do: n\nend\n"
     )
 
-    assert {:ok, %{moved: ["helped/1 after the last clause of go/1, not between its clauses"]}} =
+    assert {:ok, %{changed: [%{moved: ["helped/1 after the last clause of go/1, not between its clauses"]}]}} =
              Menard.Verbs.Clause.run(%{
                verb: "rewrite",
                file: file,

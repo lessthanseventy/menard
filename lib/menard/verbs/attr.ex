@@ -71,8 +71,8 @@ defmodule Menard.Verbs.Attr do
   def run(_params), do: {:error, "attr needs verb: one of #{Enum.join(@verbs, ", ")}"}
 
   # a deleted attribute that code still reads is nil there: the reply names each read left to fix
-  defp still_read(reply, "delete", p) do
-    with {:ok, source} <- read(reply.file),
+  defp still_read(%{changed: [%{file: file}]} = reply, "delete", p) do
+    with {:ok, source} <- read(file),
          [_ | _] = lines <- Attr.readers(source, p.name) do
       Map.put(reply, :left, Enum.map(lines, &"@#{String.trim_leading(p.name, "@")} read at line #{&1}"))
     else

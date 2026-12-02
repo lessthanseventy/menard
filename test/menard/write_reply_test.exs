@@ -471,7 +471,7 @@ defmodule Menard.WriteReplyTest do
 
       out = ExUnit.CaptureIO.capture_io(fn -> Clause.run(["move", a, "go/0", "--to", dest, "--as", "MB"]) end)
 
-      assert %{"created" => "MB", "to" => %{"file" => to, "version" => "sha256:" <> _}, "from" => from} =
+      assert %{"created" => "MB", "changed" => [%{"file" => to, "version" => "sha256:" <> _}, from]} =
                JSON.decode!(out)
 
       # named from where the CLI was called

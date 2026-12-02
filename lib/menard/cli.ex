@@ -19,7 +19,7 @@ defmodule Menard.CLI do
 
   # A read of code is the code, under one line naming where it is, not JSON-escaped. `--json` is
   # the map, as for any reply.
-  def answer({:ok, %{code: code} = reply}, false) when not is_map_key(reply, :stages) do
+  def answer({:ok, %{code: code} = reply}, false) when not is_map_key(reply, :changed) do
     Mix.shell().info(where(reply) <> code)
     reply
   end
@@ -31,7 +31,7 @@ defmodule Menard.CLI do
 
   def answer({:ok, reply}, _json) do
     Mix.shell().info(Menard.encode(reply))
-    if reason = reply[:unformatted], do: Mix.shell().error("menard: " <> reason)
+    for %{unformatted: reason} <- List.wrap(reply[:changed]), do: Mix.shell().error("menard: " <> reason)
     # a write's `then` that is red: `menard edit --then check … && git commit` committed on it
     if Enum.any?(List.wrap(reply[:run]), &(&1[:ok] == false)), do: exit({:shutdown, 1})
     reply

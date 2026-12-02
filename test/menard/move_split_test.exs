@@ -138,8 +138,7 @@ defmodule Menard.MoveSplitTest do
              qualified: ["count/1", "__MODULE__"],
              delegated: ["total/2", "receipt/1"],
              left: [],
-             to: %{version: "sha256:" <> _},
-             from: %{version: "sha256:" <> _}
+             changed: [%{file: ^dest, version: "sha256:" <> _}, %{file: ^file, version: "sha256:" <> _}]
            } = reply
 
     # it compiles without a warning, and means what it meant
@@ -204,7 +203,7 @@ defmodule Menard.MoveSplitTest do
     assert {:ok, reply} = Menard.Move.run(file, dest, ["a/1", "fmt/1"], as: "Split2b.Out", delegate: true)
     assert reply.published == ["fmt/1"]
     assert reply.delegated == ["a/1"]
-    refute Map.has_key?(reply, :cycle)
+    assert reply.cycle == nil
 
     source = File.read!(file)
     assert source =~ "  alias Split2b.Out\n"
@@ -357,7 +356,7 @@ defmodule Menard.MoveSplitTest do
            """
 
     # nothing for the formatter to change: no formatter stage
-    refute Enum.any?(reply.to.stages, &(&1.stage == :formatter))
+    refute Enum.any?(hd(reply.changed).stages, &(&1.stage == :formatter))
   end
 
   test "a function that is not there is refused, naming it and what is there", %{tmp_dir: dir} do

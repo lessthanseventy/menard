@@ -70,8 +70,9 @@ defmodule Menard.Move do
   destination module as `"Mod (moduledoc)"` where it has no `@moduledoc`, then those of
   `published` still lacking a `@doc` or `@spec`), `left` (each call
   still naming a moved function, without `delegate`: five per file, then how many more), `cycle`
-  (only when the two modules now call each other: what the moved code calls back), and `to`
-  and `from`, each file's `Menard.write/3` reply, its version and stages.
+  (what the moved code calls back where the two modules now call each other, else nil), and
+  `changed`, the destination then the source, each with its version and stages. `carried`,
+  `published`, `left` and `cycle` are there on every move, empty or not.
   """
   @spec run(String.t(), String.t(), String.t() | [String.t()], keyword()) ::
           {:ok, map()} | {:error, String.t()}
@@ -113,11 +114,12 @@ defmodule Menard.Move do
         published: published,
         undocumented:
           without_moduledoc(dest, dest_out, opts[:module]) ++ undocumented(published, [dest_out, plan.source]),
-        to: to,
-        from: from
+        cycle: cycle(plan.report, left, file, dest),
+        changed: [entry(to), entry(from)],
+        note: to.note
       }
 
-      {:ok, plan.report |> Map.merge(reply) |> Map.merge(cycle(plan.report, left, file, dest))}
+      {:ok, Map.merge(plan.report, reply)}
     end
   end
 
@@ -146,7 +148,15 @@ defmodule Menard.Move do
          :ok <- File.mkdir_p!(Path.dirname(dest)),
          {:ok, to} <- Menard.write(dest, plan.dest, did: "move #{listed} into #{Path.basename(dest)}"),
          {:ok, from} <- Menard.write(file, plan.source, did: "move #{listed} out of #{Path.basename(file)}") do
-      {:ok, Map.merge(plan.report, %{created: created, to: to, from: from})}
+      {:ok,
+       Map.merge(plan.report, %{
+         created: created,
+         published: [],
+         left: [],
+         cycle: nil,
+         changed: [entry(to), entry(from)],
+         note: to.note
+       })}
     end
   end
 
@@ -159,7 +169,7 @@ defmodule Menard.Move do
 
   @doc """
   The move on sources, nothing written: `{:ok, %{source, dest, report}}`, `report` being `run/4`'s
-  reply without what only the files give (`created`, `left`, `to`, `from`).
+  reply without what only the files give (`created`, `left`, `cycle`, `changed`).
   """
   @spec plan(String.t(), String.t(), [String.t()], keyword()) :: {:ok, map()} | {:error, String.t()}
   def plan(source, dest_source, names, opts \\ []) do
@@ -220,11 +230,16 @@ defmodule Menard.Move do
           reply
         end
 
+      # written as they were in the file, by no stage
+      made =
+        for {_name, dest, _span} <- going,
+            do: %{file: dest, version: Menard.remember(File.read!(dest)), stages: []}
+
       {:ok,
        %{
          did: "split #{Path.relative_to_cwd(file)} into #{length(going)} files",
          moved: Enum.map(going, fn {name, dest, _} -> "#{name} to #{Path.relative_to(dest, root)}" end),
-         from: kept,
+         changed: made ++ if(kept, do: [entry(kept)], else: []),
          removed: if(kept, do: [], else: [Path.relative_to(file, root)])
        }}
     end
@@ -1651,15 +1666,13 @@ defmodule Menard.Move do
         Enum.any?(left, &(&1 =~ "#{from}:"))
 
     if back != [] and forth? do
-      %{
-        cycle:
-          "#{to} calls #{Enum.join(back, ", ")} back in #{from}, which calls #{to}: the two modules " <>
-            "now need each other. Named in a move, a function goes too, and what stays calls it there"
-      }
-    else
-      %{}
+      "#{to} calls #{Enum.join(back, ", ")} back in #{from}, which calls #{to}: the two modules " <>
+        "now need each other. Named in a move, a function goes too, and what stays calls it there"
     end
   end
+
+  # a file's write as its entry in the reply's `changed`
+  defp entry(write), do: Map.drop(write, [:did, :note])
 
   defp root_of(file) do
     with :error <- project_root(Path.dirname(file)),

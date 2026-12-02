@@ -78,7 +78,10 @@ What every verb shares:
   module or none; a text found twice, or not at all, refuses the whole call and says which.
 - **`--then`.** Every writing verb takes `--then test` (the tests of what it changed, or
   `test FILE…`), `--then check` or `--then compile`, and answers with the run's result in `run`.
-- **Versions.** Every writing reply carries the file's `version`; passed back as `--version SHA`,
+- **One shape for a write.** Every writing reply is `did` and `changed`, a list for one file as
+  for many: each file written, with its `stages` and its `version`. A move also says what it
+  `carried`, `published` and `left` and its `cycle`, empty or not.
+- **Versions.** A file's `version`, from its entry in `changed`, passed back as `--version SHA`:
   an edit against a file that changed since is refused with the diff (`--force` writes anyway).
 - **`--frozen`** runs the last build straight off `_build`, no compile step: for editing menard
   with menard, where a half-applied edit would otherwise lock the tool out of finishing its change.
