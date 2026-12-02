@@ -226,7 +226,8 @@ defmodule Menard.Run.Zig do
 
   defp cached(out) do
     if out =~ ~r/^[| +-]*run test.* cached$/m,
-      do: "; tests cached: none ran, as nothing they read has changed",
+      do:
+        "; no tests ran: zig reused a cached pass, stale if a test reads a file the build does not declare as an input",
       else: ""
   end
 

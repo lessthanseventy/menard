@@ -177,7 +177,9 @@ defmodule Menard.RunZigTest do
     cached = "Build Summary: 5/5 steps succeeded\ntest success\n+- run test cached\n"
     assert %{ok: true, failures: [], tail: tail} = reply = Zig.parse(cached, 0, "/work/app")
     assert tail =~ "5/5 steps succeeded"
-    assert tail =~ "cached"
+    assert tail =~ "no tests ran"
+    # a golden file read at run time is no input zig knows: a changed one keeps the cached pass
+    assert tail =~ "stale"
     refute Map.has_key?(reply, :tests)
   end
 
