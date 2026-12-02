@@ -208,8 +208,8 @@ defmodule Menard.DoorTest do
     assert said(first, @tools) =~ ~s("name":"hook")
     assert said(second, @tools) =~ ~s("name":"hook")
 
-    :gen_tcp.close(first)
     ref = Process.monitor(connection("one"))
+    :gen_tcp.close(first)
     assert_receive {:DOWN, ^ref, :process, _, _}
     assert {:ok, <<0, 0, "1\n">>} = alive.("one")
     assert {:ok, <<0, 0, "0\n">>} = alive.("two")
