@@ -79,11 +79,26 @@ defmodule Menard.RunSlotTest do
     File.mkdir_p!(project)
     Host.mix_project(project, :queued)
 
-    reply = Menard.Run.result(project, "test", [], timeout: 2_000)
+    reply = Menard.Run.result(project, "compile", [], timeout: 2_000)
 
     refute reply.ok
     assert reply.queued
     refute Map.has_key?(reply, :waited_s)
+  end
+
+  test "a test run killed by its deadline while queued says it never started", %{tmp_dir: dir, bin: bin} do
+    fake_slot(bin, """
+    echo "job-slot: all 3 slots busy, waiting" >&2
+    exec sleep 30
+    """)
+
+    project = Path.join(dir, "p")
+    File.mkdir_p!(project)
+    Host.mix_project(project, :queued_test)
+
+    reply = Menard.Run.result(project, "test", [], timeout: 2_000)
+
+    assert reply.queued
     assert [%{kind: "timeout", message: message}] = reply.failures
     assert message =~ "never started"
     assert message =~ "waiting for a job slot"
