@@ -10,6 +10,9 @@ defmodule Menard.ReplyShapeTest do
   alias Menard.Verbs
 
   @moduletag :tmp_dir
+  # each test's project boots its own host VM on its first write: 8s with the CPUs oversubscribed
+  # fourfold, and a gate's load took the first test past ExUnit's sixty
+  @moduletag timeout: 180_000
 
   @lib """
   defmodule Shape.A do
