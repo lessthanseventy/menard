@@ -326,6 +326,7 @@ defmodule Menard.Test.Identity do
 
     source
     |> edits(check)
+    |> Enum.drop(Keyword.get(opts, :offset, 0))
     |> Enum.take_every(every)
     |> Task.async_stream(fn {label, edit} -> {label, edit.()} end, ordered: true, timeout: :infinity)
     |> Enum.map(fn {:ok, made} -> made end)

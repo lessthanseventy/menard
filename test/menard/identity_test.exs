@@ -6,8 +6,9 @@
 # sixth of the suite's time, for code shaped like no module (heredocs under `test` blocks); the
 # benchmark is where breadth comes from.
 #
-# The gate runs every 4th edit of each check (the identity cases were 307 of the suite's 560 s of
-# test time); `MENARD_IDENTITY=full` runs every edit, as a release should.
+# A run takes every 4th edit of each check, starting at the run's seed mod 4, so successive runs
+# cover them all (docs/gate-timing.md has what it saves). `MENARD_IDENTITY=full` takes every edit:
+# bin/release and CI set it.
 #
 # Eight modules, the files dealt among them by size: ExUnit runs a module's tests one after another
 # and its modules in parallel, and as one module of 509 CPU-bound tests this was the suite's floor,
@@ -42,33 +43,36 @@ for {n, {_bytes, paths}} <- buckets do
     alias Menard.Test.Identity
 
     @every if System.get_env("MENARD_IDENTITY") == "full", do: 1, else: 4
+    # which of every 4 edits this run takes follows the seed, so runs between them cover all of them
+    # and `--seed N` repeats one
+    @offset rem(ExUnit.configuration()[:seed], @every)
 
     for path <- paths do
       @path path
 
       describe Path.relative_to(path, root) do
         test "clause replace with a clause's own body" do
-          assert Identity.misses(File.read!(@path), :clause, every: @every) == []
+          assert Identity.misses(File.read!(@path), :clause, every: @every, offset: @offset) == []
         end
 
         test "attr set with an attribute's own value" do
-          assert Identity.misses(File.read!(@path), :attr, every: @every) == []
+          assert Identity.misses(File.read!(@path), :attr, every: @every, offset: @offset) == []
         end
 
         test "block replace with a block's own body" do
-          assert Identity.misses(File.read!(@path), :block, every: @every) == []
+          assert Identity.misses(File.read!(@path), :block, every: @every, offset: @offset) == []
         end
 
         test "stmt replace with a statement's own text" do
-          assert Identity.misses(File.read!(@path), :stmt, every: @every) == []
+          assert Identity.misses(File.read!(@path), :stmt, every: @every, offset: @offset) == []
         end
 
         test "a clause inserted after each clause, then deleted" do
-          assert Identity.misses(File.read!(@path), :insert_delete, every: @every) == []
+          assert Identity.misses(File.read!(@path), :insert_delete, every: @every, offset: @offset) == []
         end
 
         test "each function moved to another module and back" do
-          assert Identity.misses(File.read!(@path), :move_back, every: @every) == []
+          assert Identity.misses(File.read!(@path), :move_back, every: @every, offset: @offset) == []
         end
       end
     end
