@@ -303,10 +303,12 @@ defmodule Menard.MCPTest do
     end
   end
 
-  test "resolving many files costs each once" do
+  @tag timeout: :infinity
+  test "resolving many files costs each once", %{root: root} do
     # counted in reductions, the VM's own measure of work done, not by the clock: a wall-clock
     # bound failed on a loaded host with the code linear (3-4 s against 2 s)
     cost = fn n ->
+      Process.put(:menard_cwd, root)
       paths = for i <- 1..n, do: "lib/m#{i}.ex"
       {:reductions, before} = Process.info(self(), :reductions)
       {:ok, resolved} = Menard.MCP.resolve_all(paths)
@@ -317,7 +319,10 @@ defmodule Menard.MCPTest do
 
     # eight times the files is about eight times the work (8.06 measured); an append or a
     # membership test per file grows it past 12
-    assert cost.(4_000) / cost.(500) < 12
+    {ms, small} = :timer.tc(fn -> cost.(500) end, :millisecond)
+    # the time is only a hang's bound, scaled to this machine's pace now: a loaded host took 60s
+    large = Task.await(Task.async(fn -> cost.(4_000) end), max(60_000, 50 * ms))
+    assert large / small < 12
   end
 
   test "clause move carries a function to another file", %{root: root} do

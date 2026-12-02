@@ -191,18 +191,21 @@ defmodule Menard.RunHostTest do
     """)
 
     # compiled before the clock starts: on a loaded box the compile alone passed the deadline, and
-    # the run then had no running test to name
-    assert %{exit: 0, tests: 0} = Menard.Run.result(dir, "test", ["--exclude", "test"], [])
+    # the run then had no running test to name. Its time is this machine's pace now: a host VM that
+    # took longer than the deadline to reach its first test had no failure to report
+    {ms, %{exit: 0, tests: 0}} =
+      :timer.tc(fn -> Menard.Run.result(dir, "test", ["--exclude", "test"], []) end, :millisecond)
+
+    deadline = max(30_000, 3 * ms)
 
     # the bound is loose on purpose: the test itself never ends, so any answer is the kill, and the
-    # room past 30s is a loaded host's teardown, not slack in the deadline. 30s, not less: at a load
-    # of 40 the host's VM had not reached its first test by 10s
+    # room past the deadline is a loaded host's teardown, not slack in it
     started = System.monotonic_time(:millisecond)
-    result = Menard.Run.result(dir, "test", ["--seed", "0"], timeout: 30_000)
-    assert System.monotonic_time(:millisecond) - started < 60_000
+    result = Menard.Run.result(dir, "test", ["--seed", "0"], timeout: deadline)
+    assert System.monotonic_time(:millisecond) - started < 2 * deadline
 
     refute result.ok
-    assert result.tail =~ "did not finish in 30s"
+    assert result.tail =~ ~r/did not finish in \d+s/
     # a run stopped at its deadline answers what it had: the failures so far, and the test that was
     # still running
     assert %{name: "fails first"} = Enum.find(result.failures, &(&1.kind == "test"))

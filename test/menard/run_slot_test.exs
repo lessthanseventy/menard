@@ -96,7 +96,11 @@ defmodule Menard.RunSlotTest do
     tmp_dir: dir,
     bin: bin
   } do
+    # each run's deadline is `timeout`'s argument, its parent's: given, not timed
+    given = Path.join(dir, "given")
+
     fake_slot(bin, """
+    ps -o args= -p $PPID >>"#{given}"
     echo "job-slot: all 3 slots busy, waiting" >&2
     exec sleep 60
     """)
@@ -117,10 +121,16 @@ defmodule Menard.RunSlotTest do
       timeout: 4_000
     }
 
-    started = System.monotonic_time(:millisecond)
     assert {:ok, reply} = Verbs.call(Verbs.Edit, params)
 
-    assert System.monotonic_time(:millisecond) - started < 7_000
+    # the second run is given what the first left of the 4s, not 4s of its own
+    assert [first, second] =
+             for(
+               [_, secs] <- Regex.scan(~r/--kill-after=\d+ (\d+) /, File.read!(given)),
+               do: String.to_integer(secs)
+             )
+
+    assert first <= 4 and second < first
     assert [%{queued: true}, %{queued: true}] = reply.run
     assert File.read!(Path.join(dir, "b/lib/e.ex")) =~ "a, do: 2"
   end

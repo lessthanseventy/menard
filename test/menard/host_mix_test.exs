@@ -44,7 +44,13 @@ defmodule Menard.HostMixTest do
     # stdin stays open and never says anything
     Host.mix_project(dir, :asks)
 
-    {out, status} = Menard.host_mix(dir, ["run", "-e", ~s|IO.inspect(IO.gets("go? "))|], timeout: 20_000)
+    # a run that reads nothing, for this machine's pace now: the deadline only has to tell a wait
+    # from a slow start
+    {ms, {_, 0}} = :timer.tc(fn -> Menard.host_mix(dir, ["run", "-e", "1"]) end, :millisecond)
+
+    {out, status} =
+      Menard.host_mix(dir, ["run", "-e", ~s|IO.inspect(IO.gets("go? "))|], timeout: max(20_000, 3 * ms))
+
     assert status == 0, out
     assert out =~ ":eof"
   end
