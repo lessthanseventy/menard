@@ -6,4 +6,5 @@ set -uo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 [[ -n "$session" && "$session" != none ]] || exit 0
+[[ -z "${XDG_RUNTIME_DIR:-}" ]] || rm -f "$XDG_RUNTIME_DIR/sessions/$session.menard"
 rm -f "${TMPDIR:-/tmp}"/menard-*"$session"* "${TMPDIR:-/tmp}/menard-$(id -u)"/menard-door-*"$session"*

@@ -35,6 +35,9 @@ cache = Path.join(System.tmp_dir!(), "menard-test-cache-#{System.pid()}")
 Application.put_env(:menard, :cache_dir, cache)
 ExUnit.after_suite(fn _ -> File.rm_rf(cache) end)
 
+# and no session's line goes to the machine's sessions directory, which arena reads: none at all
+Application.put_env(:menard, :pulse_dir, Path.join(nowhere, "no-sessions"))
+
 # and its run logs: a session start's sweep reads this run's, not every live session's
 logs = Path.join(System.tmp_dir!(), "menard-test-logs-#{System.pid()}")
 Application.put_env(:menard, :log_dir, logs)

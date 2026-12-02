@@ -318,8 +318,8 @@ defmodule Menard.DoorsTest do
     assert Enum.all?(calls, fn {_, _, hook} -> hook["server"] == "plugin:menard:menard-hooks" end)
     for {"PreToolUse", _, hook} <- calls, do: assert(hook["timeout"] <= 10)
 
-    assert [writes] = for({_, "mcp__plugin_menard_menard__" <> tools, _} <- calls, do: tools)
-    assert writes == "(" <> Enum.join(Noun.writing(), "|") <> ")"
+    assert [writes] = for({_, "mcp__plugin_menard_menard__(" <> tools, _} <- calls, do: tools)
+    assert writes == Enum.join(Noun.writing(), "|") <> ")"
 
     plugin = ".claude-plugin/plugin.json" |> File.read!() |> JSON.decode!()
     assert plugin["mcpServers"]["menard-hooks"]["args"] == ["mcp", "--hooks"]

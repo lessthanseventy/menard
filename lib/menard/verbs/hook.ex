@@ -26,18 +26,25 @@ defmodule Menard.Verbs.Hook do
         {:cwd, :string, []},
         {:input, :string, []},
         {:response, :string, []},
-        {:mode, :string, []}
+        {:mode, :string, []},
+        {:error, :string, []}
       ]
     }
   end
 
   @spec run(Menard.Verbs.params()) :: Menard.Verbs.result()
   def run(%{payload: %{} = payload} = p),
-    do: {:ok, reply(Menard.Hook.run(payload, async: p[:async] == true), payload["hook_event_name"])}
+    do:
+      {:ok,
+       reply(
+         Menard.Hook.run(payload, async: p[:async] == true, pulse_dir: p[:pulse_dir]),
+         payload["hook_event_name"]
+       )}
 
   def run(p) do
     run(%{
       async: p[:async],
+      pulse_dir: p[:pulse_dir],
       payload: %{
         "hook_event_name" => p[:event],
         "tool_name" => p[:tool],
@@ -46,7 +53,8 @@ defmodule Menard.Verbs.Hook do
         "cwd" => p[:cwd],
         "permission_mode" => p[:mode],
         "tool_input" => object(p[:input]),
-        "tool_response" => object(p[:response])
+        "tool_response" => object(p[:response]),
+        "error" => p[:error]
       }
     })
   end
@@ -61,7 +69,7 @@ defmodule Menard.Verbs.Hook do
   # a placeholder the harness could not fill (no `tool_response` before the tool ran) is no object
   defp object(text) when is_binary(text) do
     case JSON.decode(text) do
-      {:ok, %{} = map} -> map
+      {:ok, value} when is_map(value) or is_list(value) -> value
       _ -> %{}
     end
   end

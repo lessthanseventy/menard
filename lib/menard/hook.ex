@@ -22,6 +22,7 @@ defmodule Menard.Hook do
   alias Menard.Hook.Git
   alias Menard.Hook.Guards
   alias Menard.Hook.Ownership
+  alias Menard.Hook.Pulse
   alias Menard.Hook.Reads
   alias Menard.Hook.Report
   alias Menard.Hook.Session
@@ -42,7 +43,9 @@ defmodule Menard.Hook do
   @spec run(map(), keyword()) :: answer()
   def run(payload, opts \\ []) do
     hook = Map.merge(call(payload), settings(opts))
-    hook |> tool() |> Report.with_pending(hook)
+    answer = hook |> tool() |> Report.with_pending(hook)
+    Pulse.note(hook, answer)
+    answer
   end
 
   @doc "What goes back to the agent beside the tool's result, as the harness reads it from a hook."
@@ -96,6 +99,9 @@ defmodule Menard.Hook do
       tool: payload["tool_name"] || "",
       input: object(payload["tool_input"]),
       response: object(payload["tool_response"]),
+      # as given: an MCP tool's is a list of content blocks, a failed command's output is in `error`
+      reply: payload["tool_response"],
+      error: payload["error"],
       root: nonempty(payload["cwd"]) || Menard.session_env("CLAUDE_PROJECT_DIR") || File.cwd!(),
       mode: payload["permission_mode"],
       # an empty one named every session's files in a glob (`menard-*#{""}*`)
@@ -119,6 +125,7 @@ defmodule Menard.Hook do
       home: opts[:home] || System.user_home(),
       env_file: Keyword.get(opts, :env_file, Menard.session_env("CLAUDE_ENV_FILE")),
       run: opts[:run] || (&Menard.Run.result/3),
+      pulse: opts[:pulse_dir] || Pulse.dir(),
       # under the hooks server, whose process outlives the call: credo off the call's path
       async: opts[:async] == true,
       compile: Keyword.get(opts, :compile, Menard.session_env("MENARD_HOOK_COMPILE") not in [nil, ""])
@@ -161,6 +168,7 @@ defmodule Menard.Hook do
   # A session's marks go with it. The sweep is for a session that never ended
   defp tool(%{event: "SessionEnd"} = hook) do
     Enum.each(Path.wildcard(Path.join(hook.state, "menard-*#{hook.session}*")), &File.rm/1)
+    Pulse.forget(hook.pulse, hook.session)
     :quiet
   end
 
