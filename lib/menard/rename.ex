@@ -522,9 +522,8 @@ defmodule Menard.Rename do
 
   defp comment_patches(source, old, new, true) do
     word = ~r/(?<![A-Za-z0-9_])#{Regex.escape(old)}(?![A-Za-z0-9_])/
-    {:ok, _ast, comments} = Code.string_to_quoted_with_comments(source, emit_warnings: false)
 
-    Enum.flat_map(comments, fn %{line: no, column: c, text: text} ->
+    Enum.flat_map(Menard.Source.comments(source), fn %{line: no, column: c, text: text} ->
       mention_patches(text, no, c - 1, word, new)
     end)
   end

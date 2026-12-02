@@ -311,6 +311,24 @@ defmodule Menard.Source do
   end
 
   @doc """
+  The comments of `code` (`Code.string_to_quoted_with_comments/2`) with columns in graphemes, as
+  `graphemes/3` gives the AST's: each comment's place is from the cut parse, its text its own.
+  """
+  @spec comments(String.t()) :: [map()]
+  def comments(code) do
+    {:ok, _ast, own} = Code.string_to_quoted_with_comments(code, emit_warnings: false)
+    cut = code |> String.split("\n") |> Enum.map_join("\n", &first_codepoints/1)
+
+    with true <- cut != code,
+         {:ok, _ast, cuts} <- Code.string_to_quoted_with_comments(cut, emit_warnings: false),
+         true <- length(cuts) == length(own) do
+      Enum.zip_with(cuts, own, &%{&1 | text: &2.text})
+    else
+      _ -> own
+    end
+  end
+
+  @doc """
   `Sourceror.to_string/2` with no `locals_without_parens` of the cwd's. Left to itself Sourceror
   reads the cwd's `.formatter.exs` on every call (`Mix.Tasks.Format`, through the VM's file
   server): in the server that is menard's own, never the host's, and under load it stalls. The
