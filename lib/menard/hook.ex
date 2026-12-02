@@ -254,7 +254,7 @@ defmodule Menard.Hook do
       File.rm(mark)
 
       files
-      |> Fetched.reject(hook.input["command"] || "")
+      |> Fetched.reject(hook.input["command"] || "", hook.root)
       |> Ownership.not_anothers(hook)
       |> Git.not_ignored(hook.root)
       |> Ownership.not_menards(hook)

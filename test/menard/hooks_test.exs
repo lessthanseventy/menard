@@ -115,6 +115,42 @@ defmodule Menard.HooksTest do
   end
 
   @tag :tmp_dir
+  test "a script the agent writes is checked though its text names a fetch", %{tmp_dir: dir} do
+    file = Path.join(dir, "a.sh")
+    run = fn -> File.write!(file, "if true; then\n") end
+
+    for command <- [
+          "echo 'tar xzf \"$1\"' > a.sh",
+          "printf '#!/bin/sh\\ncurl -sO \"$1\"\\n' > a.sh",
+          "cat > a.sh <<'EOF'\ncurl -sO x\nEOF",
+          "printf 'if true' > a.sh && tar czf d.tgz a.sh"
+        ] do
+      assert {:problem, _} = shell_command(dir, command, run)
+    end
+  end
+
+  @tag :tmp_dir
+  test "a fetch into a directory, in a loop or read after, covers the files it left", %{tmp_dir: dir} do
+    file = Path.join(dir, "reference/a.sh")
+    bad = "#!/bin/bash\nif true; then\n      echo $1\nfi\n"
+
+    run = fn ->
+      File.mkdir_p!(Path.dirname(file))
+      File.write!(file, bad)
+    end
+
+    for command <- [
+          "for f in a b c; do curl -sO \"$BASE/$f.sh\"; done",
+          "cp -r ../upstream reference",
+          "rsync -a src/ reference/",
+          "curl -o reference/a.sh https://x.test/a.sh && head reference/a.sh"
+        ] do
+      assert :quiet = shell_command(dir, command, run)
+      assert File.read!(file) == bad
+    end
+  end
+
+  @tag :tmp_dir
   test "a script with no extension a shell command wrote is checked by its shebang", %{tmp_dir: dir} do
     # `newer/2` went by name alone, so `cat > bin/tool` with a bash shebang went unchecked
     File.mkdir_p!(Path.join(dir, "bin"))
