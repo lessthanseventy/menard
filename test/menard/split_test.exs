@@ -92,6 +92,40 @@ defmodule Menard.SplitTest do
     assert shop.get(:b) == :b
   end
 
+  test "a dry run answers what the whole split would, each move on the one before, and writes nothing", %{
+    tmp_dir: dir
+  } do
+    file = shop(dir)
+
+    split = %{
+      verb: "split",
+      file: file,
+      root: dir,
+      plan: [
+        %{to: Path.join(dir, "lib/shop/catalog.ex"), functions: ["list/0", "get/1"]},
+        %{to: Path.join(dir, "lib/shop/pricing.ex"), functions: ["total/1"], moduledoc: "What things cost."}
+      ]
+    }
+
+    assert {:ok, dry} = Verbs.Clause.run(Map.put(split, :dry_run, true))
+    assert File.read!(file) == @shop
+    refute File.exists?(Path.join(dir, "lib/shop"))
+
+    assert dry.dry_run == true
+    assert dry.did == "dry run, nothing written: split shop.ex into catalog.ex, pricing.ex"
+    assert dry.file == file
+    assert [catalog, pricing] = dry.modules
+    assert %{created: "Split2.Shop.Catalog", undocumented: ["Split2.Shop.Catalog (moduledoc)"]} = catalog
+    assert catalog.to == Path.join(dir, "lib/shop/catalog.ex")
+    # sum/1 stays for net/1, made public by the second move: the chain ran, not two moves of one source
+    assert %{created: "Split2.Shop.Pricing", published: ["sum/1"], undocumented: ["sum/1"]} = pricing
+
+    assert {:ok, real} = Verbs.Clause.run(split)
+    unversioned = fn reply -> Map.drop(reply, [:version]) end
+    real = %{unversioned.(real) | modules: Enum.map(real.modules, unversioned)}
+    assert real == Map.drop(%{dry | did: real.did}, [:dry_run])
+  end
+
   test "a plan that cannot be finished writes nothing: a split that half lands is worse than none", %{
     tmp_dir: dir
   } do

@@ -59,13 +59,15 @@ defmodule Menard.Move do
   test/support), listed under `published` with the helpers that stayed and were made public;
   `root:` is where the calls left behind are looked for, without `delegate`; `version:` is the
   source's version the caller read, refused when it has changed (unless `force: true`), again under
-  the write's lock.
+  the write's lock; `format_as:` maps a path to the one whose project formats it, for a move made
+  on copies (`Menard.Scratch`).
 
   Returns `{:ok, reply}`: `created` (the new module's name, else nil), `moved`, `carried` (the
   private helpers that came along), `attributes` and `directives` (what the destination gained),
   `unresolved` (each call only a `use` or an import without `only:` may answer, with those: not
   copied, as the AST cannot say which), `qualified` (the calls back to the source, and its types,
-  that now name it), `delegated`, `published` (what was made public), `undocumented` (those of
+  that now name it), `delegated`, `published` (what was made public), `undocumented` (the
+  destination module as `"Mod (moduledoc)"` where it has no `@moduledoc`, then those of
   `published` still lacking a `@doc` or `@spec`), `left` (each call
   still naming a moved function, without `delegate`: five per file, then how many more), `cycle`
   (only when the two modules now call each other: what the moved code calls back), and `to`
@@ -76,6 +78,7 @@ defmodule Menard.Move do
   def run(file, dest, names, opts \\ []) do
     names = names(names)
     listed = Enum.join(names, ", ")
+    format_as = opts[:format_as] || (& &1)
 
     with :ok <- apart(file, dest),
          :ok <- source_fresh(file, opts),
@@ -86,12 +89,17 @@ defmodule Menard.Move do
          {:ok, _} <- Menard.Write.checked(dest, dest_out),
          {:ok, _} <- Menard.Write.checked(file, plan.source),
          :ok <- File.mkdir_p!(Path.dirname(dest)),
-         {:ok, to} <- Menard.write(dest, dest_out, did: "move #{listed} into #{Path.basename(dest)}"),
+         {:ok, to} <-
+           Menard.write(dest, dest_out,
+             did: "move #{listed} into #{Path.basename(dest)}",
+             format_as: format_as.(dest)
+           ),
          {:ok, from} <-
            Menard.write(file, plan.source,
              did: "move #{listed} out of #{Path.basename(file)}",
              version: opts[:version],
-             force: opts[:force] == true
+             force: opts[:force] == true,
+             format_as: format_as.(file)
            ) do
       left =
         if opts[:delegate], do: [], else: left(opts[:root] || Menard.caller_dir(), file, plan.report.moved)
@@ -103,7 +111,8 @@ defmodule Menard.Move do
         created: created,
         left: left,
         published: published,
-        undocumented: undocumented(published, [dest_out, plan.source]),
+        undocumented:
+          without_moduledoc(dest, dest_out, opts[:module]) ++ undocumented(published, [dest_out, plan.source]),
         to: to,
         from: from
       }
@@ -1581,6 +1590,18 @@ defmodule Menard.Move do
   # the destination: a `defdelegate` left in the source has neither, and is not the function
   defp undocumented(published, sources) do
     published |> Enum.uniq() |> Enum.filter(&bare?(sources, &1))
+  end
+
+  # asked of an `.ex` alone, as Credo's ModuleDoc asks it: a script's module, a test's, needs none
+  defp without_moduledoc(dest, dest_out, module) do
+    with ".ex" <- Path.extname(dest),
+         {:ok, ast} <- parse(dest_out),
+         {:ok, node} <- Tree.module_scope(ast, module),
+         false <- Enum.any?(Tree.module_body(node), &match?({:@, _, [{:moduledoc, _, _}]}, &1)) do
+      ["#{module_name(node)} (moduledoc)"]
+    else
+      _ -> []
+    end
   end
 
   defp bare?(sources, name) do

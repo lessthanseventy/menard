@@ -129,6 +129,9 @@ since its `version`), `rename` with `versions`, `module {verb: "add" | "layout" 
   makes each moved function public too (helpers into test/support). All of it is
   written or none: a refusal names the entry it stopped at. `clause move` is the same for one
   destination; without `delegate`, `left` is each call to fix.
+- **To see what a split or a move would do, ask it with `dry_run: true`** (`--dry-run`), not by
+  running it and `git checkout`: the same reply (what is carried, published, undocumented, left,
+  a `cycle`), worked on a scratch copy, with no `version` and nothing written.
 - `stmt` reaches a line in a `do` block, a step in a `with`, a `case` arm, by what is WRITTEN: the
   whole statement or its unique start (`total =`); a line of a test with the test's label as `head`,
   and a statement of the module itself (`defstruct`, `@type t ::`) with no clause named. A miss
@@ -150,7 +153,7 @@ Pass the reply's `version` back on your next edit to that file. If another sessi
 since, the edit is refused with the diff: re-read and redo it. `clause move` answers `{did,
 created, moved, carried, attributes, directives, unresolved, qualified, delegated, published, undocumented, left, to, from}`:
 `to` and `from` are each file's own reply, its `version` and stages; `created` is the new module's
-name when `to` did not exist; `carried` the helpers that came along; `published` the ones that stayed, made public (and a private function you named that what stays calls too: it goes, public, and the staying calls name it there); `undocumented` each of those made public that still has no `@doc` or `@spec`; `cycle`, only when the two modules now call each other, what to name in a move to end it; `unresolved` each call a `use`
+name when `to` did not exist; `carried` the helpers that came along; `published` the ones that stayed, made public (and a private function you named that what stays calls too: it goes, public, and the staying calls name it there); `undocumented` the destination module as `Mod (moduledoc)` where it has no `@moduledoc`, then each of those made public that still has no `@doc` or `@spec`: the next edit; `cycle`, only when the two modules now call each other, what to name in a move to end it; `unresolved` each call a `use`
 or an import without `only:` may answer, which is not copied: add the one it names. `rename` answers `{did, changed,
 unchanged, skipped}`: `changed` is each file's own reply, `unchanged` the count of files the name was not in, `skipped` each file it could not parse
 or write, with why. Both doors give one reply: the CLI prints the MCP tool's map as one JSON

@@ -23,7 +23,7 @@ defmodule Menard.Split do
   Split `file` by `plan`: each entry's `functions` (`"name/arity"`) to the file `to` (absolute),
   `as` naming a module it creates and `moduledoc` its `@moduledoc`. `delegate:` (true unless told)
   leaves a `defdelegate` for each public function moved, so the source keeps its API; `root:` is
-  where the calls left behind are looked for, without it.
+  where the calls left behind are looked for, without it; `format_as:` is `Menard.Move.run/4`'s.
 
   Returns `{:ok, reply}`: `modules`, each entry's `to`, `version` and what `Menard.Move` said of
   it (`created`, `moved`, `carried`, `published`, `unresolved`, `left`, `unformatted`, …), and the source's
@@ -74,7 +74,10 @@ defmodule Menard.Split do
     delegate = Keyword.get(opts, :delegate, true)
 
     Enum.reduce_while(plan, {:ok, []}, fn entry, {:ok, done} ->
-      move = [as: entry[:as], moduledoc: entry[:moduledoc], delegate: delegate, root: opts[:root]]
+      move =
+        [as: entry[:as], moduledoc: entry[:moduledoc], delegate: delegate] ++
+          Keyword.take(opts, [:root, :format_as])
+
       # the first move rewrites the source: the version the caller read is the one to hold it to
       move = if done == [], do: move ++ Keyword.take(opts, [:version, :force]), else: move
 

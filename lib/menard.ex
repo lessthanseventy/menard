@@ -113,8 +113,9 @@ defmodule Menard do
   file after every stage. A format failure is NOT a write failure: the bytes are on disk and
   correct, just not reformatted — the reply says so in `unformatted`, and the `:formatter` stage
   carries the reason. So is an existing Elixir file no project's `mix format` takes
-  (`Menard.Format.taken/1`), and any file under `format: false`: it is written as patched. Nothing
-  is printed: that is a door's business.
+  (`Menard.Format.taken/1`), and any file under `format: false`: it is written as patched.
+  `format_as:` is the path whose project formats it, where `file` is a copy of that one
+  (`Menard.Scratch`). Nothing is printed: that is a door's business.
   """
   @spec write(String.t(), String.t(), keyword()) ::
           {:ok, map()} | {:error, String.t()}
@@ -129,7 +130,8 @@ defmodule Menard do
 
     with :ok <- fresh(file, original, opts),
          {:ok, patched} <- checked(file, content, original),
-         {formatted, split, format_error} = staged(file, patched, original, opts[:format] != false),
+         {formatted, split, format_error} =
+           staged(opts[:format_as] || file, patched, original, opts[:format] != false),
          :ok <- written(file, formatted, opts) do
       version = remember(formatted)
       # what Claude Code tells an agent after an Edit, and the reason B re-read files A did not

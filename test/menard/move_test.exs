@@ -4,6 +4,7 @@ defmodule Menard.MoveTest do
   use ExUnit.Case, async: true
 
   alias Menard.Test.Host
+  alias Menard.Verbs.Clause
 
   @moduletag :tmp_dir
 
@@ -130,7 +131,61 @@ defmodule Menard.MoveTest do
              Menard.Move.run(from, dest, "go/0,other/0", as: "B", public: true, root: dir)
 
     assert "shared/0" in published
-    assert Enum.sort(undocumented) == ["go/0", "other/0"]
+    assert undocumented == ["B (moduledoc)", "other/0", "go/0"]
+  end
+
+  test "a destination module with no @moduledoc is named under undocumented; a script's needs none", %{
+    tmp_dir: dir
+  } do
+    from = Path.join(dir, "a.ex")
+    source = "defmodule A do\n  def go, do: 1\n\n  def stays, do: 2\nend\n"
+    move = fn dest, opts -> Menard.Move.run(from, Path.join(dir, dest), "go/0", [root: dir] ++ opts) end
+
+    File.write!(from, source)
+    assert {:ok, %{undocumented: ["B (moduledoc)"]}} = move.("b.ex", as: "B")
+
+    File.write!(from, source)
+    assert {:ok, %{undocumented: []}} = move.("c.ex", as: "C", moduledoc: "C.")
+
+    File.write!(from, source)
+    File.write!(Path.join(dir, "d.ex"), "defmodule D do\n  @moduledoc false\nend\n")
+    assert {:ok, %{undocumented: []}} = move.("d.ex", [])
+
+    File.write!(from, source)
+    assert {:ok, %{undocumented: []}} = move.("e.exs", as: "E")
+  end
+
+  test "a dry run answers what the move would, and writes nothing", %{tmp_dir: dir} do
+    Host.mix_project(dir, :app)
+    File.mkdir_p!(Path.join(dir, "lib"))
+    from = Path.join(dir, "lib/a.ex")
+
+    source =
+      "defmodule A do\n  def go, do: help() + stays()\n\n  defp help, do: 1\n\n  def stays, do: 2\nend\n"
+
+    File.write!(from, source)
+    File.write!(Path.join(dir, "lib/c.ex"), "defmodule C do\n  def c, do: A.go()\nend\n")
+    dest = Path.join(dir, "lib/my_app/b.ex")
+    move = %{verb: "move", file: from, name_arity: "go/0", to: dest, root: dir}
+    before = Path.wildcard(Path.join(dir, "**/*"), match_dot: true)
+
+    assert {:ok, dry} = Clause.run(Map.put(move, :dry_run, true))
+    assert File.read!(from) == source
+    assert Path.wildcard(Path.join(dir, "**/*"), match_dot: true) == before
+
+    assert %{dry_run: true, created: "MyApp.B", carried: ["help/0"], qualified: ["stays/0"]} = dry
+    assert dry.undocumented == ["MyApp.B (moduledoc)"]
+    assert ["lib/c.ex:2:" <> _] = dry.left
+    assert dry.did == "dry run, nothing written: move go/0 to b.ex"
+    assert dry.to.file == dest
+    assert [%{stage: :patch} | _] = dry.to.stages
+    refute is_map_key(dry.from, :version)
+
+    assert {:ok, real} = Clause.run(move)
+    assert File.exists?(dest)
+    unversioned = fn reply -> Map.drop(reply, [:version, :note]) end
+    real = %{real | to: unversioned.(real.to), from: unversioned.(real.from)}
+    assert real == Map.drop(%{dry | did: real.did}, [:dry_run])
   end
 
   test "a documented function moved with public and delegate is not undocumented for the delegate it leaves",
@@ -139,7 +194,7 @@ defmodule Menard.MoveTest do
     File.write!(from, "defmodule A do\n  @doc \"d\"\n  @spec go() :: 1\n  def go, do: 1\nend\n")
     dest = Path.join(dir, "b.ex")
 
-    assert {:ok, %{published: ["go/0"], undocumented: []}} =
+    assert {:ok, %{published: ["go/0"], undocumented: ["B (moduledoc)"]}} =
              Menard.Move.run(from, dest, "go/0", as: "B", public: true, delegate: true, root: dir)
   end
 

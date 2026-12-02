@@ -35,13 +35,17 @@ defmodule Menard.Verbs.Clause do
         leaves a `defdelegate` for each public one, so callers keep working; `public: true` makes each
         moved function public in its new module (helpers into test/support). A missing file is created
         (`as` names its module, `moduledoc` its doc). The reply says what moved, what came along and
-        what is left to fix; `undocumented` names each function it made public that has no `@doc`
-        or `@spec` yet.
+        what is left to fix; `undocumented` names the destination module where it has no
+        `@moduledoc` ("Mod (moduledoc)") and each function it made public that has no `@doc` or
+        `@spec` yet.
       - `split`: a module into several in ONE call. `plan` is a list, one `{to, functions, as?,
         moduledoc?}` per new module; all of it is written or none. Each is a `move`, and leaves
         delegates unless `delegate: false`. From the CLI an entry is `DEST=a/1,b/2`, or a JSON
         object in braces when it needs `as` or `moduledoc`:
         `'{"to":"lib/shop/pricing.ex","functions":"total/2","moduledoc":"Prices."}'`.
+
+      `dry_run: true`, on a `move` or a `split`: the reply the call would give (what is carried,
+      published, undocumented, left, a `cycle`), worked on a scratch copy, and nothing written.
       """,
       fields: [
         {:version, :string, []},
@@ -76,6 +80,7 @@ defmodule Menard.Verbs.Clause do
         {:moduledoc, :string, []},
         {:delegate, :boolean, []},
         {:public, :boolean, []},
+        {:dry_run, :boolean, []},
         {:plan,
          {:list,
           %{
@@ -154,17 +159,23 @@ defmodule Menard.Verbs.Clause do
          :ok <- fresh(file, p),
          names = Menard.Move.names(p.name_arity),
          {:ok, moved} <-
-           Menard.Move.run(file, dest, names,
-             as: p[:as],
-             module: p[:module],
-             moduledoc: p[:moduledoc],
-             delegate: p[:delegate] == true,
-             public: p[:public] == true,
-             root: p[:root],
-             version: p[:version],
-             force: p[:force] == true
-           ) do
-      {:ok, Map.put(moved, :did, "move #{Enum.join(names, ", ")} to #{Path.basename(dest)}")}
+           on(p, [file, dest], fn at, opts ->
+             Menard.Move.run(
+               at.(file),
+               at.(dest),
+               names,
+               [
+                 as: p[:as],
+                 module: p[:module],
+                 moduledoc: p[:moduledoc],
+                 delegate: p[:delegate] == true,
+                 public: p[:public] == true,
+                 version: p[:version],
+                 force: p[:force] == true
+               ] ++ opts
+             )
+           end) do
+      {:ok, dry(Map.put(moved, :did, "move #{Enum.join(names, ", ")} to #{Path.basename(dest)}"), p)}
     end
   end
 
@@ -174,13 +185,16 @@ defmodule Menard.Verbs.Clause do
     with :ok <- need(p, [:file, :plan], "clause split"),
          {:ok, file} <- resolve(p.file, p),
          {:ok, plan} <- plan(p.plan, p),
-         :ok <- fresh(file, p) do
-      Menard.Split.run(file, plan,
-        delegate: p[:delegate] != false,
-        root: p[:root],
-        version: p[:version],
-        force: p[:force] == true
-      )
+         :ok <- fresh(file, p),
+         {:ok, split} <-
+           on(p, [file | Enum.map(plan, & &1.to)], fn at, opts ->
+             Menard.Split.run(
+               at.(file),
+               Enum.map(plan, &%{&1 | to: at.(&1.to)}),
+               [delegate: p[:delegate] != false, version: p[:version], force: p[:force] == true] ++ opts
+             )
+           end) do
+      {:ok, dry(split, p)}
     end
   end
 
@@ -330,6 +344,37 @@ defmodule Menard.Verbs.Clause do
   end
 
   defp fresh(_file, _params), do: :ok
+
+  # A move as it is, or, under `dry_run`, on a scratch copy of `files` and what the move looks
+  # around in. `run` is given where a path is (itself, or its copy) and the options that differ.
+  defp on(%{dry_run: true} = p, files, run) do
+    Menard.Scratch.run(p[:root] || Menard.caller_dir(), files, fn scratch ->
+      at = &Path.join(scratch, &1)
+
+      run.(at,
+        root: at.(p[:root] || Menard.caller_dir()),
+        format_as: &String.replace_prefix(&1, scratch, "")
+      )
+    end)
+  end
+
+  defp on(p, _files, run), do: run.(& &1, root: p[:root])
+
+  # no version of a file that was never written, to pass back on an edit
+  defp dry(reply, %{dry_run: true}) do
+    reply
+    |> unversioned()
+    |> Map.put(:dry_run, true)
+    |> Map.update!(:did, &("dry run, nothing written: " <> &1))
+  end
+
+  defp dry(reply, _p), do: reply
+
+  defp unversioned(%{} = map),
+    do: for({key, value} <- map, key not in [:version, :note], into: %{}, do: {key, unversioned(value)})
+
+  defp unversioned(list) when is_list(list), do: Enum.map(list, &unversioned/1)
+  defp unversioned(other), do: other
 
   defp delete_all(source, names) do
     Enum.reduce_while(names, source, fn name, acc ->
