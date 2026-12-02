@@ -6,6 +6,7 @@ defmodule Menard.ReplyShapeTest do
   # every async test's write queues on too, and behind them one test's sixty seconds ran out.
   use ExUnit.Case, async: false
 
+  alias Menard.Format.Worker
   alias Menard.Test.Host
   alias Menard.Verbs
 
@@ -48,6 +49,7 @@ defmodule Menard.ReplyShapeTest do
   """
 
   setup %{tmp_dir: dir} do
+    on_exit(fn -> Worker.stop(Path.expand(dir)) end)
     Host.mix_project(dir, :shape)
     File.mkdir_p!(Path.join(dir, "lib/shape"))
     File.mkdir_p!(Path.join(dir, "test"))
