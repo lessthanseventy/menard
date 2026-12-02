@@ -60,13 +60,25 @@ defmodule Menard.HelpTest do
     assert why =~ "no verb nope"
   end
 
+  test "find and outline take their calls and flags from the noun, as every generated task does" do
+    for verbs <- [Menard.Verbs.Find, Menard.Verbs.Outline], noun = Noun.of(verbs) do
+      assert is_map_key(noun, :cli), "#{noun.name} declares no cli"
+      refute is_map_key(noun, :usage), "#{noun.name} names its flags a second time, in usage"
+      assert Noun.usage(noun) =~ "--json"
+      assert {:ok, %{text: text}} = Help.run(%{verb: noun.name})
+      assert text =~ Menard.CLI.as_run(Noun.usage(noun))
+    end
+
+    for {task, argv} <- [{Mix.Tasks.Menard.Find, ["calls", "go", "--help"]}, {Outline, ["lib/a.ex", "-h"]}] do
+      assert capture_io(fn -> task.run(argv) end) =~ "calls:\n"
+    end
+  end
+
   test "a verb with a hand-written task lists its calls and flags too" do
     for {verb, flag} <- [
           {"run", "--committed"},
-          {"find", "--json"},
           {"edit", "--retry"},
-          {"deps", "--in"},
-          {"outline", "--json"}
+          {"deps", "--in"}
         ] do
       assert {:ok, %{text: text}} = Help.run(%{verb: verb})
       assert text =~ "calls:", "#{verb} --help lists no calls"

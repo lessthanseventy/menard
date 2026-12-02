@@ -13,15 +13,19 @@ defmodule Menard.Verbs.Noun do
         cli: %{
           shapes: [{"get", [:file, :name]}, {"set", [:file, :name, :value]}],
           flags: [tag: {:keep, :tag}],
-          stdin: [:code]
+          stdin: [:code],
+          text: &Menard.Verbs.Attr.text/2
         }
       }
 
   A field is `{name, type, opts}` as the MCP schema takes it. A shape is a verb (nil for a noun
-  with none) and the arguments that follow it, in order: a field, `{:optional, field}` last, or
-  `{:rest, field}` for every argument left. Every field is also a flag (`--name-arity`), its type
-  the field's; `flags` names the ones that differ, `flag: {type, field}`. `stdin` lists the fields
-  that read stdin when given as `-`. A noun with a hand-written mix task has no `cli`; its `usage`
+  with none) and the arguments that follow it, in order: a field, `{:optional, field}` last,
+  `{:rest, field}` for every argument left, or `{:each, field}` for a call per argument left (every
+  one that succeeds is answered, then the failures are raised). Every field is also a flag
+  (`--name-arity`), its type the field's; `flags` names the ones that differ, `flag: {type, field}`.
+  `stdin` lists the fields that read stdin when given as `-`. `text` is the reply as lines for a
+  reader, given the reply and the call's params: what the task prints unless `--json` asks for the
+  map. A noun with a hand-written mix task has no `cli`; its `usage`
   (the text `--help` lists as `calls:` and the task raises on a call it does not take) is the one
   place its flags are named.
   """
@@ -29,7 +33,7 @@ defmodule Menard.Verbs.Noun do
   alias Menard.Verbs
 
   @type field :: {atom(), atom() | tuple(), keyword()}
-  @type shape :: {String.t() | nil, [atom() | {:optional, atom()} | {:rest, atom()}]}
+  @type shape :: {String.t() | nil, [atom() | {:optional, atom()} | {:rest, atom()} | {:each, atom()}]}
   @type t :: %{
           required(:name) => String.t(),
           required(:doc) => String.t(),
@@ -39,7 +43,8 @@ defmodule Menard.Verbs.Noun do
           optional(:cli) => %{
             required(:shapes) => [shape()],
             optional(:flags) => keyword(),
-            optional(:stdin) => [atom()]
+            optional(:stdin) => [atom()],
+            optional(:text) => (map(), Verbs.params() -> String.t())
           }
         }
 
@@ -131,6 +136,7 @@ defmodule Menard.Verbs.Noun do
 
   defp label({:optional, field}), do: "[#{label(field)}]"
   defp label({:rest, field}), do: label(field) <> "..."
+  defp label({:each, field}), do: label(field) <> "..."
   defp label(:name_arity), do: "name/arity"
   defp label(field), do: field |> to_string() |> String.upcase()
 

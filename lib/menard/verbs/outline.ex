@@ -18,7 +18,10 @@ defmodule Menard.Verbs.Outline do
   def noun do
     %{
       name: "outline",
-      usage: "mix menard.outline [--json] FILE...",
+      cli: %{
+        shapes: [{"map", []}, {"where", [{:rest, :at}]}, {"file", [{:each, :file}]}, {nil, [{:each, :file}]}],
+        text: &__MODULE__.text/2
+      },
       doc: """
       A file as an outline (`file`): modules, defs with arity/kind/head/spec/doc and a component's
       attr/slot lines, line spans, and a
@@ -107,6 +110,11 @@ defmodule Menard.Verbs.Outline do
   @doc "A file's outline as its lines, what both doors answer by default (`Menard.Outline.text/1`)."
   @spec text(map()) :: String.t()
   def text(reply), do: Menard.Outline.text(reply)
+
+  @doc "What the CLI prints without `--json`: a file's outline as its lines, `map` and `where` as the reply."
+  @spec text(map(), Menard.Verbs.params()) :: String.t()
+  def text(%{modules: _, file: _} = reply, _params), do: text(reply)
+  def text(reply, _params), do: Menard.encode(reply)
 
   @doc "A module of the map as its line: `Shop.Cart  lib/shop/cart.ex  new/0 add/3 (+3 more)`."
   @spec line(map()) :: String.t()

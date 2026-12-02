@@ -157,6 +157,19 @@ defmodule Menard.OutlineTest do
     assert out =~ "Good  L1-3"
   end
 
+  @tag :tmp_dir
+  test "the CLI takes the noun's other verbs and their flags: where FILE:LINE, map --all", %{tmp_dir: dir} do
+    file = Path.join(dir, "a.ex")
+    File.write!(file, "defmodule A do\n  def go, do: 1\nend\n")
+
+    out = ExUnit.CaptureIO.capture_io(fn -> Mix.Tasks.Menard.Outline.run(["where", file <> ":2"]) end)
+    assert %{"at" => [%{"in" => "A.go/0", "line" => 2}]} = JSON.decode!(out)
+
+    out = ExUnit.CaptureIO.capture_io(fn -> Mix.Tasks.Menard.Outline.run(["map", "--all"]) end)
+    assert %{"cut" => 0, "modules" => modules} = JSON.decode!(out)
+    assert is_list(modules)
+  end
+
   test "outline --json answers with the version, and line spans JSON can carry" do
     dir = Path.join(System.tmp_dir!(), "menard-outline-#{System.pid()}-#{System.unique_integer([:positive])}")
     File.mkdir_p!(dir)

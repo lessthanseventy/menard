@@ -12,7 +12,11 @@ defmodule Menard.Verbs.Find do
   def noun do
     %{
       name: "find",
-      usage: "mix menard.find (calls TARGET|defs NAME[/ARITY]|aliases MOD) [--json] FILE...",
+      cli: %{
+        shapes: for(kind <- @kinds, do: {kind, [:target, {:rest, :files}]}),
+        flags: [json: {:boolean, :json}],
+        text: &__MODULE__.text/2
+      },
       doc: """
       grep that knows the code: `kind` is `calls` (target: "fun" or "Mod.fun", alias-aware), `defs`
       (target: "name" or "name/arity") or `aliases` (target: "Mod.Sub"). Strings and comments never
@@ -48,6 +52,28 @@ defmodule Menard.Verbs.Find do
 
       {:ok, %{hits: hits} |> with_lsp(p, files) |> with_mentions(p.target, files)}
     end
+  end
+
+  @doc """
+  What the CLI prints without `--json`: a line per hit (`file:line:column kind text`), or that
+  nothing was found and where the name is written.
+  """
+  @spec text(map(), Menard.Verbs.params()) :: String.t()
+  def text(%{hits: [_ | _] = hits}, _params), do: Enum.map_join(hits, "\n", &line/1)
+
+  def text(reply, p) do
+    Enum.join(
+      ["no #{p[:kind] || p[:verb]} of #{p.target}"] ++
+        for(m <- reply[:mentions] || [], do: "  written in: " <> m),
+      "\n"
+    )
+  end
+
+  # A def's text is its head, which already starts with its kind: `def go(x)`, not `def def go(x)`.
+  defp line(%{file: file, line: l, column: c, kind: kind, text: text} = hit) do
+    text = if String.starts_with?(text, "#{kind} "), do: text, else: "#{kind} #{text}"
+    text = if hit[:in], do: "#{text}  in #{hit.in}", else: text
+    "#{file}:#{l}:#{c} #{text}"
   end
 
   # Nothing found, where the name is written: `{"hits":[]}` for a config key sends the agent back to

@@ -49,7 +49,8 @@ defmodule Menard.CLI do
 
   @doc """
   A noun's mix task (`Menard.Verbs.Noun`): `argv` read by the noun's `cli`, its verb run, the
-  result answered. An argv no shape takes raises the usage, made from the same shapes.
+  result answered: as the noun's `text` where it has one and `--json` is not given, else as
+  `answer/2`. An argv no shape takes raises the usage, made from the same shapes.
   """
   @spec run(module(), [String.t()]) :: map() | :ok
   def run(verbs, argv) do
@@ -151,6 +152,7 @@ defmodule Menard.CLI do
     do: fill(fields, args, Map.put(params, field, arg))
 
   defp fill([{:rest, field}], [_ | _] = args, params), do: Map.put(params, field, args)
+  defp fill([{:each, field}], [_ | _] = args, params), do: for(arg <- args, do: Map.put(params, field, arg))
 
   defp fill([field | fields], [arg | args], params) when is_atom(field),
     do: fill(fields, args, Map.put(params, field, arg))
@@ -190,8 +192,33 @@ defmodule Menard.CLI do
       nil ->
         usage(Noun.usage(noun) <> given(args))
 
-      params ->
-        answer(Menard.Verbs.call(verbs, from_stdin(Map.merge(named, params), noun)), json)
+      %{} = params ->
+        params = from_stdin(Map.merge(named, params), noun)
+        said(noun, Menard.Verbs.call(verbs, params), params, json)
+
+      each ->
+        each(verbs, noun, Enum.map(each, &Map.merge(named, &1)), json)
     end
   end
+
+  # a call each: every one that succeeds is answered, or a caller going by the exit status took a
+  # file it never got for one with nothing in it
+  defp each(verbs, noun, calls, json) do
+    answered =
+      for params <- calls do
+        with {:ok, _reply} = ok <- Menard.Verbs.call(verbs, params), do: said(noun, ok, params, json)
+      end
+
+    case for({:error, reason} <- answered, do: reason) do
+      [] -> :ok
+      reasons -> Mix.raise(Enum.join(reasons, "\n"))
+    end
+  end
+
+  defp said(%{cli: %{text: text}}, {:ok, reply}, params, false) do
+    Mix.shell().info(text.(reply, params))
+    reply
+  end
+
+  defp said(_noun, result, _params, json), do: answer(result, json)
 end
