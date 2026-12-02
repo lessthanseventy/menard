@@ -1,8 +1,8 @@
 defmodule Menard.Scripts do
   @moduledoc """
-  What a shell command may not do where menard is: run a script in another language (python, perl,
-  ruby or node), whatever it is for, or read a write's or a run's reply through a filter. Reads of code
-  (grep, sed) run.
+  What a shell command may not do where menard is: run a throwaway script in another language
+  (python, perl, ruby or node), directly or through `npx` or `mise exec --`, or read a write's or a
+  run's reply through a filter. Reads of code (grep, sed) and a project's own tools run.
 
   It is said twice. Up front, at the start of the session, as what is so here (`upfront/1`): a rule
   the agent meets only in a refusal costs the call that was refused, each time. And in the refusal
@@ -13,7 +13,7 @@ defmodule Menard.Scripts do
   # where a command starts: the line's, after a separator, inside $( ), after a shell keyword
   @starts ~S"(?:^|[;&|(\n`]|\$\(|\b(?:do|then|else)\s)\s*"
   # a command's first word, after the assignments and the wrappers in front of it
-  @wrapped ~S"(?:\w+=\S*\s+)*(?:(?:timeout\s+(?:-\S+\s+)*\S+|nohup|env|nice(?:\s+-n\s*\S+)?|time|command|exec)\s+(?:\w+=\S*\s+)*)*"
+  @wrapped ~S"(?:\w+=\S*\s+)*(?:(?:timeout\s+(?:-\S+\s+)*\S+|nohup|env|nice(?:\s+-n\s*\S+)?|time|command|exec|npx(?:\s+-\S+)*|mise\s+(?:exec|x)(?:\s+[^\s;&|]+)*?\s+--)\s+(?:\w+=\S*\s+)*)*"
   @runs Regex.compile!(@starts <> @wrapped <> ~S"(?:\S*/)?(python3?(?:\.\d+)?|perl|ruby|node)(?=\s|$)")
   @heredoc ~r/<<-?\s*(['"]?)(\w+)\1[^\n]*\n.*?\n\s*\2(?=\n|$)/s
 
@@ -275,17 +275,20 @@ defmodule Menard.Scripts do
     runs != [] and Enum.all?(runs, fn {base, args} -> tracked?(program(args), base) end)
   end
 
-  defp unwrapped([word | rest]) do
-    cond do
-      String.match?(word, ~r/^\w+=/) or word in @wrappers ->
-        unwrapped(rest)
+  defp unwrapped(["timeout" | rest]),
+    do: rest |> Enum.drop_while(&String.starts_with?(&1, "-")) |> Enum.drop(1) |> unwrapped()
 
-      word == "timeout" ->
-        rest |> Enum.drop_while(&String.starts_with?(&1, "-")) |> Enum.drop(1) |> unwrapped()
+  defp unwrapped(["npx" | rest]), do: rest |> Enum.drop_while(&String.starts_with?(&1, "-")) |> unwrapped()
 
-      true ->
-        [word | rest]
+  defp unwrapped(["mise", sub | rest] = words) when sub in ["exec", "x"] do
+    case Enum.drop_while(rest, &(&1 != "--")) do
+      ["--" | command] -> unwrapped(command)
+      [] -> words
     end
+  end
+
+  defp unwrapped([word | rest] = words) do
+    if String.match?(word, ~r/^\w+=/) or word in @wrappers, do: unwrapped(rest), else: words
   end
 
   defp unwrapped([]), do: []
@@ -333,8 +336,8 @@ defmodule Menard.Scripts do
   end
 
   defp node_tools do
-    "That is for throwaway scripts in another language; a project's own tool that runs on node " <>
-      "(`npm`, `npx`, `mise exec -- <tool>`, or its mix or mise task) is not one, and runs. "
+    "The ban is for throwaway scripts in another language; a project's own tool, whatever it is " <>
+      "written in (`npm`, `npx`, `mise exec -- <tool>`, or its mix or mise task), is not one, and runs. "
   end
 
   defp shells do

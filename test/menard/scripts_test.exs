@@ -35,11 +35,25 @@ defmodule Menard.ScriptsTest do
     for command <- [
           "npm test",
           "npx playwright test",
-          "mise exec -- node x.js",
+          "npx -y playwright test",
+          "mise exec -- playwright test",
+          "mise x -- npm test",
           "mise run e2e",
           "mix excessibility.run"
         ] do
       refute refused?(command), command
+    end
+
+    for command <- [
+          "mise exec -- node x.js",
+          "mise exec node@22 -- node x.js",
+          "mise x -- python3 x.py",
+          "mise exec -- perl -e 1",
+          "npx node x.js",
+          "npx -y ruby x.rb",
+          "FOO=1 mise exec -- node x.js"
+        ] do
+      assert refused?(command), "#{inspect(command)} ran"
     end
 
     for text <- [Scripts.refused("node x.js", @menard), Scripts.upfront(@menard)] do
