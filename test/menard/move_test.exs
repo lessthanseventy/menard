@@ -40,6 +40,26 @@ defmodule Menard.MoveTest do
     assert File.read!(from) == changed
   end
 
+  test "a moved @decorate goes with its @doc, and the reply names the use its decorator needs", %{
+    tmp_dir: dir
+  } do
+    Host.mix_project(dir, :app)
+    File.mkdir_p!(Path.join(dir, "lib"))
+    from = Path.join(dir, "lib/d.ex")
+
+    File.write!(
+      from,
+      "defmodule D do\n  use Decorator.Define, cache: 0\n\n  @doc \"f\"\n  @decorate cache()\n  def f(x), do: x\n\n  def g(x), do: x\nend\n"
+    )
+
+    dest = Path.join(dir, "lib/e.ex")
+
+    assert {:ok, %{unresolved: unresolved}} = Menard.Move.run(from, dest, "f/1", root: dir, as: "E")
+    assert File.read!(dest) =~ "@doc \"f\"\n  @decorate cache()\n  def f(x), do: x"
+    assert File.read!(from) == "defmodule D do\n  use Decorator.Define, cache: 0\n\n  def g(x), do: x\nend\n"
+    assert Enum.any?(unresolved, &(&1 =~ "cache/0" and &1 =~ "use Decorator.Define"))
+  end
+
   test "a require only the moved code used goes with it: an unused require warns", %{tmp_dir: dir} do
     Host.mix_project(dir, :app)
     File.mkdir_p!(Path.join(dir, "lib"))
