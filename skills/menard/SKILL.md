@@ -110,7 +110,8 @@ since its `version`), `rename` with `versions`, `module {verb: "add" | "layout" 
   edits before it left the file, or the whole call is refused and says which text was not there
   (a script's `replace` that finds nothing says nothing, and the edit is believed made). Nothing
   is written unless all of it is; `all: true` takes every occurrence; an empty `old` makes a new
-  file. Through the shell it reads search/replace blocks: `menard edit --then test - <<'EOF'`,
+  file, and with `append: true` (`--append`) adds `new` at the end of a file that is there, many
+  files in one call. Through the shell it reads search/replace blocks: `menard edit --then test - <<'EOF'`,
   then for each: the file, `<<<<<<< SEARCH`, the text, `=======`, the new text, `>>>>>>> REPLACE`.
   `no_format: true` (`--no-format`) writes the files as patched, with no formatter run: for a file
   whose lines must stay where they are.

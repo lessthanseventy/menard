@@ -212,8 +212,20 @@ defmodule Menard.EditTest do
     assert read(dir, "notes.md") == before
 
     # an append that leaves Elixir unparsable is refused like any edit
+    b = read(dir, "lib/b.ex")
     assert {:error, why} = edit(dir, [%{file: "lib/b.ex", old: "", new: "def (\n", append: true}])
     assert why =~ "nothing was written"
+    assert read(dir, "lib/b.ex") == b
+
+    # an empty `old` on a file that is there, with no append, is pointed at one
+    assert {:error, why} = edit(dir, [%{file: "notes.md", old: "", new: "x"}])
+    assert why =~ "append: true"
+  end
+
+  test "an append to a CRLF file with no final newline keeps its CRLF line ends", %{tmp_dir: dir} do
+    File.write!(Path.join(dir, "run.bat"), "one\r\ntwo")
+    assert {:ok, _} = edit(dir, [%{file: "run.bat", old: "", new: "three\nfour\n", append: true}])
+    assert read(dir, "run.bat") == "one\r\ntwo\r\nthree\r\nfour\r\n"
   end
 
   test "a crash writing one file puts back the files written before it", %{tmp_dir: dir} do

@@ -170,8 +170,11 @@ defmodule Menard.Edit do
   defp replace({:error, :enoent}, %{append: true} = edit),
     do: {:error, "the file is not there, looked for at #{edit.file} (an append adds to a file that is)"}
 
-  defp replace({:ok, text}, %{append: true, new: new}) do
-    {:ok, if(text == "" or String.ends_with?(text, "\n"), do: text <> new, else: text <> "\n" <> new)}
+  # with the file's line ends, as any edit: a CRLF file takes CRLF lines, and a CRLF between
+  defp replace({:ok, text}, %{append: true} = edit) do
+    %{new: new} = line_ends(text, edit)
+    eol = if String.contains?(text, "\r\n"), do: "\r\n", else: "\n"
+    {:ok, if(text == "" or String.ends_with?(text, "\n"), do: text <> new, else: text <> eol <> new)}
   end
 
   defp replace({:error, :enoent}, %{old: "", new: new}), do: {:ok, new}
@@ -182,7 +185,9 @@ defmodule Menard.Edit do
   defp replace({:error, reason}, _edit), do: {:error, "cannot be read: #{:file.format_error(reason)}"}
 
   defp replace({:ok, _text}, %{old: ""}),
-    do: {:error, "the file exists, and an empty `old` is no place in it: name the text to replace"}
+    do:
+      {:error,
+       "the file exists, and an empty `old` is no place in it: name the text to replace, or add `append: true` (`--append`) to add at its end"}
 
   defp replace({:ok, _text}, %{old: same, new: same}) when same != "",
     do: {:error, "the text and what replaces it are the same: nothing to change (a block left as it was?)"}
