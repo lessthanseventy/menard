@@ -156,6 +156,16 @@ defmodule Menard.LangTest do
     assert {:error, "not parseable: " <> _} = Lang.parse(Path.join(dir, "plain.js"), "return 1\n")
   end
 
+  test "a parse failure answers with the first error and a count of the rest", %{tmp_dir: dir} do
+    assert {:error, "not parseable: " <> why} =
+             Lang.parse(Path.join(dir, "a.js"), "const a = 'it's here';\nconst b = 2;\n")
+
+    assert why =~ "a.js:1:15 parse"
+    assert length(Regex.scan(~r/^\S+:\d+:\d+ parse /m, why)) == 1
+    assert why =~ ~r/and \d+ more parse errors? from this file, not shown/
+    assert String.length(why) < 2_500
+  end
+
   test "a script with no extension has a row by its shebang, and a .sh of zsh's is zsh's", %{tmp_dir: dir} do
     assert {:error, "not parseable" <> _} =
              Lang.parse(Path.join(dir, "run"), "#!/usr/bin/env bash\nif true; then\n")

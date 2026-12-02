@@ -460,9 +460,24 @@ defmodule Menard.Lang do
     with %{parse: argv} = row <- row(file, code),
          {out, status} when status != 0 <- tool(argv, file, parsed_as(file, code), ~s(2>&1 >/dev/null)),
          true <- out =~ Map.get(row, :syntax, ~r//) do
-      {:error, "not parseable: #{String.trim(out)}"}
+      {:error, "not parseable: #{out |> first_error() |> String.trim()}"}
     else
       _ -> :ok
+    end
+  end
+
+  # biome reports every token after the first error as one more `FILE:L:C parse ━━━` diagnostic,
+  # each with its frames: the first is the cause, the rest are counted
+  defp first_error(out) do
+    case Regex.split(~r/^(?=\S+:\d+:\d+ parse )/m, out, trim: true) do
+      [first, _ | _] = all ->
+        n = length(all) - 1
+
+        String.trim_trailing(first) <>
+          "\n\nand #{n} more parse error#{if n > 1, do: "s"} from this file, not shown"
+
+      _ ->
+        out
     end
   end
 end
