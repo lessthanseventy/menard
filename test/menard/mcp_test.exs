@@ -49,7 +49,10 @@ defmodule Menard.MCPTest do
   end
 
   defp vm_tmp!,
-    do: SharedVM.tmp!(Path.join(System.tmp_dir!(), "menard-vm-#{System.unique_integer([:positive])}"))
+    do:
+      SharedVM.tmp!(
+        Path.join(System.tmp_dir!(), "menard-vm-#{System.pid()}-#{System.unique_integer([:positive])}")
+      )
 
   # no deadline of its own: a server that never answers is the test's timeout
   defp answer(port, needle, out) do

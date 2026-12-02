@@ -10,6 +10,7 @@ defmodule Menard.BinCopyTest do
   @moduletag timeout: 300_000
 
   import Menard.Test.Checkout
+  alias Menard.Test.SharedVM
 
   # no deadline of its own: a server that never answers is the test's timeout
   defp recv_until(port, needle, out) do
@@ -57,7 +58,8 @@ defmodule Menard.BinCopyTest do
     env = [
       {~c"BIN", String.to_charlist(Path.join(copy, "bin/menard"))},
       {~c"MIX_ENV", ~c"dev"},
-      {~c"MENARD_ROOT", String.to_charlist(root)}
+      {~c"MENARD_ROOT", String.to_charlist(root)},
+      {~c"TMPDIR", String.to_charlist(SharedVM.tmp!(Path.join(dir, "tmp")))}
     ]
 
     port =
