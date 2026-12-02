@@ -368,7 +368,8 @@ defmodule Menard.Run do
   defp slug(text),
     do: text |> String.replace(~r/[^A-Za-z0-9]+/, "-") |> String.trim("-") |> String.slice(0, 60)
 
-  # The first few failures whole; past them, where and what, the message's first line: the log has all
+  # The first few failures whole; past them, where and what, the message's first line, and its code,
+  # left and right cut to @line characters: the log has all
   defp brief(failures) do
     {whole, rest} = Enum.split(failures, 3)
 

@@ -1051,7 +1051,7 @@ defmodule Menard.RunTest do
       }
     end
 
-    long = %{failure.(5) | right: String.duplicate("x", 500)}
+    long = Map.merge(failure.(5), %{right: String.duplicate("x", 500), left: String.duplicate("y", 250)})
     failures = Enum.map(1..4, failure) ++ [long]
     lean = Run.lean(%{ok: false, exit: 2, tests: 5, failed: 5, failures: failures, log: "/l"})
 
@@ -1069,6 +1069,7 @@ defmodule Menard.RunTest do
 
     assert fifth.name == "t5"
     assert fifth.right == String.duplicate("x", 200) <> "\n… 300 more characters, in the log"
+    assert fifth.left == String.duplicate("y", 200) <> "\n… 50 more characters, in the log"
     assert lean.log == "/l"
   end
 
