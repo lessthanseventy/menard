@@ -12,6 +12,8 @@
   re-checks the file under a lock just before the rename, and a stale write lock is broken by
   its owner's token. A fetched Hex package is not reformatted, and a shell command's sweep
   leaves another session's repo alone.
+- `edit`: `append: true` (`--append`) adds text at the end of files that are there, many files in
+  one all-or-nothing call, with an empty `old`.
 - `edit`: an old text that overlaps itself counts as found more than once; a CRLF file is patched
   as LF and its CRLFs restored; only a syntax error refuses a write, and a linter that did not
   report is said. A Claude Code workflow script parses as the function body it is.

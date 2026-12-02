@@ -17,7 +17,8 @@ defmodule Menard.Edit do
           required(:file) => String.t(),
           required(:old) => String.t(),
           required(:new) => String.t(),
-          optional(:all) => boolean()
+          optional(:all) => boolean(),
+          optional(:append) => boolean()
         }
 
   # A marker inside a block's text is a block written wrong far more often than it is the text: a
@@ -28,7 +29,8 @@ defmodule Menard.Edit do
   Make `edits` (absolute paths), in order. `{:ok, reply}`: `changed`, each file's path and version,
   and the stages after the patch that changed anything (the formatter's, the plugins'), in the
   order the files were first named, and `replacements`.
-  An `old` of `""` makes a file that is not there, of `new`. `root:` is what a refusal names its
+  An `old` of `""` makes a file that is not there, of `new`; with `append: true` it adds `new` at
+  the end of a file that is there (on its own line). `root:` is what a refusal names its
   file under. `format: false` writes each file as patched, unformatted.
   """
   @spec run([edit()], keyword()) :: {:ok, map()} | {:error, String.t()}
@@ -161,6 +163,16 @@ defmodule Menard.Edit do
   defp notes(file, what), do: for(note <- List.wrap(what), do: {file, note})
 
   defp refusal(file, why), do: {file, why}
+
+  defp replace(_text, %{append: true, old: old}) when old != "",
+    do: {:error, "an append has an empty `old`: it adds at the end, it finds nothing"}
+
+  defp replace({:error, :enoent}, %{append: true} = edit),
+    do: {:error, "the file is not there, looked for at #{edit.file} (an append adds to a file that is)"}
+
+  defp replace({:ok, text}, %{append: true, new: new}) do
+    {:ok, if(text == "" or String.ends_with?(text, "\n"), do: text <> new, else: text <> "\n" <> new)}
+  end
 
   defp replace({:error, :enoent}, %{old: "", new: new}), do: {:ok, new}
 

@@ -183,6 +183,39 @@ defmodule Menard.EditTest do
     assert why =~ "exists"
   end
 
+  test "an append adds text at the end of files, in one all-or-nothing call", %{tmp_dir: dir} do
+    File.write!(Path.join(dir, "bare.md"), "no newline")
+
+    assert {:ok, %{replacements: 3}} =
+             edit(dir, [
+               %{file: "notes.md", old: "", new: "## more\n", append: true},
+               %{file: "bare.md", old: "", new: "## more\n", append: true},
+               %{file: "notes.md", old: "", new: "## again\n", append: true}
+             ])
+
+    assert read(dir, "notes.md") == "one\n## more\n## again\n"
+    assert read(dir, "bare.md") == "no newline\n## more\n"
+
+    before = read(dir, "notes.md")
+
+    assert {:error, why} = edit(dir, [%{file: "notes.md", old: "x", new: "y", append: true}])
+    assert why =~ "empty `old`"
+
+    assert {:error, why} =
+             edit(dir, [
+               %{file: "notes.md", old: "", new: "tail\n", append: true},
+               %{file: "nope.md", old: "", new: "tail\n", append: true}
+             ])
+
+    assert why =~ "nope.md"
+    assert why =~ "nothing was written"
+    assert read(dir, "notes.md") == before
+
+    # an append that leaves Elixir unparsable is refused like any edit
+    assert {:error, why} = edit(dir, [%{file: "lib/b.ex", old: "", new: "def (\n", append: true}])
+    assert why =~ "nothing was written"
+  end
+
   test "a crash writing one file puts back the files written before it", %{tmp_dir: dir} do
     ro = Path.join(dir, "ro")
     File.mkdir_p!(ro)

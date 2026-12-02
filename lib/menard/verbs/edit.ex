@@ -13,13 +13,14 @@ defmodule Menard.Verbs.Edit do
     %{
       name: "edit",
       usage:
-        "mix menard.edit [--then test [FILE…]|check|compile] [--all] [--no-format] [--retry N] BLOCKS   (BLOCKS of `-` reads stdin)\n" <>
+        "mix menard.edit [--then test [FILE…]|check|compile] [--all] [--append] [--no-format] [--retry N] BLOCKS   (BLOCKS of `-` reads stdin)\n" <>
           "       a block: FILE, `<<<<<<< SEARCH`, the text to find, `=======`, the text to put there, `>>>>>>> REPLACE`",
       doc: """
       Replace text, several times and in several files, in ONE call: what you would write a
       script for (`s.replace(old, new)`, file after file). `edits` is a list of `{file, old,
       new}`: `old` is text found exactly once in the file, as the edits before it in the list
-      left it; `all: true` takes every occurrence; an empty `old` makes a new file of `new`. A text
+      left it; `all: true` takes every occurrence; an empty `old` makes a new file of `new`, and with
+      `append: true` adds `new` at the end of a file that is there. A text
       that is not there, or is there twice, refuses the whole call and says which: nothing is
       written unless all of it is. Elixir is parse-checked, and every file formatted with its
       project's formatter: the reply says what the formatter changed, and nothing of what you
@@ -39,7 +40,8 @@ defmodule Menard.Verbs.Edit do
             file: {:required, :string},
             old: {:required, :string},
             new: {:required, :string},
-            all: :boolean
+            all: :boolean,
+            append: :boolean
           }}, [required: true]},
         {:then, :string, []},
         {:no_format, :boolean, []}
@@ -77,7 +79,7 @@ defmodule Menard.Verbs.Edit do
     case edit do
       %{"file" => file, "old" => old, "new" => new}
       when is_binary(file) and is_binary(old) and is_binary(new) ->
-        {:ok, %{file: file, old: old, new: new, all: edit["all"] == true}}
+        {:ok, %{file: file, old: old, new: new, all: edit["all"] == true, append: edit["append"] == true}}
 
       _ ->
         {:error, "an edit is {file, old, new}, each a string, got #{inspect(edit)}"}
