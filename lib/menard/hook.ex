@@ -253,6 +253,7 @@ defmodule Menard.Hook do
       File.rm(mark)
 
       files
+      |> authored_only(hook.input["command"] || "")
       |> Ownership.not_anothers(hook)
       |> Git.not_ignored(hook.root)
       |> Ownership.not_menards(hook)
@@ -267,6 +268,17 @@ defmodule Menard.Hook do
     answer = Report.written(List.wrap(file), hook, fn files, _dir -> files end)
     Reads.known(hook, List.wrap(file))
     Guards.in_a_run(answer, hook)
+  end
+
+  # A download, a copy, a `git show` or an unpack leaves vendored text: formatting it rewrites what
+  # was meant to stay as fetched, and linting it reports every line. Only a heredoc or a
+  # cat/printf/echo/tee redirect is the agent's own writing.
+  defp authored_only(files, command) do
+    if command =~ ~r/<<-?\s*['"]?\w|\b(?:cat|printf|echo)\b[^|;&\n]*>>?\s*[^\s&>]|\btee\b/ do
+      files
+    else
+      Enum.reject(files, &Menard.Lang.known?/1)
+    end
   end
 
   # menard's bin/ on the session's PATH, through the env file the harness gives a SessionStart hook:

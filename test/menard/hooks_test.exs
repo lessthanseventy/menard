@@ -65,6 +65,34 @@ defmodule Menard.HooksTest do
   end
 
   @tag :tmp_dir
+  test "a script a download, a copy or an unpack left is not authored, so not linted or formatted", %{
+    tmp_dir: dir
+  } do
+    file = Path.join(dir, "a.sh")
+    bad = "#!/bin/bash\nif true; then\n      echo $1\nfi\n"
+
+    for command <- [
+          "curl -o a.sh https://x.test/a.sh",
+          "cp ../a.sh a.sh",
+          "git show HEAD:a.sh > a.sh",
+          "tar xf a.tar"
+        ] do
+      assert :quiet = shell_command(dir, command, fn -> File.write!(file, bad) end)
+      assert File.read!(file) == bad
+    end
+  end
+
+  @tag :tmp_dir
+  test "a script a heredoc or a printf redirect wrote is authored", %{tmp_dir: dir} do
+    file = Path.join(dir, "a.sh")
+    run = fn -> File.write!(file, "if true; then\n") end
+
+    for command <- ["cat > a.sh <<'EOF'\nx\nEOF", "printf 'if true' >> a.sh"] do
+      assert {:problem, _} = shell_command(dir, command, run)
+    end
+  end
+
+  @tag :tmp_dir
   test "a script with no extension a shell command wrote is checked by its shebang", %{tmp_dir: dir} do
     # `newer/2` went by name alone, so `cat > bin/tool` with a bash shebang went unchecked
     File.mkdir_p!(Path.join(dir, "bin"))
