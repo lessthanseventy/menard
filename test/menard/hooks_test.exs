@@ -83,12 +83,34 @@ defmodule Menard.HooksTest do
   end
 
   @tag :tmp_dir
-  test "a script a heredoc or a printf redirect wrote is authored", %{tmp_dir: dir} do
+  test "a script the agent wrote or edited in place is still checked", %{tmp_dir: dir} do
     file = Path.join(dir, "a.sh")
     run = fn -> File.write!(file, "if true; then\n") end
 
-    for command <- ["cat > a.sh <<'EOF'\nx\nEOF", "printf 'if true' >> a.sh"] do
+    for command <- [
+          "cat > a.sh <<'EOF'\nx\nEOF",
+          "printf 'if true' >> a.sh",
+          "sed -i s/a/b/ a.sh",
+          "cp ../a.sh a.sh && sed -i s/a/b/ a.sh"
+        ] do
       assert {:problem, _} = shell_command(dir, command, run)
+    end
+  end
+
+  @tag :tmp_dir
+  test "a fetch is judged per file: a pipe into tee, a cat copy, an unrelated write beside it", %{
+    tmp_dir: dir
+  } do
+    file = Path.join(dir, "a.sh")
+    bad = "#!/bin/bash\nif true; then\n      echo $1\nfi\n"
+
+    for command <- [
+          "curl -sL https://x.test/a.sh | tee a.sh",
+          "cat ../upstream/a.sh > a.sh",
+          "curl -o a.sh https://x.test/a.sh && echo done > log.txt"
+        ] do
+      assert :quiet = shell_command(dir, command, fn -> File.write!(file, bad) end)
+      assert File.read!(file) == bad
     end
   end
 
