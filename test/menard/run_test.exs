@@ -1037,9 +1037,9 @@ defmodule Menard.RunTest do
              }
   end
 
-  test "past the first few failures, each is where and what: the log has the rest" do
+  test "past the first few failures, each is where, what and its left and right cut short: the log has the rest" do
     # 12 failures, each its test's source and an inspected struct, are a page. The first few whole;
-    # past them, where and what, its message's first line: the rest is the log's
+    # past them, where and what, its message's first line, and the values a fix reads first
     failure = fn n ->
       %{
         kind: "test",
@@ -1051,7 +1051,9 @@ defmodule Menard.RunTest do
       }
     end
 
-    lean = Run.lean(%{ok: false, exit: 2, tests: 5, failed: 5, failures: Enum.map(1..5, failure), log: "/l"})
+    long = %{failure.(5) | right: String.duplicate("x", 500)}
+    failures = Enum.map(1..4, failure) ++ [long]
+    lean = Run.lean(%{ok: false, exit: 2, tests: 5, failed: 5, failures: failures, log: "/l"})
 
     assert [%{source: "test"}, %{source: "test"}, %{source: "test"}, fourth, fifth] = lean.failures
 
@@ -1061,10 +1063,12 @@ defmodule Menard.RunTest do
              at: "test/a_test.exs:4",
              file: "test/a_test.exs",
              line: 4,
-             message: "boom 4"
+             message: "boom 4",
+             right: "%{}"
            }
 
     assert fifth.name == "t5"
+    assert fifth.right == String.duplicate("x", 200) <> "\n… 300 more characters, in the log"
     assert lean.log == "/l"
   end
 

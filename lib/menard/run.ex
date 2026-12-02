@@ -18,6 +18,7 @@ defmodule Menard.Run do
 
   @keep 40
   @page 2_000
+  @line 200
   @reply_version 1
   # what a repo with no mix.exs answers through its mise task of that name
   @tasks ~w(check test compile)
@@ -374,8 +375,12 @@ defmodule Menard.Run do
     Enum.map(whole, &cut/1) ++
       Enum.map(rest, fn f ->
         f
-        |> Map.take([:kind, :name, :at, :message])
+        |> Map.take([:kind, :name, :at, :message, :code, :left, :right])
         |> Map.update(:message, nil, &(&1 |> String.split("\n", parts: 2) |> hd()))
+        |> Map.new(fn
+          {key, text} when key in [:code, :left, :right] and is_binary(text) -> {key, cut_to(text, @line)}
+          pair -> pair
+        end)
         |> Map.reject(fn {_k, v} -> v == nil end)
       end)
   end
@@ -389,6 +394,12 @@ defmodule Menard.Run do
   end
 
   defp located(failure), do: failure
+
+  defp cut_to(text, max) do
+    if String.length(text) > max,
+      do: String.slice(text, 0, max) <> "\n… #{String.length(text) - max} more characters, in the log",
+      else: text
+  end
 
   # an inspected value of pages (the map a KeyError missed in) is its start: the log has it whole
   defp cut(failure) do
