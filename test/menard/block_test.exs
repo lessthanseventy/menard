@@ -25,6 +25,13 @@ defmodule Menard.BlockTest do
   end
   """
 
+  test "add lands below a trailing comment on the `end` of the block it goes after" do
+    src = "defmodule ATest do\n  use ExUnit.Case\n\n  test \"a\" do\n    assert true\n  end # a ends\nend\n"
+
+    assert Block.add(src, "test", "b", "assert 1 == 1") ==
+             "defmodule ATest do\n  use ExUnit.Case\n\n  test \"a\" do\n    assert true\n  end # a ends\n\n  test \"b\" do\n    assert 1 == 1\n  end\nend\n"
+  end
+
   test "replace swaps a block's body, keeping the header line and the end" do
     out = Block.replace(@src, "schema", "field(:only, :string)")
 

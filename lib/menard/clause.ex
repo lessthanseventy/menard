@@ -759,8 +759,8 @@ defmodule Menard.Clause do
 
   defp anchor_insert(source, _ast, node, :bottom, code) do
     %{start: [line: _, column: col], end: [line: line, column: last_col]} = Sourceror.get_range(node)
-    at = %{start: [line: line, column: last_col], end: [line: line, column: last_col]}
-    patch(source, at, "\n\n" <> indented(code, col))
+    at = Menard.Source.line_end(source, line: line, column: last_col)
+    patch(source, %{start: at, end: at}, "\n\n" <> indented(code, col))
   end
 
   # Nothing to anchor to at all: just inside the module's own `end`, one level in from it, a blank

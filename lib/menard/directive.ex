@@ -150,8 +150,8 @@ defmodule Menard.Directive do
     # Sourceror ends a heredoc a column past its line: a patch there eats the newline, and the
     # directive runs into the line below (Menard.Source.range/2 clamps it)
     %{start: [line: _, column: col], end: [line: last, column: last_col]} = Menard.Source.range(node, source)
-    at = %{start: [line: last, column: last_col], end: [line: last, column: last_col]}
-    patch(source, at, gap <> "\n" <> String.duplicate(" ", col - 1) <> line)
+    at = Menard.Source.line_end(source, line: last, column: last_col)
+    patch(source, %{start: at, end: at}, gap <> "\n" <> String.duplicate(" ", col - 1) <> line)
   end
 
   defp before_line(source, node, line, gap \\ "") do

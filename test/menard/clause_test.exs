@@ -105,6 +105,13 @@ defmodule Menard.ClauseTest do
              "defmodule H do\n  def k(:a) do\n    1\n  end # k ends\n  def k(:b), do: 2\nend\n"
   end
 
+  test "insert_at the bottom lands after a trailing comment on the last definition's line" do
+    src = "defmodule H do\n  def h(:a), do: 1 # the a case\nend\n"
+
+    assert Clause.insert_at(src, "H", :bottom, "def z, do: 2") ==
+             "defmodule H do\n  def h(:a), do: 1 # the a case\n\n  def z, do: 2\nend\n"
+  end
+
   test "insert_after and insert_before take code already at the clause's indent as it is, trailing newline and all" do
     code = "  def go(:c) do\n    3\n  end\n"
 

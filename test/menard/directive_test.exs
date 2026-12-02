@@ -164,6 +164,16 @@ defmodule Menard.DirectiveTest do
              "defmodule A do\n  alias A.Ca\n  # why D\n  alias A.D\n\n  def go, do: D.e()\nend\n"
   end
 
+  test "add lands below a trailing comment on the directive it sorts after, not before the comment" do
+    src = "defmodule A do\n  alias A.B # why B\n\n  def go, do: B.e()\nend\n"
+
+    assert Directive.add(src, :alias, "A.C") ==
+             "defmodule A do\n  alias A.B # why B\n  alias A.C\n\n  def go, do: B.e()\nend\n"
+
+    assert Directive.add(src, :require, "Logger") ==
+             "defmodule A do\n  alias A.B # why B\n\n  require Logger\n\n  def go, do: B.e()\nend\n"
+  end
+
   test "removing one that isn't there leaves the source alone" do
     assert Directive.remove(@src, :alias, "App.Nope") == @src
   end

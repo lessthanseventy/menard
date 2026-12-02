@@ -462,7 +462,8 @@ defmodule Menard.Block do
 
   defp place(source, :after, node, text) do
     %{start: [line: _, column: col], end: [line: last, column: last_col]} = Sourceror.get_range(node)
-    at = %{start: [line: last, column: last_col], end: [line: last, column: last_col]}
+    at = Menard.Source.line_end(source, line: last, column: last_col)
+    at = %{start: at, end: at}
     patch(source, at, "\n\n" <> indented(text, col))
   end
 
