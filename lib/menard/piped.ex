@@ -53,7 +53,9 @@ defmodule Menard.Piped do
     "Tests run with `#{menard} run test [FILE[:LINE] …]`, and a change is finished on " <>
       "`#{menard} run check` (format, warnings as errors, the whole suite): the answer is one JSON " <>
       "line, `ok`, the counts, and every failure with its file, line and message, a failed assertion " <>
-      "with its left and right. Nothing is cut: read it whole, and never run again to see more. " <>
+      "with its left and right. Read it whole. Past the third failure a message is cut to its first " <>
+      "line and code, left and right to 200 characters, and anywhere a value over 2,000 is cut; each " <>
+      "cut says so, and the rest is in the `log` the reply names: read that, never run again to see more. " <>
       "The check is its own call: read its answer before a push, as a push joined to it in one " <>
       "command runs whether it passed or not. " <>
       "`mix test`'s own flags pass through, and what they would print is in the reply: `--slowest 10` " <>

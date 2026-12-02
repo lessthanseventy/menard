@@ -99,6 +99,13 @@ defmodule Menard.PipedTest do
     assert Piped.upfront("/p/bin/menard") =~ "`/p/bin/menard …` itself runs bare"
   end
 
+  test "the upfront note says what a reply cuts and where the rest is, not that nothing is cut" do
+    text = Piped.upfront("menard")
+    refute text =~ "Nothing is cut"
+    assert text =~ "Past the third"
+    assert text =~ "the rest is in the `log` the reply names"
+  end
+
   test "hooks/upfront.txt, said when menard is not built yet, is the session-start text as it is" do
     text = Menard.Scripts.upfront("menard") <> "\n\n" <> Piped.upfront("menard") <> "\n"
     assert File.read!(Path.expand("../../hooks/upfront.txt", __DIR__)) == text
