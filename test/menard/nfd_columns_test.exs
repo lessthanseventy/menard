@@ -27,6 +27,13 @@ defmodule Menard.NfdColumnsTest do
     end
   end
 
+  test "rename --comments patches a comment after a decomposed name on its line" do
+    source = "defmodule M do\n  def a(x), do: cafe = x # use total here\nend\n"
+    want = Menard.Rename.run(source, "total", "sum", comments: true)
+    assert want =~ "# use sum here"
+    assert Menard.Rename.run(nfd(source), "total", "sum", comments: true) == nfd(want)
+  end
+
   test "a comment keeps its own text when the columns are moved" do
     comment = "# #{@nfd} ❤️"
     {:ok, ast} = Menard.Source.quoted("x = \"#{@nfd}\"\n#{comment}\ny = 1\n")
