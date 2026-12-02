@@ -58,7 +58,7 @@ defmodule Menard.Run do
       end
 
     reply = if File.exists?(run.log), do: Map.put(reply, :log, run.log), else: reply
-    Map.merge(reply, Slot.take())
+    queued_said(Map.merge(reply, Slot.take()))
   end
 
   @doc """
@@ -421,4 +421,22 @@ defmodule Menard.Run do
         pair
     end)
   end
+
+  # A deadline spent in the job-slot queue is the machine's load, not a hung command
+  defp queued_said(%{queued: true, failures: failures} = reply) when is_list(failures) do
+    said =
+      Enum.map(failures, fn
+        %{kind: "timeout", message: message} = failure ->
+          [secs] = Regex.run(~r/in (\d+)s/, message, capture: :all_but_first) || ["?"]
+
+          %{failure | message: "still waiting for a job slot at the #{secs}s deadline; it never started"}
+
+        failure ->
+          failure
+      end)
+
+    %{reply | failures: said}
+  end
+
+  defp queued_said(reply), do: reply
 end

@@ -79,11 +79,15 @@ defmodule Menard.RunSlotTest do
     File.mkdir_p!(project)
     Host.mix_project(project, :queued)
 
-    reply = Menard.Run.result(project, "compile", [], timeout: 2_000)
+    reply = Menard.Run.result(project, "test", [], timeout: 2_000)
 
     refute reply.ok
     assert reply.queued
     refute Map.has_key?(reply, :waited_s)
+    assert [%{kind: "timeout", message: message}] = reply.failures
+    assert message =~ "never started"
+    assert message =~ "waiting for a job slot"
+    refute message =~ "did not finish"
   end
 
   test "every writing verb's then-run is bound by the call's deadline, not by the verb's own" do
