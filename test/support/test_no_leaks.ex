@@ -31,7 +31,7 @@ defmodule Mix.Tasks.TestNoLeaks do
 
     if leaked != [] do
       Mix.shell().error(
-        "leaked host VM(s), cwd under tmp/, still running 60s after the suite: #{Enum.map_join(leaked, ", ", &aged/1)}"
+        "leaked host VM(s), cwd under tmp/, still running 60s after the suite: #{Enum.map_join(leaked, ", ", &describe/1)}"
       )
 
       System.cmd("kill", ["-KILL" | leaked], stderr_to_stdout: true)
@@ -40,10 +40,21 @@ defmodule Mix.Tasks.TestNoLeaks do
     if status != 0 or leaked != [], do: exit({:shutdown, 1})
   end
 
-  defp aged(pid) do
-    case System.cmd("ps", ["-o", "etimes=", "-p", pid], stderr_to_stdout: true) do
-      {secs, 0} -> "#{pid} (#{String.trim(secs)}s old)"
-      _ -> pid
+  @doc """
+  An OS process by its pid, its age and its dir under tmp/: a test's `:tmp_dir` is named after its
+  module and test, so a leaked VM's dir names the test that started it.
+  """
+  @spec describe(String.t()) :: String.t()
+  def describe(pid) do
+    age =
+      case System.cmd("ps", ["-o", "etimes=", "-p", pid], stderr_to_stdout: true) do
+        {secs, 0} -> "#{String.trim(secs)}s old"
+        _ -> "gone"
+      end
+
+    case cwd(pid) do
+      nil -> "#{pid} (#{age})"
+      dir -> "#{pid} (#{age}, in #{Path.relative_to(dir, File.cwd!())})"
     end
   end
 
