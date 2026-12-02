@@ -38,6 +38,7 @@ defmodule Menard.ScriptsTest do
           "npx -y playwright test",
           "mise exec -- playwright test",
           "mise x -- npm test",
+          "mise exec -- npm run lint -- node",
           "mise run e2e",
           "mix excessibility.run"
         ] do

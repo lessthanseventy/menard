@@ -13,7 +13,7 @@ defmodule Menard.Scripts do
   # where a command starts: the line's, after a separator, inside $( ), after a shell keyword
   @starts ~S"(?:^|[;&|(\n`]|\$\(|\b(?:do|then|else)\s)\s*"
   # a command's first word, after the assignments and the wrappers in front of it
-  @wrapped ~S"(?:\w+=\S*\s+)*(?:(?:timeout\s+(?:-\S+\s+)*\S+|nohup|env|nice(?:\s+-n\s*\S+)?|time|command|exec|npx(?:\s+-\S+)*|mise\s+(?:exec|x)(?:\s+[^\s;&|]+)*?\s+--)\s+(?:\w+=\S*\s+)*)*"
+  @wrapped ~S"(?:\w+=\S*\s+)*(?:(?:timeout\s+(?:-\S+\s+)*\S+|nohup|env|nice(?:\s+-n\s*\S+)?|time|command|exec|npx(?:\s+-\S+)*|mise\s+(?:exec|x)(?:\s+(?!--(?:\s|$))[^\s;&|]+)*?\s+--)\s+(?:\w+=\S*\s+)*)*"
   @runs Regex.compile!(@starts <> @wrapped <> ~S"(?:\S*/)?(python3?(?:\.\d+)?|perl|ruby|node)(?=\s|$)")
   @heredoc ~r/<<-?\s*(['"]?)(\w+)\1[^\n]*\n.*?\n\s*\2(?=\n|$)/s
 
