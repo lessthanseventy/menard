@@ -55,6 +55,25 @@ defmodule Menard.Run.Lint do
     end)
   end
 
+  # credo prints this as an `info:` line and exits 0: a file it never read passes
+  @doc "A failure for each file credo's output says it left unparsed in its time limit."
+  @spec unparsed(String.t()) :: [Run.issue()]
+  def unparsed(out) do
+    case Regex.run(~r/not parsed in the time allotted: ([^\n]+)/, out) do
+      [_, files] ->
+        for file <- String.split(files, ~r/,\s*/, trim: true) do
+          %{
+            kind: "credo",
+            at: "#{file}:1",
+            message: "credo did not parse this file in its time limit, so it was not checked (Unparsed)"
+          }
+        end
+
+      nil ->
+        []
+    end
+  end
+
   # Only what an edit brought: issues on the lines changed since the last commit, every line of a file
   # git does not track yet. Old debt in the file is not the edit's to answer for. Credo anchors a
   # function's complexity or arity on its def line, so a finding there counts a change anywhere in it.

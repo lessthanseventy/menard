@@ -25,6 +25,17 @@ defmodule Menard.RunCredoTest do
     assert Run.Lint.credo_issues("** (Mix) The task \"credo\" could not be found") == :error
   end
 
+  test "names the files credo left unparsed in its time limit" do
+    out = """
+    info: Some source files were not parsed in the time allotted: lib/a.ex, lib/b.ex
+    {"issues": []}
+    """
+
+    assert [%{kind: "credo", at: "lib/a.ex:1", message: msg}, %{at: "lib/b.ex:1"}] = Run.Lint.unparsed(out)
+    assert msg =~ "did not parse"
+    assert Run.Lint.unparsed(~s({"issues": []})) == []
+  end
+
   test "reads the report however it is laid out, after output that has braces of its own" do
     # keyed on the bytes `{\n  "issues"`, a report written any other way was "credo gave no report"
     out = """

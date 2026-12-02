@@ -5,6 +5,8 @@
   configs: [
     %{
       name: "default",
+      # the gate runs at a load that leaves the 5s default short; `run check` fails on any file unparsed
+      parse_timeout: 60_000,
       files: %{
         included: ["lib/", "priv/", "test/", "config/"],
         excluded: [~r"/_build/", ~r"/deps/", "test/fixtures/"]

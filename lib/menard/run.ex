@@ -133,6 +133,7 @@ defmodule Menard.Run do
           out
           |> Output.parse_check(status, fetched, dir)
           |> credo_named(out, run, "--strict" in args)
+          |> unparsed_named(out, run)
           |> MixRunner.step_named(failed_step)
           |> Output.explain_red(out)
 
@@ -241,6 +242,13 @@ defmodule Menard.Run do
     end
   end
 
+  defp unparsed_named(reply, out, run) do
+    case if(Lint.credo?(run.dir), do: Lint.unparsed(out), else: []) do
+      [] -> reply
+      unparsed -> %{reply | ok: false, failures: reply.failures ++ unparsed}
+    end
+  end
+
   defp credo(run, args) do
     # as strict as the project gates, asked or not: a clean answer its gate would not give is none
     {strict, args} = {"--strict" in args or Lint.credo_strict?(run.dir), args -- ["--strict"]}
@@ -257,6 +265,7 @@ defmodule Menard.Run do
     case Lint.credo_issues(out) do
       {:ok, issues} ->
         issues = if changed, do: Lint.only_changed(issues, run.dir), else: issues
+        issues = issues ++ Lint.unparsed(out)
         %{ok: issues == [], failures: issues, fetched: fetched}
 
       :error ->
