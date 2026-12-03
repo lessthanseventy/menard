@@ -294,6 +294,46 @@ defmodule Menard.RunZigTest do
       assert message =~ "failed 2 of 2 runs"
     end
 
+    test "run test --flaky repeats a file that runs through the build, each run past zig's cache", %{zig: zig} do
+      build = Path.join(zig, "build.zig")
+
+      File.write!(
+        build,
+        build
+        |> File.read!()
+        |> String.replace(
+          "const exe_tests = b.addTest(.{",
+          """
+          const filters = b.option([]const []const u8, "test-filter", "run the tests of this name") orelse &.{};
+              const exe_tests = b.addTest(.{
+                  .filters = filters,
+          """
+        )
+      )
+
+      main = Path.join(zig, "src/main.zig")
+      File.write!(main, File.read!(main) <> ~s|\ntest {\n    _ = @import("reach.zig");\n}\n|)
+
+      File.write!(
+        Path.join(zig, "src/reach.zig"),
+        ~s|const n = @import("native");\ntest "menard reach" {\n    _ = n;\n}\n|
+      )
+
+      # the project's own cache now holds this pass, as it does after babylon's gate
+      assert %{ok: true} = Menard.Run.result(zig, "test", ["src/reach.zig"])
+
+      assert %{ok: true, runs: 2, results: [%{runs: 2, passes: 2}], failures: []} =
+               Menard.Run.result(zig, "test", ["--flaky", "--runs", "2", "src/reach.zig"])
+
+      File.write!(
+        Path.join(zig, "src/reach.zig"),
+        ~s|const n = @import("native");\ntest "menard reach" {\n    _ = n;\n    return error.Nope;\n}\n|
+      )
+
+      assert %{ok: false, failures: [%{kind: "flaky", message: "failed 2 of 2 runs" <> _}]} =
+               Menard.Run.result(zig, "test", ["--flaky", "--runs", "2", "src/reach.zig"])
+    end
+
     test "--test-filter, where build.zig declares no such option, is refused before any build", %{zig: zig} do
       assert %{ok: false, failures: [%{kind: "build", message: message}]} =
                Menard.Run.result(zig, "test", ["--test-filter", "menard"])

@@ -70,6 +70,7 @@ defmodule Menard.Run.Zig do
           Menard.host_cmd(dir, ["zig", "build"] ++ steps ++ ["--summary", "all" | args],
             timeout: left,
             label: ran,
+            env: Map.get(run, :env, []),
             slot: Map.get(run, :slot, true)
           )
         end

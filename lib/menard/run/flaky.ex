@@ -91,7 +91,7 @@ defmodule Menard.Run.Flaky do
 
     (committed ++ pending)
     |> Enum.uniq()
-    |> Enum.filter(&(String.ends_with?(&1, "_test.exs") and File.regular?(Path.join(dir, &1))))
+    |> Enum.filter(&(String.ends_with?(&1, ["_test.exs", ".zig"]) and File.regular?(Path.join(dir, &1))))
   end
 
   defp merge(reply, nil), do: reply
@@ -107,10 +107,12 @@ defmodule Menard.Run.Flaky do
 
   # Zig tests run in a fixed order, so the runs differ only in what the machine does: each run is
   # the files' tests as `run test` runs them, and a test that fails in any run is named with its misses.
+  # Zig caches a passing test step in the project's local cache, so each run gets a cache of its own,
+  # else every run after a pass would be that pass again.
   defp hunt_zig(run, files, runs) do
     replies =
       Enum.reduce_while(0..(runs - 1), [], fn i, acc ->
-        reply = Zig.test_files(run, files, [])
+        reply = fresh_cache(run, fn run -> Zig.test_files(run, files, []) end)
         plan = %{i: i, seed: nil, order: "alone", load: false}
 
         cond do
@@ -159,13 +161,20 @@ defmodule Menard.Run.Flaky do
     end
   end
 
+  defp fresh_cache(run, fun) do
+    cache = Path.join(System.tmp_dir!(), "menard-flaky-zig-#{System.unique_integer([:positive])}")
+
+    try do
+      fun.(Map.put(run, :env, [{"ZIG_LOCAL_CACHE_DIR", cache}]))
+    after
+      File.rm_rf(cache)
+    end
+  end
+
   defp missed_so_far(replies), do: Map.new(zig_misses(replies), fn {k, _} -> {k, %{miss: true}} end)
 
-  # a build that did not get to run a test is that, not a flake
-  defp zig_unrun?(%{failures: [_ | _] = failures}),
-    do: Enum.all?(failures, &(&1.kind in ["compile", "build", "lock"]))
-
-  defp zig_unrun?(_reply), do: false
+  # a refusal, a build that did not compile or a lock ended is that, not a flaky test
+  defp zig_unrun?(%{failures: failures}), do: Enum.any?(failures, &(&1.kind not in ["test", "crash"]))
 
   defp zig_misses(replies) do
     for reply <- replies, f <- reply.failures, reduce: %{} do
@@ -298,9 +307,10 @@ defmodule Menard.Run.Flaky do
     missed = Enum.count(acc, fn {_k, e} -> e.miss != nil end)
     word = if missed == 0, do: "ok  ", else: "FAIL"
     load = if plan.load, do: ", load", else: ""
+    seed = if plan.seed, do: "seed #{plan.seed}, ", else: ""
 
     Progress.lines(pid, [
-      "#{word}  run #{plan.i + 1}/#{runs} (seed #{plan.seed}, #{plan.order}#{load}; #{missed} tests missed so far)"
+      "#{word}  run #{plan.i + 1}/#{runs} (#{seed}#{plan.order}#{load}; #{missed} tests missed so far)"
     ])
   end
 
