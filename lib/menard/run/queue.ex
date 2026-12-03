@@ -55,7 +55,7 @@ defmodule Menard.Run.Queue do
   @doc """
   `verb` registered with babylon for `ticket` and started detached in `dir`: `{:ok, reply}` with
   `queued`, `run`, `log` and `notify`; `seconds:` replaces the verb's deadline. `:sync` when it could not be queued (babylon refused, no
-  `setsid`): the caller runs it as it always did.
+  `setsid`, no `bin/menard` to run the child): the caller runs it as it always did.
   """
   @spec start(String.t(), String.t(), [String.t()], pos_integer(), keyword()) :: {:ok, map()} | :sync
   def start(dir, verb, args, ticket, opts \\ []) do
@@ -63,7 +63,9 @@ defmodule Menard.Run.Queue do
     seconds = opts[:seconds] || long
     env = [{"TMUX_PANE", pane()}]
 
-    with setsid when setsid != nil <- System.find_executable("setsid"),
+    # the child is `bin/menard`: where menard is a project's dependency it has none, and runs here
+    with true <- File.regular?(Menard.bin()),
+         setsid when setsid != nil <- System.find_executable("setsid"),
          {out, 0} <-
            System.cmd("babylon", ["run-queue", Integer.to_string(ticket), "--kind", kind],
              env: env,
