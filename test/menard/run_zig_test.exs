@@ -310,8 +310,17 @@ defmodule Menard.RunZigTest do
 
       assert message =~ "src/reach.zig names 2 tests and the build's filter ran 1"
 
-      for file <- Path.wildcard(Path.join(zig, "src/*.zig")),
-          do: File.write!(file, File.read!(file) <> "\n// edited\n")
+      File.write!(main, File.read!(main) <> ~s|\ntest {\n    _ = @import("reach2.zig");\n}\n|)
+
+      File.write!(
+        Path.join(zig, "src/reach2.zig"),
+        ~s|const n = @import("native");\ntest "menard two" {\n    _ = n;\n}\n|
+      )
+
+      assert %{ok: true} = Menard.Run.result(zig, "test", ["src/reach2.zig"])
+
+      reach = Path.join(zig, "src/reach.zig")
+      File.write!(reach, File.read!(reach) <> "\n// edited\n")
 
       assert %{ok: false, failures: [%{message: ^message}]} =
                Menard.Run.result(zig, "test", ["src/reach.zig"])
