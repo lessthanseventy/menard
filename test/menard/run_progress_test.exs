@@ -107,7 +107,7 @@ defmodule Menard.RunProgressTest do
     Progress.lines(pid, ["a log line"], "..\n")
     Progress.lines(pid, [], "..text then dots that are not tests...")
 
-    assert %{state: "running", running_unit: "test", running_for_s: _, tests: 8, tests_failed: 1} =
+    assert %{state: "running", running_unit: "test", running_for_s: _, tests: 10, tests_failed: 1} =
              Progress.status(94)
 
     assert [%{"unit" => "test", "result" => "running", "tests" => 6, "failed" => 1} | _] = lines(notice)
@@ -128,7 +128,7 @@ defmodule Menard.RunProgressTest do
     assert %{ok: false} = Run.result(dir, "check", [])
 
     staged = for %{"unit" => "cmd " <> _ = unit} = line <- lines(notice), do: {unit, line["result"]}
-    assert staged == [{"cmd echo one", "ok"}, {"cmd echo two", "ok"}, {"cmd sh -c 'exit 1'", "failed"}]
+    assert staged == [{"cmd echo one", "ok"}, {"cmd echo two", "ok"}, {"cmd sh -c exit 1", "failed"}]
   end
 
   test "a run with no output of steps writes no progress", %{dir: dir, notice: notice} do

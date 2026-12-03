@@ -134,7 +134,7 @@ defmodule Menard.Run.Progress do
 
   defp line(state, text) do
     cond do
-      match = Regex.run(~r/^ok {2,}(\S.*)$/, text) -> state |> close() |> unit(List.last(match), "ok", nil)
+      match = Regex.run(~r/^ok {2,}(\S.*)$/, text) -> unit(state, List.last(match), "ok", nil)
       # said as it is read: its screen is on the lines below, in the log and the run's result
       match = Regex.run(~r/^FAIL {2,}(\S.*)$/, text) -> unit(state, List.last(match), "failed", nil)
       true -> trace(state, text)
@@ -152,8 +152,9 @@ defmodule Menard.Run.Progress do
   defp opened(%{open: []} = state, task), do: %{state | open: [task], running_since: System.os_time(:second)}
   defp opened(state, task), do: %{state | open: [task | state.open]}
 
-  defp finished(%{open: [_task]} = state, task),
-    do: unit(%{state | open: [], running_since: nil}, task, "ok", nil)
+  # `<-` names the bare task (`cmd`), `->` the line it was started with (`cmd echo one`)
+  defp finished(%{open: [opened]} = state, _task),
+    do: unit(%{state | open: [], running_since: nil}, opened, "ok", nil)
 
   defp finished(%{open: [_ | rest]} = state, _task), do: %{state | open: rest}
   defp finished(state, _task), do: state
