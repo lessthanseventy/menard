@@ -173,6 +173,8 @@ line, and a refusal is the same sentence at either.
 
 ## Done
 
+After a red `test` or `check`, `run {verb: "judge", args: ["--runs", "10"]}` runs each failed test alone N times and answers per test `broken`, `flaky` (pass rate, a failing seed, or the files it fails after, or `under_load`) or `unreproduced` (never green): the shape is in `docs/judge.md`; a mix project's tests only, and a last run that failed otherwise is named, not judged.
+
 While you work, `run {verb: "test", args: [FILES]}` with the test files of what you changed; `run
 {verb: "check"}` once, when the change is done. `check` is format, warnings-as-errors and the tests in one JSON line: green, `ok`
 and the counts; red, the failures. Every `run` verb answers `failures` in one shape: `kind` (`test`, `error`, `warning`, `format`, `credo`, `compile`, `build` (a Zig build error outside any file), `crash` (a Zig test that died on a signal, counted in `failed`), `excluded` (every test excluded by the project's tags), `lock` (a Zig cache lock another process holds), `timeout` (a run or a test that did not finish), `e2e`, and `step`: a precommit step nothing else read, named in `step`), `message`

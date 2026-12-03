@@ -43,18 +43,17 @@ defmodule Menard.RunJudgeTest do
 
     assert %{ok: false} = Run.result(dir, "test", ["--seed", "3"])
 
-    assert %{judged: [%{verdict: "flaky", runs: 6, passes: passes, seed: seed, message: _}], flaky: 1} =
+    # seeds 3 (the red run's), 1, 2, 4, 5, 6: 3 and 6 fail, each counted once
+    assert %{judged: [%{verdict: "flaky", runs: 6, passes: 4, seed: 3, message: _}], flaky: 1} =
              Run.result(dir, "judge", ["--runs", "6"])
-
-    assert passes in 1..5
-    assert rem(seed, 3) == 0
   end
 
   test "a test that fails only after a named neighbour is flaky with the order", %{tmp_dir: dir} do
     project(dir, %{
       "a_test.exs" => """
       defmodule ATest do
-        use ExUnit.Case
+        # async modules all run before the sync ones: the poison is always first
+        use ExUnit.Case, async: true
         test "poisons" do
           Application.put_env(:judged, :dirty, true)
         end
@@ -99,10 +98,59 @@ defmodule Menard.RunJudgeTest do
              Run.result(dir, "judge", ["--runs", "2"])
   end
 
+  test "a later run that is not red test failures is not judged as the last run", %{tmp_dir: dir} do
+    project(dir, %{
+      "a_test.exs" => "defmodule ATest do\n use ExUnit.Case\n test \"nope\" do\n assert 1 == 2\n end\nend\n"
+    })
+
+    assert %{ok: false} = Run.result(dir, "test", [])
+
+    File.write!(
+      Path.join(dir, "test/a_test.exs"),
+      "defmodule ATest do\n use ExUnit.Case\n test \"nope\" do\n assert true\n end\nend\n"
+    )
+
+    assert %{ok: true} = Run.result(dir, "test", [])
+
+    assert %{
+             ok: false,
+             failures: [
+               %{kind: "judge", message: "the last run in this checkout was not a red test run" <> _}
+             ]
+           } =
+             Run.result(dir, "judge", [])
+  end
+
+  test "a last run that failed but not in a test names what it failed", %{tmp_dir: dir} do
+    project(dir, %{
+      "a_test.exs" => "defmodule ATest do\n use ExUnit.Case\n test \"nope\" do\n assert 1 == 2\n end\nend\n"
+    })
+
+    assert %{ok: false} = Run.result(dir, "test", [])
+
+    File.write!(
+      Path.join(dir, "test/a_test.exs"),
+      "defmodule ATest do\n use ExUnit.Case\n test \"x\" do\n oops(\n end\nend\n"
+    )
+
+    assert %{ok: false} = Run.result(dir, "test", [])
+
+    assert %{
+             ok: false,
+             failures: [%{kind: "judge", message: "the last run's failures are not mix tests" <> _}]
+           } =
+             Run.result(dir, "judge", [])
+  end
+
   test "with no red run it refuses, and says why", %{tmp_dir: dir} do
     project(dir, %{})
 
-    assert %{ok: false, failures: [%{kind: "judge", message: "no red test run" <> _}]} =
+    assert %{
+             ok: false,
+             failures: [
+               %{kind: "judge", message: "the last run in this checkout was not a red test run" <> _}
+             ]
+           } =
              Run.result(dir, "judge", [])
   end
 end

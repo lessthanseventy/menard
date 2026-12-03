@@ -14,13 +14,22 @@ defmodule Menard.Run.Judge do
   @spec remember(map(), String.t()) :: map()
   def remember(reply, dir) do
     failed = (reply[:failures] || []) ++ (reply[:flaky] || [])
+    {tests, other} = Enum.split_with(failed, &(&1[:kind] in [nil, "test"] and is_binary(&1[:at])))
 
-    tests =
-      for %{at: at} = f when is_binary(at) <- failed, f[:kind] in [nil, "test"], do: Map.take(f, [:name, :at])
-
-    if tests != [] do
+    if failed == [] do
+      File.rm(memory(dir))
+    else
       File.mkdir_p!(Path.dirname(memory(dir)))
-      File.write!(memory(dir), JSON.encode!(%{seed: reply[:seed], order: reply[:order] || [], failed: tests}))
+
+      File.write!(
+        memory(dir),
+        JSON.encode!(%{
+          seed: reply[:seed],
+          order: reply[:order] || [],
+          failed: Enum.map(tests, &Map.take(&1, [:name, :at])),
+          other: Enum.map(other, &Map.take(&1, [:kind, :at, :step]))
+        })
+      )
     end
 
     reply
@@ -32,6 +41,7 @@ defmodule Menard.Run.Judge do
     with {:ok, n} <- runs(args),
          {:ok, red} <- recall(run.dir) do
       {tests, left} = Enum.split(red["failed"], @cap)
+      unjudged = Enum.map(left, &%{at: &1["at"], why: "past the #{@cap} judged per call"}) ++ other(red)
       judged = Enum.map(tests, &test(run, &1, red, n))
       count = fn verdict -> Enum.count(judged, &(&1.verdict == verdict)) end
 
@@ -43,7 +53,7 @@ defmodule Menard.Run.Judge do
         unreproduced: count.("unreproduced"),
         runs: n
       }
-      |> Map.put(:unjudged, if(left != [], do: Enum.map(left, & &1["at"])))
+      |> Map.put(:unjudged, if(unjudged != [], do: unjudged))
     else
       {:error, why} -> %{ok: false, failures: [%{kind: "judge", message: why, at: "."}]}
     end
@@ -60,39 +70,68 @@ defmodule Menard.Run.Judge do
   defp positive({n, ""}) when n > 0, do: {:ok, n}
   defp positive(_), do: {:error, "--runs needs a positive number"}
 
+  # what the last run failed that is not a mix test, named: a Zig build, an e2e step, a compile
+  defp other(red) do
+    for f <- red["other"] || [] do
+      what = f["at"] || f["step"] || f["kind"]
+
+      %{
+        at: what,
+        kind: f["kind"],
+        why: "a #{f["kind"]} failure: judge runs mix tests alone; Zig and e2e are not judged yet"
+      }
+    end
+  end
+
   defp recall(dir) do
     with {:ok, bin} <- File.read(memory(dir)),
          {:ok, red} <- JSON.decode(bin) do
-      {:ok, red}
+      case red do
+        %{"failed" => [_ | _]} ->
+          {:ok, red}
+
+        %{"other" => [_ | _]} ->
+          {:error,
+           "the last run's failures are not mix tests, so none is judged: " <>
+             Enum.map_join(other(red), "; ", &"#{&1.at} (#{&1.kind})")}
+      end
     else
       _ ->
         if File.regular?(Path.join(dir, "mix.exs")),
-          do: {:error, "no red test run in this checkout to judge: run test or check first"},
-          else: {:error, "judge is for mix projects: a Zig test or an e2e step is not judged yet"}
+          do: {:error, "the last run in this checkout was not a red test run: run test or check first"},
+          else:
+            {:error,
+             "judge is for mix projects: a Zig test (zig build test) and an e2e step are not judged yet"}
     end
   end
 
-  # seeds: the red run's first, then 1, 2, …; each run alone
+  # seeds: the red run's first, then 1, 2, … without it; each run alone. A run where the test did
+  # not run says nothing and is not counted: `runs` is the runs that ran.
   defp test(run, %{"name" => name, "at" => at}, red, n) do
-    seeds = Enum.take([red["seed"] | Enum.to_list(1..n)] |> Enum.reject(&is_nil/1), n)
+    seeds = seeds(red["seed"], n)
     results = Enum.map(seeds, &{&1, attempt(run, at, [at, "--seed", to_string(&1)])})
-    failed = for {seed, {:red, message}} <- results, do: {seed, message}
-    broken = for {_seed, {:error, message}} <- results, do: message
-    base = %{name: name, at: at, runs: n, passes: n - length(failed)}
+    ran = for {seed, result} <- results, not match?({:error, _}, result), do: {seed, result}
+    failed = for {seed, {:red, message}} <- ran, do: {seed, message}
+    unrun = for {_seed, {:error, message}} <- results, do: message
+    base = %{name: name, at: at, runs: length(ran), passes: length(ran) - length(failed)}
+    base = if unrun == [], do: base, else: Map.put(base, :unrun, length(unrun))
 
     cond do
-      broken != [] -> Map.merge(base, %{verdict: "unreproduced", message: hd(broken)})
-      length(failed) == n -> Map.merge(base, %{verdict: "broken", message: elem(hd(failed), 1)})
+      ran == [] -> Map.merge(base, %{verdict: "unreproduced", message: hd(unrun)})
+      length(failed) == length(ran) -> Map.merge(base, %{verdict: "broken", message: elem(hd(failed), 1)})
       failed != [] -> Map.merge(base, flaky(failed))
-      true -> beside(run, at, red, base)
+      true -> beside(run, at, red, base, seeds)
     end
   end
+
+  defp seeds(nil, n), do: Enum.to_list(1..n)
+  defp seeds(red, n), do: [red | Enum.take(Enum.reject(1..n, &(&1 == red)), n - 1)]
 
   defp flaky([{seed, message} | _]), do: %{verdict: "flaky", seed: seed, message: message}
 
   # green alone every time: beside the files that ran before it in the red run, at its seed, then
   # under load. Green still is `unreproduced`, never green.
-  defp beside(run, at, red, base) do
+  defp beside(run, at, red, base, seeds) do
     files = before(at, red["order"])
 
     case files != [file(at)] and attempt(run, at, files ++ ["--seed", to_string(red["seed"] || 0)]) do
@@ -100,7 +139,7 @@ defmodule Menard.Run.Judge do
         Map.merge(base, %{verdict: "flaky", order: files, message: message})
 
       _ ->
-        case loaded(run, at, base.runs) do
+        case loaded(run, at, Enum.take(seeds, 5)) do
           {:red, message} -> Map.merge(base, %{verdict: "flaky", under_load: true, message: message})
           _ -> Map.put(base, :verdict, "unreproduced")
         end
@@ -114,28 +153,43 @@ defmodule Menard.Run.Judge do
 
   defp file(at), do: at |> String.split(":") |> hd()
 
-  defp loaded(run, at, n) do
-    cores = System.schedulers_online()
+  # one busy loop per scheduler, under `timeout` so none outlives a crash; without `timeout` on the
+  # PATH the load step is not tried
+  defp loaded(run, at, seeds) do
+    case System.find_executable("timeout") do
+      nil ->
+        :green
 
-    ports =
-      for _ <- 1..cores,
-          do:
-            Port.open({:spawn_executable, System.find_executable("timeout")}, [
-              :exit_status,
-              args: ["120", "sh", "-c", "while :; do :; done"]
-            ])
+      timeout ->
+        ports =
+          for _ <- 1..System.schedulers_online(),
+              do:
+                Port.open({:spawn_executable, timeout}, [
+                  :exit_status,
+                  args: ["120", "sh", "-c", "while :; do :; done"]
+                ])
 
-    try do
-      Enum.find_value(1..min(n, 5), :green, fn k ->
-        case attempt(run, at, [at, "--seed", to_string(k)]) do
-          {:red, _} = red -> red
-          _ -> nil
+        try do
+          Enum.find_value(seeds, :green, &red_or_nil(attempt(run, at, [at, "--seed", to_string(&1)])))
+        after
+          Enum.each(ports, &stop/1)
+          flush_exits()
         end
-      end)
+    end
+  end
+
+  defp red_or_nil({:red, _} = red), do: red
+  defp red_or_nil(_), do: nil
+
+  defp stop(port) do
+    with {:os_pid, pid} <- Port.info(port, :os_pid), do: System.cmd("kill", [to_string(pid)])
+  end
+
+  defp flush_exits do
+    receive do
+      {port, {:exit_status, _}} when is_port(port) -> flush_exits()
     after
-      for port <- ports do
-        with {:os_pid, pid} <- Port.info(port, :os_pid), do: System.cmd("kill", [to_string(pid)])
-      end
+      500 -> :ok
     end
   end
 
