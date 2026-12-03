@@ -101,6 +101,25 @@ defmodule Menard.RunOutputHonestTest do
     refute Map.has_key?(failure, :at)
   end
 
+  test "a setup_all's assertion with no ** of its own does not take a later log's ** (EXIT)" do
+    out = """
+      1) MyTest: failure on setup_all callback, all tests have been invalidated
+         Assertion with == failed
+         code:  assert 1 == 2
+         left:  1
+         right: 2
+
+    09:00:00.000 [error] GenServer #PID<0.1.0> terminating
+    ** (EXIT) no process: the process is not alive
+
+    Finished in 0.1 seconds
+    1 test, 0 failures, 1 invalid
+    """
+
+    assert [%{name: "setup_all", message: message}] = Output.parse_test(out, 2).failures
+    assert message == "setup_all failed, so none of the module's tests ran: Assertion with == failed"
+  end
+
   test "a captured log shaped like a failure or a summary is neither" do
     out = """
     ..
