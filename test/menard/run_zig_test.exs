@@ -336,10 +336,56 @@ defmodule Menard.RunZigTest do
 
       assert name =~ "menard fails"
 
-      File.write!(Path.join(zig, "src/needs.zig"), ~s|const n = @import("native");\ntest "menard other" {}\n|)
+      # `build.zig`'s exe tests take the filter too, and main.zig's test root reaches reach.zig
+      File.write!(
+        build,
+        String.replace(
+          File.read!(build),
+          "const exe_tests = b.addTest(.{",
+          "const exe_tests = b.addTest(.{\n        .filters = filters,"
+        )
+      )
 
-      assert %{ok: true, ran: "zig build test -Dtest-filter=menard other"} =
-               Menard.Run.result(zig, "test", ["src/needs.zig"])
+      main = Path.join(zig, "src/main.zig")
+      File.write!(main, File.read!(main) <> ~s|\ntest {\n    _ = @import("reach.zig");\n}\n|)
+
+      File.write!(
+        Path.join(zig, "src/reach.zig"),
+        ~s|const n = @import("native");\ntest "menard reach one" {\n    _ = n;\n}\ntest "menard reach two" {}\n|
+      )
+
+      assert %{
+               ok: true,
+               # main.zig's unnamed test, which a filter does not drop, is the third
+               tests: 3,
+               ran: "zig build test -Dtest-filter=menard reach one -Dtest-filter=menard reach two"
+             } =
+               Menard.Run.result(zig, "test", ["src/reach.zig"])
+
+      # a file no test root imports: its names match nothing, and that is not a pass
+      File.write!(
+        Path.join(zig, "src/orphan.zig"),
+        ~s|const n = @import("native");\ntest "menard orphan" {\n    _ = n;\n}\n|
+      )
+
+      assert %{ok: false, failures: [%{message: "the build's tests do not include src/orphan.zig" <> _}]} =
+               Menard.Run.result(zig, "test", ["src/orphan.zig"])
+
+      assert %{ok: false, failures: [%{message: flags}]} =
+               Menard.Run.result(zig, "test", ["src/reach.zig", "-O", "ReleaseFast"])
+
+      assert flags =~ "takes none of -O ReleaseFast"
+    end
+
+    test "a .zon import is a path, so the file runs alone", %{zig: zig} do
+      File.write!(Path.join(zig, "src/data.zon"), ".{ .a = 1 }\n")
+
+      File.write!(
+        Path.join(zig, "src/ver.zig"),
+        ~s|const z: struct { a: u8 } = @import("data.zon");\ntest "ver" {\n    _ = z;\n}\n|
+      )
+
+      assert %{ok: true, ran: "zig test src/ver.zig"} = Menard.Run.result(zig, "test", ["src/ver.zig"])
     end
 
     test "an edit's then: test runs the tests of the zig project the file is in", %{dir: dir} do

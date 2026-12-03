@@ -624,6 +624,12 @@ defmodule Menard.Run.Zig do
     names = test_names(Path.join(dir, file))
 
     cond do
+      args != [] ->
+        {refused(
+           "#{file} imports the build's modules, so it runs through the build, which takes none of #{Enum.join(args, " ")}: " <>
+             "run `run test #{file}` alone"
+         ), []}
+
       not test_filter?(run) ->
         {refused(
            "#{file} imports the build's modules and build.zig declares no test-filter option, " <>
@@ -635,11 +641,38 @@ defmodule Menard.Run.Zig do
            "#{file} imports the build's modules and has no named `test \"…\"` to filter by: run the whole suite (`run test` with no file)"
          ), []}
 
+      not imported?(dir, file) ->
+        {refused(
+           "the build's tests do not include #{file}: no file of the project imports it. " <>
+             "Import it from a file the build's test step compiles, or run the whole suite (`run test` with no file)"
+         ), []}
+
       true ->
-        reply = result(run, "test", Enum.map(names, &"-Dtest-filter=#{&1}") ++ args)
+        reply = run |> result("test", Enum.map(names, &"-Dtest-filter=#{&1}")) |> reached(file, names)
         {reply, []}
     end
   end
+
+  # the build's test roots are not known without running it: a file nothing imports is surely out of them
+  defp imported?(dir, file) do
+    Enum.any?(project_files(dir) -- [file], fn other ->
+      ~r/@import\("([^"]+\.zig)"\)/
+      |> Regex.scan(File.read!(Path.join(dir, other)), capture: :all_but_first)
+      |> Enum.any?(fn [import] -> Path.basename(import) == Path.basename(file) end)
+    end)
+  end
+
+  # a filter only reaches tests the build's test roots import: fewer tests than names means some
+  # of this file's did not run (none, or another file's of a like name stood in)
+  defp reached(%{ok: true, tests: tests} = reply, file, names) when tests < length(names) do
+    message =
+      "the build's tests do not include #{file}: #{tests} ran for its #{length(names)} named tests. " <>
+        "Import it from a file the build's test step compiles, or run the whole suite (`run test` with no file)"
+
+    %{reply | ok: false, exit: 1, failures: [%{kind: "build", message: message}]}
+  end
+
+  defp reached(reply, _file, _names), do: reply
 
   defp refused(message),
     do: %{ok: false, exit: 1, failures: [%{kind: "build", message: message}], tests: 0, failed: 0}
@@ -654,7 +687,7 @@ defmodule Menard.Run.Zig do
       {false, seen}
     else
       imports = Regex.scan(~r/@import\("([^"]+)"\)/, File.read!(path), capture: :all_but_first)
-      {paths, named} = imports |> List.flatten() |> Enum.split_with(&String.ends_with?(&1, ".zig"))
+      {paths, named} = imports |> List.flatten() |> Enum.split_with(&String.ends_with?(&1, [".zig", ".zon"]))
 
       if Enum.any?(named, &(&1 not in ~w(std builtin root))),
         do: {true, seen},
@@ -663,7 +696,9 @@ defmodule Menard.Run.Zig do
   end
 
   defp imports_modules?(dir, from, paths, seen) do
-    Enum.reduce_while(paths, {false, seen}, fn import, {_, seen} ->
+    zigs = Enum.filter(paths, &String.ends_with?(&1, ".zig"))
+
+    Enum.reduce_while(zigs, {false, seen}, fn import, {_, seen} ->
       case build_modules?(dir, Path.join(from, import), seen) do
         {true, seen} -> {:halt, {true, seen}}
         {false, seen} -> {:cont, {false, seen}}
