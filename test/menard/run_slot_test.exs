@@ -234,7 +234,14 @@ defmodule Menard.RunSlotTest do
     if System.find_executable("job-slot") do
       pool = Path.join(dir, "pool")
       # a suite run behind a slot (`run check` itself) inherits JOB_SLOT, and the pool skips its wait
-      pool_env = [{"JOB_SLOT_DIR", pool}, {"JOB_SLOTS", "1"}, {"JOB_SLOT", nil}]
+      # the test is of the slot wait, not of the box's load: a loaded gate must not hold it past its timeout
+      pool_env = [
+        {"JOB_SLOT_DIR", pool},
+        {"JOB_SLOTS", "1"},
+        {"JOB_SLOT", nil},
+        {"JOB_SLOT_LOAD_TARGET", "100000"}
+      ]
+
       Process.put(:menard_slot_env, Process.get(:menard_slot_env) ++ pool_env)
 
       holder = Task.async(fn -> System.cmd("job-slot", ["sleep", "4"], env: pool_env) end)
