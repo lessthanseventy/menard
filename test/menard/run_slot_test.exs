@@ -1,8 +1,8 @@
 defmodule Menard.RunSlotTest do
-  # PATH is the VM's, so a fake job-slot on it is global: not async
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
 
   alias Menard.MCP.Reply
+  alias Menard.Run.Slot
   alias Menard.Test.Host
   alias Menard.Verbs
 
@@ -12,14 +12,8 @@ defmodule Menard.RunSlotTest do
   setup %{tmp_dir: dir} do
     bin = Path.join(dir, "bin")
     File.mkdir_p!(bin)
-    path = System.get_env("PATH")
-    System.put_env("PATH", bin <> ":" <> path)
-    System.delete_env("MENARD_NO_SLOT")
-
-    on_exit(fn ->
-      System.put_env("PATH", path)
-      System.put_env("MENARD_NO_SLOT", "1")
-    end)
+    # this test's runs only: a fake job-slot first on their PATH, and the pool not switched off
+    Process.put(:menard_slot_env, [{"MENARD_NO_SLOT", nil}, {"PATH", bin <> ":" <> System.get_env("PATH")}])
 
     %{bin: bin}
   end
@@ -83,13 +77,13 @@ defmodule Menard.RunSlotTest do
     File.mkdir_p!(project)
     Host.mix_project(project, :unslotted)
 
-    System.put_env(
-      "PATH",
+    path =
       System.get_env("PATH")
       |> String.split(":")
       |> Enum.reject(&File.exists?(Path.join(&1, "job-slot")))
       |> Enum.join(":")
-    )
+
+    Process.put(:menard_slot_env, [{"MENARD_NO_SLOT", nil}, {"PATH", path}])
 
     reply = Menard.Run.result(project, "compile", [])
     assert reply.ok
@@ -114,6 +108,15 @@ defmodule Menard.RunSlotTest do
     assert reply.ok, inspect(reply)
     refute Map.has_key?(reply, :queued)
     refute Map.has_key?(reply, :waited_s)
+  end
+
+  test "wrap/2 takes the pool's switch and PATH from the env it is given before the VM's", %{bin: bin} do
+    fake_slot(bin, "exec \"$@\"\n")
+    slot = Path.join(bin, "job-slot")
+
+    assert Slot.wrap(["x"], [{"MENARD_NO_SLOT", nil}, {"PATH", bin}]) == [slot, "x"]
+    assert Slot.wrap(["x"], [{"MENARD_NO_SLOT", "1"}, {"PATH", bin}]) == ["x"]
+    assert Slot.wrap(["x"], [{"MENARD_NO_SLOT", nil}, {"PATH", "/nonexistent"}]) == ["x"]
   end
 
   test "what a run names tells a small check from a big run" do
@@ -230,19 +233,11 @@ defmodule Menard.RunSlotTest do
   test "a run behind a held slot waits and says so", %{tmp_dir: dir} do
     if System.find_executable("job-slot") do
       pool = Path.join(dir, "pool")
-      System.put_env("JOB_SLOT_DIR", pool)
-      System.put_env("JOB_SLOTS", "1")
       # a suite run behind a slot (`run check` itself) inherits JOB_SLOT, and the pool skips its wait
-      held = System.get_env("JOB_SLOT")
-      System.delete_env("JOB_SLOT")
+      pool_env = [{"JOB_SLOT_DIR", pool}, {"JOB_SLOTS", "1"}, {"JOB_SLOT", nil}]
+      Process.put(:menard_slot_env, Process.get(:menard_slot_env) ++ pool_env)
 
-      on_exit(fn ->
-        System.delete_env("JOB_SLOT_DIR")
-        System.delete_env("JOB_SLOTS")
-        if held, do: System.put_env("JOB_SLOT", held)
-      end)
-
-      holder = Task.async(fn -> System.cmd("job-slot", ["sleep", "4"], env: [{"JOB_SLOT", nil}]) end)
+      holder = Task.async(fn -> System.cmd("job-slot", ["sleep", "4"], env: pool_env) end)
       Process.sleep(500)
 
       project = Path.join(dir, "p")

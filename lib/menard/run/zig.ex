@@ -71,7 +71,8 @@ defmodule Menard.Run.Zig do
             timeout: left,
             label: ran,
             env: Map.get(run, :env, []),
-            slot: Map.get(run, :slot, true)
+            slot: Map.get(run, :slot, true),
+            slot_env: Map.get(run, :slot_env, [])
           )
         end
       )
@@ -377,6 +378,7 @@ defmodule Menard.Run.Zig do
       timeout: left,
       label: label,
       slot: Map.get(run, :slot, true),
+      slot_env: Map.get(run, :slot_env, []),
       watch: Progress.watcher(run)
     )
   end

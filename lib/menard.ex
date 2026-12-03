@@ -221,9 +221,10 @@ defmodule Menard do
     {slot?, opts} = Keyword.pop(opts, :slot, false)
     {watch, opts} = Keyword.pop(opts, :watch)
     {load, opts} = Keyword.pop(opts, :load, 0)
+    {slot_env, opts} = Keyword.pop(opts, :slot_env, [])
     opts = Keyword.merge([cd: dir, stderr_to_stdout: true], opts)
     # MENARD_NOTICE names this VM's fd 3 (bin/menard): in the host's VM fd 3 is another file
-    run_env = [{"MENARD_RUN", "1"}, {"MENARD_NOTICE", nil}]
+    run_env = [{"MENARD_RUN", "1"}, {"MENARD_NOTICE", nil} | slot_env]
     opts = Keyword.update(opts, :env, run_env, &(run_env ++ &1))
 
     case host_argv(dir, [exe | args]) do
@@ -231,7 +232,9 @@ defmodule Menard do
         {"menard: #{why}\n", 1}
 
       {argv, note} when slot? ->
-        {out, status} = run_host(Slot.wrap(Slot.loaded(argv, load)), opts, timeout, label, note, watch)
+        {out, status} =
+          run_host(Slot.wrap(Slot.loaded(argv, load), slot_env), opts, timeout, label, note, watch)
+
         {Slot.strip(out), status}
 
       {argv, note} ->

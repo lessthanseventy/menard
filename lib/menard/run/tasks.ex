@@ -65,6 +65,7 @@ defmodule Menard.Run.Tasks do
           env: env,
           slot: pooled?(run, verb),
           load: Map.get(run, :load, 0),
+          slot_env: Map.get(run, :slot_env, []),
           watch: Progress.watcher(run)
         )
       end

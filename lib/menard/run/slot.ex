@@ -23,12 +23,15 @@ defmodule Menard.Run.Slot do
   @doc """
   `argv` behind `job-slot` when it is on PATH, else as given. `MENARD_NO_SLOT` set keeps a run out of
   the pool: the suite's own runs would otherwise wait in the queue with the machine's other sessions.
+  `env` (`{name, value | nil}` pairs) is read before the VM's own for both and for PATH, so a run
+  can name its own pool settings without changing the VM's.
   """
-  @spec wrap([String.t(), ...]) :: [String.t(), ...]
-  def wrap(argv) do
-    with nil <- System.get_env("MENARD_NO_SLOT"),
-         slot when slot != nil <- System.find_executable("job-slot") do
-      [slot | argv]
+  @spec wrap([String.t(), ...], [{String.t(), String.t() | nil}]) :: [String.t(), ...]
+  def wrap(argv, env \\ []) do
+    with nil <- setting(env, "MENARD_NO_SLOT"),
+         slot when is_list(slot) <-
+           :os.find_executable(~c"job-slot", String.to_charlist(setting(env, "PATH") || "")) do
+      [List.to_string(slot) | argv]
     else
       _ -> argv
     end
@@ -69,5 +72,12 @@ defmodule Menard.Run.Slot do
     queued = Process.delete(@queued)
 
     for {key, value} <- [waited_s: waited, queued: queued], value != nil, into: %{}, do: {key, value}
+  end
+
+  defp setting(env, name) do
+    case List.keyfind(env, name, 0) do
+      {_, value} -> value
+      nil -> System.get_env(name)
+    end
   end
 end

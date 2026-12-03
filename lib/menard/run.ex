@@ -39,7 +39,8 @@ defmodule Menard.Run do
   makes. Past it the host's mix is killed and the reply says so; the MCP door passes one under its
   client's timeout, the CLI none. `stuck_ms:` replaces the 10 s a zig project's mise task may wait
   on a lock no one lets go before the wait is ended (tests pass a shorter one); `zig build` and
-  `zig test FILE` runs keep the 10 s.
+  `zig test FILE` runs keep the 10 s. The calling process's `:menard_slot_env` (env pairs, see
+  `Menard.Run.Slot.wrap/2`) is the pool's and the command's env for this run, in place of the VM's.
   """
   @spec result(String.t(), String.t(), [String.t()], keyword()) :: map()
   def result(dir, verb, args, opts) do
@@ -52,6 +53,7 @@ defmodule Menard.Run do
       log: log,
       slot: not focused?(verb, args),
       stuck_ms: opts[:stuck_ms],
+      slot_env: Process.get(:menard_slot_env, []),
       deadline: if(ms = opts[:timeout], do: System.monotonic_time(:millisecond) + ms),
       progress:
         cond do

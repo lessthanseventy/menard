@@ -40,6 +40,7 @@ defmodule Menard.Run.MixRunner do
     env = [{"MIX_ENV", nil}, {"CLAUDE_CODE_SESSION_ID", nil}, {"MENARD_ROOT", nil} | env]
     host = Keyword.put_new(host, :watch, Progress.watcher(run))
     host = Keyword.update(host, :slot, false, &(&1 and Map.get(run, :slot, true)))
+    host = Keyword.put(host, :slot_env, Map.get(run, :slot_env, []))
     {out, status} = Menard.host_mix(run.dir, args, [env: env, timeout: left] ++ host)
     File.write!(run.log, "$ mix #{Enum.join(args, " ")}\n#{out}\n", [:append])
     # uncoloured, once, for every parser: `config :elixir, :ansi_enabled, true` colours ExUnit's
