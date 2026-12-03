@@ -150,7 +150,7 @@ that moved. `unformatted` means written but not formatted, and says why. `moved`
 write laid out for you: a new clause beside its function's others, a new private function at its
 module's end, below the public ones. Write either where it is handy; it lands there.
 
-**Every write answers one shape**: `did`, what it did in a line, and `changed`, a list for one
+**Every write answers one shape** (at the MCP door; the CLI's `edit` is the exception, below): `did`, what it did in a line, and `changed`, a list for one
 file as for many, each entry a `file` with its `version` and `stages`, and what else was said of
 that file (`moved`, `lint`, `unformatted`). There is no `file` or `version` at the top:
 
@@ -169,7 +169,10 @@ or an import without `only:` may answer, which is not copied: add the one it nam
 `changed` is each new module's file, then the source, and `modules` is each move's own report, its `to` the file. `rename` answers `{did, changed,
 unchanged, skipped}`: `unchanged` is the count of files the name was not in, `skipped` each file it could not parse
 or write, with why. `find` answers `hits`, capped near 12,000 characters, and `cut`, how many the cap left out: name fewer files. Both doors give one reply: the CLI prints the MCP tool's map as one JSON
-line, and a refusal is the same sentence at either.
+line, and a refusal is the same sentence at either. The one exception is `menard edit` at the CLI: a
+plain success (no stage rewrote anything, no note, `lint` or credo finding, and a green `then` if
+there was one) prints one line, `edit a.ex: 2 replacements; compile ok`, and `--show` prints the
+map as at the MCP door. A red `then` exits 1 and says why on stderr.
 
 ## Done
 
