@@ -26,10 +26,6 @@ defmodule Menard.Run.Queue do
   babylon run-queue done "$ticket" "$run" "$(cat "$result")"
   """
 
-  @doc false
-  @spec script() :: String.t()
-  def script, do: @script
-
   @doc "The verbs that are long enough to queue."
   @spec long?(String.t()) :: boolean()
   def long?(verb), do: is_map_key(@long, verb)
@@ -118,6 +114,10 @@ defmodule Menard.Run.Queue do
       _ -> :sync
     end
   end
+
+  @doc false
+  @spec script() :: String.t()
+  def script, do: @script
 
   defp pane, do: Menard.session_env("TMUX_PANE")
 end
