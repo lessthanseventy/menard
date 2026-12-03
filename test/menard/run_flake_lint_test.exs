@@ -83,6 +83,7 @@ defmodule Menard.RunFlakeLintTest do
     assert lines(FlakeLint.scan(dir)) == [2]
     assert FlakeLint.changed(dir) == []
 
+    # flake-ok: the fixture's text, written to a file, not called
     File.write!(path, "test \"a\" do\n  #{@sleep}\n  :timer.sleep(2)\nend\n")
     assert [%{at: "test/a_test.exs:3"}] = FlakeLint.changed(dir)
   end
@@ -93,6 +94,7 @@ defmodule Menard.RunFlakeLintTest do
     git(dir, ["init", "-q"])
     File.mkdir_p!(Path.join(dir, "test"))
     path = Path.join(dir, "test/a_test.exs")
+    # flake-ok: the fixture's text, written to a file, not called
     body = "\n  test \"a\" do\n    Application.put_env(:a, :b, 1)\n  end\nend\n"
     File.write!(path, "defmodule ATest do\n  use ExUnit.Case, async: false\n" <> body)
     git(dir, ["add", "."])
@@ -103,9 +105,10 @@ defmodule Menard.RunFlakeLintTest do
     assert msg =~ "shared state at line 5"
   end
 
-  test "only the files a rule could apply to are read", %{tmp_dir: dir} do
+  test "a file that is not a test by its path, binary or not, gives no finding", %{tmp_dir: dir} do
     git(dir, ["init", "-q"])
     File.write!(Path.join(dir, "logo.png"), <<0, 1, 2>>)
+    # flake-ok: the fixture's text, written to a file, not called
     File.write!(Path.join(dir, "lib.ex"), "Process.sleep(1)\n")
     assert FlakeLint.scan(dir) == []
   end
