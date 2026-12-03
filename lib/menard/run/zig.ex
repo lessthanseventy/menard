@@ -56,7 +56,7 @@ defmodule Menard.Run.Zig do
     {answer, Task.await(watcher)}
   end
 
-  @doc "`verb` (`test`, `compile`, `check`) as `zig build` steps in `run.dir`, `args` passed on."
+  @doc "`verb` (`test`, `compile`, `build`, `check`) as `zig build` steps in `run.dir`, `args` passed on."
   @spec result(map(), String.t(), [String.t()]) :: map()
   def result(%{dir: dir} = run, verb, args) do
     steps = Map.fetch!(@steps, verb)

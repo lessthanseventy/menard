@@ -299,7 +299,7 @@ defmodule Menard.ScriptsTest do
           "zig test src/a.zig",
           "FOO=1 mise run build; echo done"
         ] do
-      assert (Scripts.refused(command, @menard) || "") =~ "#{@menard} run compile", command
+      assert (Scripts.refused(command, @menard) || "") =~ "#{@menard} run build", command
     end
 
     for command <- [

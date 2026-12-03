@@ -205,6 +205,8 @@ parse before the edit (a Helm template named `.yaml`) is not refused for staying
 repo with no `mix.exs`, `run` and `then` take `check`, `test` and `compile` to its mise task of that name.
 A Zig project (a `build.zig`) with no such task runs `zig build` for them, and answers as mix's
 do: the counts, each compile error and failed test with its file, line and message.
+`run build` makes the repo's real binary (its `build` mise task, else `zig build`), where a Zig
+`compile` only checks; not `mise run build` or a bare `zig build`, which the hook refuses.
 `run test FILE.zig` is `zig test FILE`, and for a file that imports the build's modules it runs
 through the build, filtered by the file's test names, when build.zig's test step reaches the file
 (refused at once, with the command to run instead, when it can't tell or doesn't); `run test --test-filter NAME` is
