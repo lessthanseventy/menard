@@ -106,11 +106,20 @@ defmodule Menard.Scripts do
 
     unquoted = String.replace(command, ~r/'[^']*'|"(?:[^"\\]|\\.)*"/, "''")
 
-    if Regex.match?(~r/menard-run|\.result\.json|\/tasks\/[\w.-]+\.output/, command) and
-         Regex.match?(~r/(?:^|[;&|(\s])(?:until|while|sleep)\s/, unquoted) do
-      "a wait on a run's files does not run here. A run that was queued answers at once and " <>
-        "babylon types its result into this pane: end your turn, it comes here. To block until a " <>
-        "run is done, run it with `--wait`."
+    if Regex.match?(~r/(?:^|[;&|(\s])(?:until|while|sleep)\s/, unquoted) do
+      cond do
+        Regex.match?(~r/menard-run|\.result\.json/, command) ->
+          "a wait on a run's files does not run here. A run that was queued answers at once and " <>
+            "babylon types its result into this pane: end your turn, it comes here. To block until a " <>
+            "run is done, run it with `--wait`."
+
+        Regex.match?(~r/\/tasks\/[\w.-]+\.output/, command) ->
+          "a wait on a background task's output does not run here. The task is already running and " <>
+            "its result comes into this conversation when it ends: end your turn."
+
+        true ->
+          nil
+      end
     end
   end
 

@@ -15,13 +15,17 @@ defmodule Menard.ScriptsTest do
           "until grep -q '\"ok\"' /tmp/menard-run/x.log; do sleep 5; done",
           "while ! test -s /tmp/menard-run/a.result.json; do sleep 2; done; cat /tmp/menard-run/a.result.json",
           "sleep 150; ls /tmp/menard-run",
-          "sleep 100 && cat /tmp/menard-run/x.log",
-          "sleep 120; cat /tmp/claude-1000/-home-a-p/abc/tasks/bx12.output"
+          "sleep 100 && cat /tmp/menard-run/x.log"
         ] do
       why = Scripts.refused(command, @menard)
       assert why =~ "end your turn", command
       assert why =~ "--wait", command
     end
+
+    # a background task is already running: `--wait` is no advice for it
+    why = Scripts.refused("sleep 120; cat /tmp/claude-1000/-home-a-p/abc/tasks/bx12.output", @menard)
+    assert why =~ "end your turn"
+    refute why =~ "--wait"
 
     for command <- [
           ~s(git commit -m "hook: refuse a sleep 5 while polling /tmp/menard-run"),

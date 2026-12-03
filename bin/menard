@@ -463,8 +463,8 @@ if [[ "$verb" == run && -n "${TMUX_PANE:-}" && -z "${MENARD_HANDOFF:-}" && " $* 
     forward
     if [[ -s "$hdir/handoff" ]]; then
       trap - TERM INT
-      # `out` stays for babylon to read the result from, and the OS's tmp cleaning takes it; the
-      # rest is read by no one once the caller is gone
+      # `out` stays for babylon to read the result from, and the OS's tmp cleaning takes the
+      # directory; `notice` and `err` are no one's to read once the caller is gone
       rm -f "$hdir/notice" "$hdir/err"
       cat "$hdir/handoff"
       exit 0

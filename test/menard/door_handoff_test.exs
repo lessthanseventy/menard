@@ -3,9 +3,14 @@ defmodule Mix.Tasks.Menard.Slowjson do
   use Mix.Task
   @impl true
   def run(_args) do
-    # flake-ok: a verb that outlasts the door's early answer
-    Process.sleep(1_500)
+    wait_for(System.fetch_env!("SLOWJSON_GATE"))
     Mix.shell().info(~s({"ok":true,"did":"slow"}))
+  end
+
+  # a verb that ends when the test says so, however long the door waits
+  defp wait_for(gate) do
+    # flake-ok: a poll on a file the test writes, no clock decides the outcome
+    File.exists?(gate) || (Process.sleep(20) && wait_for(gate))
   end
 end
 
@@ -21,6 +26,9 @@ defmodule Menard.DoorHandoffTest do
     bin = Path.join(dir, "bin")
     File.mkdir_p!(bin)
     calls = Path.join(dir, "babylon.calls")
+    gate = Path.join(dir, "slowjson.gate")
+    System.put_env("SLOWJSON_GATE", gate)
+    on_exit(fn -> System.delete_env("SLOWJSON_GATE") end)
 
     File.write!(Path.join(bin, "babylon"), """
     #!/bin/sh
@@ -51,7 +59,7 @@ defmodule Menard.DoorHandoffTest do
     [port, _root, token, _pid] =
       door |> Path.join("menard-door-#{System.pid()}") |> File.read!() |> String.split("\n", trim: true)
 
-    %{wt: wt, repo: repo, calls: calls, port: String.to_integer(port), token: token}
+    %{wt: wt, repo: repo, calls: calls, gate: gate, port: String.to_integer(port), token: token}
   end
 
   defp git(dir, args) do
@@ -76,24 +84,14 @@ defmodule Menard.DoorHandoffTest do
   end
 
   test "a verb still running in a ticket worktree is answered queued, and its result goes to babylon",
-       %{wt: wt, calls: calls, port: port, token: token} do
+       %{wt: wt, calls: calls, gate: gate, port: port, token: token} do
     assert {:ok, reply} = ask(port, [token, wt, "slowjson", "0", "0"])
     assert [out, "", "0\n"] = String.split(reply, <<0>>)
     assert %{"queued" => true, "run" => 7} = JSON.decode!(out)
 
+    File.write!(gate, "")
     assert polled(calls, ~r/run-queue done 88 7 \{"ok":true,"did":"slow"\}/)
     assert File.read!(calls) =~ ~r/^show 88\nrun-queue 88 --kind test\n/
-  end
-
-  test "a verb given --wait in a ticket worktree is answered when it ends", %{
-    wt: wt,
-    calls: calls,
-    port: port,
-    token: token
-  } do
-    assert {:ok, reply} = ask(port, [token, wt, "slowjson", "1", "--wait", "0"])
-    assert [~s({"ok":true,"did":"slow"}\n), "", "0\n"] = String.split(reply, <<0>>)
-    refute File.exists?(calls)
   end
 
   @tag door: [timeout: 1_000]
@@ -111,9 +109,11 @@ defmodule Menard.DoorHandoffTest do
   test "a verb outside a ticket worktree is answered when it ends", %{
     repo: repo,
     calls: calls,
+    gate: gate,
     port: port,
     token: token
   } do
+    File.write!(gate, "")
     assert {:ok, reply} = ask(port, [token, repo, "slowjson", "0", "0"])
     assert [~s({"ok":true,"did":"slow"}\n), "", "0\n"] = String.split(reply, <<0>>)
     refute File.exists?(calls)

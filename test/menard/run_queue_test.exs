@@ -85,6 +85,22 @@ defmodule Menard.RunQueueTest do
     assert File.read!(calls) =~ "gave no result"
   end
 
+  defp build_task(wt, body) do
+    path = Path.join(wt, ".mise/tasks/build")
+    File.write!(path, "#!/bin/sh\n#{body}\n")
+    File.chmod!(path, 0o755)
+  end
+
+  # a build that ends when the test writes `gate`, so no clock margin decides what the test sees
+  defp gated_build(gate), do: "while [ ! -e #{gate} ]; do sleep 0.1; done; echo built"
+
+  defp release_when(file, gate) do
+    Task.start_link(fn ->
+      await(file)
+      File.write!(gate, "")
+    end)
+  end
+
   defp await_match(file, regex) do
     Enum.find_value(1..300, fn _ ->
       # flake-ok: a poll bounded at 30 s, on a file another VM writes
@@ -175,15 +191,11 @@ defmodule Menard.RunQueueTest do
       %{hdir: hdir}
     end
 
-    defp build_task(wt, body) do
-      path = Path.join(wt, ".mise/tasks/build")
-      File.write!(path, "#!/bin/sh\n#{body}\n")
-      File.chmod!(path, 0o755)
-    end
-
     test "one still running after the wait is registered, handed over, and its result typed by babylon",
-         %{wt: wt, calls: calls, hdir: hdir} do
-      build_task(wt, "sleep 2; echo built")
+         %{wt: wt, calls: calls, hdir: hdir, tmp_dir: dir} do
+      gate = Path.join(dir, "build.gate")
+      build_task(wt, gated_build(gate))
+      release_when(Path.join(hdir, "handoff"), gate)
 
       assert {:ok, %{ok: true}} = Verbs.Run.run(%{verb: "build", args: [], dir: wt})
 
@@ -197,6 +209,7 @@ defmodule Menard.RunQueueTest do
     test "one that ends within the wait is neither registered nor handed over",
          %{wt: wt, calls: calls, hdir: hdir} do
       build_task(wt, "echo built")
+      System.put_env("MENARD_HANDOFF_AFTER", "60000")
 
       assert {:ok, %{ok: true}} = Verbs.Run.run(%{verb: "build", args: [], dir: wt})
       refute File.exists?(Path.join(hdir, "handoff"))
@@ -205,24 +218,23 @@ defmodule Menard.RunQueueTest do
   end
 
   test "the launcher answers queued once the run is handed over, and babylon is given its result",
-       %{wt: wt, calls: calls} do
-    build_task(wt, "sleep 5; echo built")
+       %{wt: wt, calls: calls, tmp_dir: dir} do
+    gate = Path.join(dir, "build.gate")
+    build_task(wt, gated_build(gate))
     System.put_env("MENARD_HANDOFF_AFTER", "500")
     on_exit(fn -> System.delete_env("MENARD_HANDOFF_AFTER") end)
-    bin = Path.expand("bin/menard")
 
-    {us, {out, status}} =
-      :timer.tc(fn ->
-        System.cmd(bin, ["--frozen", "run", "build"],
-          cd: wt,
-          env: [{"MIX_ENV", "dev"}, {"MENARD_CWD", wt}],
-          stderr_to_stdout: true
-        )
-      end)
+    # the build ends only when the gate is written, after this answer: it cannot have been waited for
+    {out, status} =
+      System.cmd(Path.expand("bin/menard"), ["--frozen", "run", "build"],
+        cd: wt,
+        env: [{"MIX_ENV", "dev"}, {"MENARD_CWD", wt}],
+        stderr_to_stdout: true
+      )
 
     assert status == 0, out
     assert %{"queued" => true, "run" => 5, "result" => result} = out |> String.trim() |> JSON.decode!()
-    assert us < 4_000_000
+    File.write!(gate, "")
     assert await(calls) =~ "run-queue 77 --kind test"
     assert %{"ok" => true} = result |> await() |> String.trim() |> JSON.decode!()
     assert await_match(calls, ~r/run-queue done 77 5 \{.*"ok":true/)
