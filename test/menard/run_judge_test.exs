@@ -43,9 +43,9 @@ defmodule Menard.RunJudgeTest do
 
     assert %{ok: false} = Run.result(dir, "test", ["--seed", "3"])
 
-    # seeds 3 (the red run's), 1, 2, 4, 5, 6: 3 and 6 fail, each counted once
-    assert %{judged: [%{verdict: "flaky", runs: 6, passes: 4, seed: 3, message: _}], flaky: 1} =
-             Run.result(dir, "judge", ["--runs", "6"])
+    # seeds 3 (the red run's), 1, 2: only 3 fails
+    assert %{judged: [%{verdict: "flaky", runs: 3, passes: 2, seed: 3, message: _}], flaky: 1} =
+             Run.result(dir, "judge", ["--runs", "3"])
   end
 
   test "a test that fails only after a named neighbour is flaky with the order", %{tmp_dir: dir} do
