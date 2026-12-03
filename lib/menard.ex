@@ -201,10 +201,27 @@ defmodule Menard do
   @spec host_argv(String.t(), [String.t()]) :: {[String.t()], String.t()} | {:refused, String.t()}
   def host_argv(dir, argv) do
     case host_toolchain(dir) do
-      {:mise, mise} -> {["env", "MISE_EXEC_AUTO_INSTALL=false", mise, "exec", "-C", dir, "--" | argv], ""}
-      {:path, nil} -> {argv, ""}
-      {:path, why} -> {argv, "menard: #{why}\n"}
-      {:refused, why} -> {:refused, why}
+      {:mise, mise} ->
+        # error level: a warning ("missing: zig@…", a tool of the global config) is not the host's output
+        {[
+           "env",
+           "MISE_EXEC_AUTO_INSTALL=false",
+           "MISE_LOG_LEVEL=error",
+           mise,
+           "exec",
+           "-C",
+           dir,
+           "--" | argv
+         ], ""}
+
+      {:path, nil} ->
+        {argv, ""}
+
+      {:path, why} ->
+        {argv, "menard: #{why}\n"}
+
+      {:refused, why} ->
+        {:refused, why}
     end
   end
 

@@ -55,6 +55,29 @@ defmodule Menard.HostToolchainTest do
   end
 
   @tag skip: !System.find_executable("mise") && "needs mise"
+  test "a global tool that is not installed is not in the host mix's output", %{dir: dir} do
+    # `mise exec` warns "missing: zig@…" on stderr, which the run merges into the output a caller reads
+    global = Path.join([dir, "global", "config.toml"])
+    File.mkdir_p!(Path.dirname(global))
+    File.write!(global, "[tools]\nzig = \"0.0.1-not-installed\"\n")
+    host = Path.join(dir, "host")
+    File.mkdir_p!(host)
+    File.cp!(Path.join(File.cwd!(), ".tool-versions"), Path.join(host, ".tool-versions"))
+    previous = System.get_env("MISE_GLOBAL_CONFIG_FILE")
+    System.put_env("MISE_GLOBAL_CONFIG_FILE", global)
+
+    try do
+      {out, status} = Menard.host_mix(host, ["--version"])
+      assert status == 0, out
+      refute out =~ "missing"
+    after
+      if previous,
+        do: System.put_env("MISE_GLOBAL_CONFIG_FILE", previous),
+        else: System.delete_env("MISE_GLOBAL_CONFIG_FILE")
+    end
+  end
+
+  @tag skip: !System.find_executable("mise") && "needs mise"
   test "a host config mise does not load is refused, not a run on menard's toolchain", %{dir: dir} do
     # a mix run on menard's OTP under a mise.toml pinning another would recompile the project's
     # _build; mise lists no pin for it. There is a right toolchain, a `mise trust` away: a run on the
