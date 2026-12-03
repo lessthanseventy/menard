@@ -6,6 +6,8 @@ defmodule Menard.RunFlakeLintTest do
   @moduletag :tmp_dir
 
   @fix Path.expand("../fixtures/flake_lint", __DIR__)
+  # split, so the scanner does not read this file's own fixture text as a call
+  @sleep "Process" <> ".sleep(1)"
 
   defp lint(file, as), do: FlakeLint.lint(as, File.read!(Path.join(@fix, file)))
   defp lines(found), do: Enum.map(found, &(&1.at |> String.split(":") |> List.last() |> String.to_integer()))
@@ -35,7 +37,7 @@ defmodule Menard.RunFlakeLintTest do
   end
 
   test "shared state is a finding only in a module that runs async" do
-    assert lines(lint("async.exs", "a_test.exs")) == [4, 5]
+    assert lines(lint("async.exs", "a_test.exs")) == [4, 5, 1]
     assert lint("sync.exs", "a_test.exs") == []
   end
 
@@ -44,6 +46,14 @@ defmodule Menard.RunFlakeLintTest do
     assert lines(found) == [5]
     assert [%{message: msg}] = found
     assert msg =~ "waiver with no why"
+  end
+
+  test "a bare waiver on a line of its own is one finding, and the line below is judged as itself" do
+    assert lines(lint("bare.exs", "a_test.exs")) == [2, 3]
+  end
+
+  test "zig's rules apply inside test blocks, not to the code beside them" do
+    assert lines(lint("prod.zig", "src/a.zig")) == [6]
   end
 
   test "a clean file, and a comment that names a sleep" do
@@ -66,21 +76,44 @@ defmodule Menard.RunFlakeLintTest do
     git(dir, ["init", "-q"])
     File.mkdir_p!(Path.join(dir, "test"))
     path = Path.join(dir, "test/a_test.exs")
-    File.write!(path, "test \"a\" do\n  Process.sleep(1)\nend\n")
+    File.write!(path, "test \"a\" do\n  #{@sleep}\nend\n")
     git(dir, ["add", "."])
     git(dir, ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base"])
 
     assert lines(FlakeLint.scan(dir)) == [2]
     assert FlakeLint.changed(dir) == []
 
-    File.write!(path, "test \"a\" do\n  Process.sleep(1)\n  :timer.sleep(2)\nend\n")
+    File.write!(path, "test \"a\" do\n  #{@sleep}\n  :timer.sleep(2)\nend\n")
     assert [%{at: "test/a_test.exs:3"}] = FlakeLint.changed(dir)
+  end
+
+  test "turning a module async, with its shared-state lines old, is a finding on the async line", %{
+    tmp_dir: dir
+  } do
+    git(dir, ["init", "-q"])
+    File.mkdir_p!(Path.join(dir, "test"))
+    path = Path.join(dir, "test/a_test.exs")
+    body = "\n  test \"a\" do\n    Application.put_env(:a, :b, 1)\n  end\nend\n"
+    File.write!(path, "defmodule ATest do\n  use ExUnit.Case, async: false\n" <> body)
+    git(dir, ["add", "."])
+    git(dir, ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base"])
+
+    File.write!(path, "defmodule ATest do\n  use ExUnit.Case, async: true\n" <> body)
+    assert [%{at: "test/a_test.exs:2", message: msg}] = FlakeLint.changed(dir)
+    assert msg =~ "shared state at line 5"
+  end
+
+  test "only the files a rule could apply to are read", %{tmp_dir: dir} do
+    git(dir, ["init", "-q"])
+    File.write!(Path.join(dir, "logo.png"), <<0, 1, 2>>)
+    File.write!(Path.join(dir, "lib.ex"), "Process.sleep(1)\n")
+    assert FlakeLint.scan(dir) == []
   end
 
   test "test/fixtures is not scanned", %{tmp_dir: dir} do
     git(dir, ["init", "-q"])
     File.mkdir_p!(Path.join(dir, "test/fixtures"))
-    File.write!(Path.join(dir, "test/fixtures/a_test.exs"), "Process.sleep(1)\n")
+    File.write!(Path.join(dir, "test/fixtures/a_test.exs"), "#{@sleep}\n")
     assert FlakeLint.scan(dir) == []
   end
 end

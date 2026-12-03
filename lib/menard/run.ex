@@ -142,6 +142,7 @@ defmodule Menard.Run do
           |> MixRunner.step_named(failed_step)
           |> Output.explain_red(out)
 
+    # kind "flake" is not a test failure: with one here the red tests are not run again below
     reply =
       case FlakeLint.changed(dir) do
         [] -> reply
