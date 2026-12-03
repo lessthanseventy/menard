@@ -68,9 +68,12 @@ defmodule Menard.RunSlotTest do
     Menard.Run.result(project, "credo", [])
     Menard.Run.result(project, "e2e", [])
 
+    # the commands as the pool was handed them: the tmp_dir (in `mise exec -C DIR`) is named after
+    # this test and holds both "credo" and "e2e", so a bare word would match either run's line
     log = File.read!(Path.join(dir, "slot.log"))
-    assert log =~ "credo"
-    assert log =~ "e2e"
+    assert log =~ "mix credo --format json"
+    # `mise` is its full path here: `.../mise run e2e`
+    assert log =~ "mise run e2e"
   end
 
   test "with no job-slot on PATH the run goes as before, with no waited_s", %{tmp_dir: dir} do
