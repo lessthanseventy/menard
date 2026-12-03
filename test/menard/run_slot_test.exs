@@ -244,8 +244,28 @@ defmodule Menard.RunSlotTest do
 
       Process.put(:menard_slot_env, Process.get(:menard_slot_env) ++ pool_env)
 
-      holder = Task.async(fn -> System.cmd("job-slot", ["sleep", "4"], env: pool_env) end)
-      Process.sleep(500)
+      # held until the test releases it, so no step depends on how fast the box is
+      release = Path.join(dir, "release")
+
+      holder =
+        Task.async(fn ->
+          System.cmd("job-slot", ["sh", "-c", "while [ ! -e #{release} ]; do sleep 0.1; done"], env: pool_env)
+        end)
+
+      pool_says = fn word ->
+        deadline = System.monotonic_time(:millisecond) + 120_000
+
+        Stream.repeatedly(fn ->
+          # flake-ok: a bounded poll of the pool's own state
+          Process.sleep(100)
+          {out, 0} = System.cmd("job-slot", ["--status"], env: pool_env)
+          out
+        end)
+        |> Enum.find(&(String.contains?(&1, word) or System.monotonic_time(:millisecond) > deadline))
+        |> String.contains?(word)
+      end
+
+      assert pool_says.("busy=1")
 
       project = Path.join(dir, "p")
       File.mkdir_p!(project)
@@ -253,7 +273,15 @@ defmodule Menard.RunSlotTest do
       File.mkdir_p!(Path.join(project, "test"))
       File.write!(Path.join(project, "test/test_helper.exs"), "ExUnit.start()\n")
 
+      releaser =
+        Task.async(fn ->
+          # flake-ok: the holder stays held a second past the wait's start, so waited_s reads at least 1
+          pool_says.("waiting=1") && Process.sleep(1_200)
+          File.write!(release, "")
+        end)
+
       reply = Menard.Run.result(project, "test", [])
+      Task.await(releaser, 10_000)
       Task.await(holder, 10_000)
 
       assert reply.ok
