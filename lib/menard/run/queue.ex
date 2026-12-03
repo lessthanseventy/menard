@@ -37,8 +37,15 @@ defmodule Menard.Run.Queue do
   babylon on PATH and the session's tmux pane known. `nil` anywhere else.
   """
   @spec ticket(String.t()) :: pos_integer() | nil
-  def ticket(dir) do
-    with true <- System.find_executable("babylon") != nil and pane() != nil,
+  def ticket(dir), do: if(pane() != nil, do: worktree_ticket(dir))
+
+  @doc """
+  The babylon ticket whose worktree `dir` is, as `ticket/1` has it, for a caller that does not
+  know the session's pane (the door's server serves every session of a profile).
+  """
+  @spec worktree_ticket(String.t()) :: pos_integer() | nil
+  def worktree_ticket(dir) do
+    with true <- System.find_executable("babylon") != nil,
          {out, 0} <-
            System.cmd(
              "git",
@@ -164,7 +171,7 @@ defmodule Menard.Run.Queue do
     with hdir when is_binary(hdir) <- System.get_env("MENARD_HANDOFF"),
          ticket when ticket != nil <- ticket(dir) do
       after_ms = String.to_integer(System.get_env("MENARD_HANDOFF_AFTER") || Integer.to_string(@early))
-      spawn_link(fn -> wait_out(hdir, ticket, after_ms) end)
+      spawn_link(fn -> wait_out(hdir, %{ticket: ticket, pane: pane()}, after_ms) end)
     else
       _ -> nil
     end
@@ -184,27 +191,52 @@ defmodule Menard.Run.Queue do
       {:timer, nil} ->
         :ok
 
-      {:timer, %{ticket: ticket, run: run}} ->
-        System.cmd("babylon", ["run-queue", "done", Integer.to_string(ticket), run, JSON.encode!(reply)],
-          env: [{"TMUX_PANE", pane()}],
-          stderr_to_stdout: true
-        )
-
-        :ok
+      {:timer, handed} ->
+        close(handed, JSON.encode!(reply))
     end
+  end
+
+  @doc """
+  The run of the verb in `dir` registered with babylon where the caller's session cannot say whose
+  it is (a door's request carries no environment): the ticket is the worktree's, the pane the one
+  that holds it. `:none` outside a ticket's worktree, or when babylon refuses.
+  """
+  @spec hand_over(String.t()) :: {:ok, %{ticket: pos_integer(), run: String.t(), pane: String.t()}} | :none
+  def hand_over(dir) do
+    with ticket when ticket != nil <- worktree_ticket(dir),
+         {out, 0} <- System.cmd("babylon", ["show", Integer.to_string(ticket)], stderr_to_stdout: true),
+         {:ok, %{"claimed_by" => "%" <> _ = pane}} <- JSON.decode(out),
+         {:ok, run} <- register(ticket, "test", pane) do
+      {:ok, %{ticket: ticket, run: run, pane: pane}}
+    else
+      _ -> :none
+    end
+  end
+
+  @doc "A handed-over run closed at babylon with its result `json`, which types it into the pane."
+  @spec close(%{ticket: pos_integer(), run: String.t(), pane: String.t()} | nil, String.t()) :: :ok
+  def close(nil, _json), do: :ok
+
+  def close(%{ticket: ticket, run: run, pane: pane}, json) do
+    System.cmd("babylon", ["run-queue", "done", Integer.to_string(ticket), run, json],
+      env: [{"TMUX_PANE", pane}],
+      stderr_to_stdout: true
+    )
+
+    :ok
   end
 
   @doc false
   @spec script() :: String.t()
   def script, do: @script
 
-  defp wait_out(hdir, ticket, after_ms) do
+  defp wait_out(hdir, %{ticket: ticket, pane: pane}, after_ms) do
     receive do
       {:stop, from} -> send(from, {:timer, nil})
     after
       after_ms ->
         handed =
-          case register(ticket, "test") do
+          case register(ticket, "test", pane) do
             {:ok, run} ->
               reply = %{
                 queued: true,
@@ -215,7 +247,7 @@ defmodule Menard.Run.Queue do
 
               File.write!(Path.join(hdir, "handoff.tmp"), JSON.encode!(reply) <> "\n")
               File.rename!(Path.join(hdir, "handoff.tmp"), Path.join(hdir, "handoff"))
-              %{ticket: ticket, run: run}
+              %{ticket: ticket, run: run, pane: pane}
 
             :error ->
               nil
@@ -227,10 +259,10 @@ defmodule Menard.Run.Queue do
     end
   end
 
-  defp register(ticket, kind) do
+  defp register(ticket, kind, pane) do
     with {out, 0} <-
            System.cmd("babylon", ["run-queue", Integer.to_string(ticket), "--kind", kind],
-             env: [{"TMUX_PANE", pane()}],
+             env: [{"TMUX_PANE", pane}],
              stderr_to_stdout: true
            ),
          [_, run] <- Regex.run(~r/^run #(\d+)/, out) do

@@ -41,6 +41,7 @@ defmodule Menard.Door do
 
   alias Menard.MCP.Hooks
   alias Menard.MCP.Socket
+  alias Menard.Run.Queue
 
   # anubis_mcp is optional: a host without it has no hooks server, and `alive` answers 1 there
   @compile {:no_warn_undefined, [Anubis.Server.Registry, Menard.MCP.Hooks, Menard.MCP.Socket]}
@@ -55,6 +56,9 @@ defmodule Menard.Door do
   # itself), and the longest a verb may run
   @connections 32
   @verb_limit 15 * 60 * 1000
+  # a verb still running after this long, in a babylon ticket's worktree, is answered `queued` and
+  # goes on: the caller's shell tool gives up at two minutes
+  @early 100_000
 
   @doc "Listen for the launcher, under `Menard.Supervisor`; `key:` and `dir:` for a test's own."
   @spec open(keyword()) :: Supervisor.on_start_child()
@@ -117,7 +121,8 @@ defmodule Menard.Door do
       token: token,
       active: :counters.new(1, []),
       max: opts[:max] || @connections,
-      timeout: opts[:timeout] || @verb_limit
+      timeout: opts[:timeout] || @verb_limit,
+      early: opts[:early] || @early
     }
 
     {:ok, _} = Task.start_link(fn -> accept(listen, door, limits) end)
@@ -289,7 +294,7 @@ defmodule Menard.Door do
 
   defp answer(socket, request, door, limits) do
     {out, err, status} =
-      if request.verb == "alive", do: {"", "", alive(request.args)}, else: run_within(request, limits.timeout)
+      if request.verb == "alive", do: {"", "", alive(request.args)}, else: run_within(request, limits)
 
     :gen_tcp.send(socket, [out, 0, err, 0, Integer.to_string(status), "\n"])
     GenServer.cast(door, :served)
@@ -339,23 +344,91 @@ defmodule Menard.Door do
     end
   end
 
-  # a verb past its limit is killed and answered with an error
-  defp run_within(request, timeout) do
-    {pid, ref} = spawn_monitor(fn -> exit({:ran, Menard.Calls.run(fn -> run(request) end)}) end)
+  # A verb past its limit is killed and answered with an error. One still running after `early`, in a
+  # ticket's worktree, is answered `queued` at once and goes on in its own process, which closes its
+  # run at babylon with what it says; the caller's shell tool would have given up on it. The verb's
+  # process is watched by one of its own, so the answer is decided in one place: `done` or `handed`.
+  defp run_within(request, %{timeout: timeout, early: early}) do
+    ref = make_ref()
+    me = self()
+    watcher = spawn(fn -> watch(request, timeout, early, me, ref) end)
 
     receive do
-      {:DOWN, ^ref, :process, ^pid, {:ran, reply}} -> reply
-      {:DOWN, ^ref, :process, ^pid, reason} -> {"", "** (exit) #{inspect(reason)}\n", 1}
+      {^ref, :done, reply} -> reply
     after
-      timeout ->
-        leader = Process.info(pid, :group_leader)
-        Process.exit(pid, :kill)
-        # the verb's StringIO is not linked to it, and holds the request's stdin
-        with {:group_leader, io} <- leader,
-             true <- io != Process.group_leader(),
-             do: StringIO.close(io)
+      early ->
+        send(watcher, {ref, :hand_over})
 
-        {"", "** (Mix) the verb ran past #{div(timeout, 1000)} s and was stopped\n", 1}
+        receive do
+          {^ref, _answer, reply} -> reply
+        end
+    end
+  end
+
+  defp watch(request, timeout, early, parent, ref) do
+    {pid, mon} = spawn_monitor(fn -> exit({:ran, Menard.Calls.run(fn -> run(request) end)}) end)
+
+    receive do
+      {:DOWN, ^mon, :process, ^pid, reason} -> send(parent, {ref, :done, ended(reason)})
+      {^ref, :hand_over} -> watch_on(request, {pid, mon}, timeout, early, {parent, ref})
+    after
+      timeout -> send(parent, {ref, :done, stopped(pid, timeout)})
+    end
+  end
+
+  defp watch_on(request, {pid, mon}, timeout, early, {parent, ref}) do
+    case Queue.hand_over(request.cwd) do
+      {:ok, handed} ->
+        queued = %{
+          queued: true,
+          run: String.to_integer(handed.run),
+          notify: "babylon will type the result into this pane; end your turn"
+        }
+
+        send(parent, {ref, :handed, {JSON.encode!(queued) <> "\n", "", 0}})
+        Queue.close(handed, closing(await(pid, mon, timeout, early)))
+
+      :none ->
+        send(parent, {ref, :done, await(pid, mon, timeout, early)})
+    end
+  end
+
+  defp await(pid, mon, timeout, early) do
+    receive do
+      {:DOWN, ^mon, :process, ^pid, reason} -> ended(reason)
+    after
+      max(timeout - early, 0) -> stopped(pid, timeout)
+    end
+  end
+
+  defp ended({:ran, reply}), do: reply
+  defp ended(reason), do: {"", "** (exit) #{inspect(reason)}\n", 1}
+
+  defp stopped(pid, timeout) do
+    leader = Process.info(pid, :group_leader)
+    Process.exit(pid, :kill)
+    # the verb's StringIO is not linked to it, and holds the request's stdin
+    with {:group_leader, io} <- leader,
+         true <- io != Process.group_leader(),
+         do: StringIO.close(io)
+
+    {"", "** (Mix) the verb ran past #{div(timeout, 1000)} s and was stopped\n", 1}
+  end
+
+  # what babylon is given as the run's result: the verb's last JSON line, else what it said
+  defp closing({out, err, status}) do
+    case out |> String.split("\n", trim: true) |> Enum.filter(&String.starts_with?(&1, "{")) |> List.last() do
+      nil ->
+        JSON.encode!(%{
+          ok: false,
+          v: 1,
+          failures: [
+            %{kind: "error", message: String.trim("the verb ended with exit #{status}: #{err}#{out}")}
+          ]
+        })
+
+      line ->
+        line
     end
   end
 

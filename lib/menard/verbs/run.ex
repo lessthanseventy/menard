@@ -139,13 +139,7 @@ defmodule Menard.Verbs.Run do
       opts = if id = p[:run_id], do: [run_id: id, ticket: Queue.ticket(dir)] ++ opts, else: opts
       timer = if p[:wait], do: nil, else: Queue.timer(dir)
 
-      # `run`: the runner a test gives in the host mix's place, as `then`'s credo takes it
-      result =
-        cond do
-          run = p[:run] -> run.(dir, verb, args)
-          queued = queued(p, dir, verb, args) -> queued
-          true -> Menard.Run.result(dir, verb, args, opts)
-        end
+      result = result(p, {dir, verb, args, opts}, timer)
 
       reply = result |> Menard.Run.lean() |> Map.merge(said) |> Map.merge(where(dir))
       Queue.settle(timer, reply)
@@ -154,7 +148,23 @@ defmodule Menard.Verbs.Run do
   end
 
   def run(%{verb: verb}), do: {:error, "run has no verb #{inspect(verb)}: one of #{Enum.join(@verbs, ", ")}"}
+
   def run(_params), do: {:error, "run needs verb: one of #{Enum.join(@verbs, ", ")}"}
+
+  defp result(p, {dir, verb, args, opts}, timer) do
+    cond do
+      # the runner a test gives in the host mix's place, as `then`'s credo takes it
+      run = p[:run] -> run.(dir, verb, args)
+      queued = queued(p, dir, verb, args) -> queued
+      true -> Menard.Run.result(dir, verb, args, opts)
+    end
+  rescue
+    e ->
+      # a run handed over is closed at babylon, or it stays open for good
+      failure = %{kind: "error", message: Exception.format(:error, e, __STACKTRACE__)}
+      Queue.settle(timer, %{ok: false, v: 1, failures: [failure]})
+      reraise e, __STACKTRACE__
+  end
 
   # Test files run in the project above them, wherever the caller stands.
   defp project("test", nil, base, args) do
