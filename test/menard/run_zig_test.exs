@@ -385,6 +385,33 @@ defmodule Menard.RunZigTest do
       assert %{ok: false, failures: [%{message: "the build's tests do not include src/late.zig" <> _}]} =
                Menard.Run.result(zig, "test", ["src/late.zig"])
 
+      # a test block of a file nothing reaches does not reach what it imports
+      File.write!(Path.join(zig, "src/unlinked.zig"), ~s|test {\n    _ = @import("beyond.zig");\n}\n|)
+
+      File.write!(
+        Path.join(zig, "src/beyond.zig"),
+        ~s|const n = @import("native");\ntest "menard beyond" {\n    _ = n;\n}\n|
+      )
+
+      assert %{ok: false, failures: [%{message: "the build's tests do not include src/beyond.zig" <> _}]} =
+               Menard.Run.result(zig, "test", ["src/beyond.zig"])
+
+      # same basename, other folder: reach.zig's own folder is not ui/'s
+      File.mkdir_p!(Path.join(zig, "src/ui"))
+
+      File.write!(
+        Path.join(zig, "src/ui/reach.zig"),
+        ~s|const n = @import("native");\ntest "menard ui reach" {\n    _ = n;\n}\n|
+      )
+
+      assert %{ok: false, failures: [%{message: "the build's tests do not include src/ui/reach.zig" <> _}]} =
+               Menard.Run.result(zig, "test", ["src/ui/reach.zig"])
+
+      # the refusal is read from files alone: no slot, no build
+      started = System.monotonic_time(:millisecond)
+      Menard.Run.result(zig, "test", ["src/ui/reach.zig"])
+      assert System.monotonic_time(:millisecond) - started < 1_000
+
       assert %{ok: false, failures: [%{message: flags}]} =
                Menard.Run.result(zig, "test", ["src/reach.zig", "-O", "ReleaseFast"])
 

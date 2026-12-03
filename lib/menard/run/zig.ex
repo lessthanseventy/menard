@@ -635,20 +635,20 @@ defmodule Menard.Run.Zig do
              "run `run test #{file}` alone"
          ), []}
 
-      not test_filter?(run) ->
-        {refused(
-           "#{file} imports the build's modules and build.zig declares no test-filter option, " <>
-             "so it can't be run alone: run the whole suite (`run test` with no file)"
-         ), []}
-
       names == [] ->
         {refused(
            "#{file} imports the build's modules and has no named `test \"…\"` to filter by: run the whole suite (`run test` with no file)"
          ), []}
 
-      not test_imported?(dir, file) ->
+      not test_filter_declared?(dir) ->
         {refused(
-           "the build's tests do not include #{file}: no `test` block of another file imports it. " <>
+           "#{file} imports the build's modules and build.zig declares no test-filter option, " <>
+             "so it can't be run alone: run the whole suite (`run test` with no file)"
+         ), []}
+
+      not test_reached?(dir, file) ->
+        {refused(
+           "the build's tests do not include #{file}: no `test` block reached from a root_source_file in build.zig imports it. " <>
              "Import it from a test block the build's test step compiles, or run the whole suite (`run test` with no file)"
          ), []}
 
@@ -658,24 +658,48 @@ defmodule Menard.Run.Zig do
     end
   end
 
-  # The build's test roots are not known without running it. A file is taken as reached when another
-  # file's `test` block imports it: only what a test block pulls in is analysed under a filter, so
-  # an import from runtime code puts none of the file's tests into the build's test step.
-  defp test_imported?(dir, file) do
-    Enum.any?(project_files(dir) -- [file], fn other ->
-      other
-      |> then(&Path.join(dir, &1))
-      |> File.read!()
-      |> test_bodies()
-      |> Enum.any?(&imports?(&1, file))
-    end)
+  # read from build.zig's text, not by running it, so the refusal needs no slot
+  defp test_filter_declared?(dir) do
+    case File.read(Path.join(dir, "build.zig")) do
+      {:ok, build} -> build =~ ~s("test-filter")
+      {:error, _} -> false
+    end
   end
 
-  defp imports?(body, file) do
-    ~r/@import\("([^"]+\.zig)"\)/
-    |> Regex.scan(body, capture: :all_but_first)
-    |> Enum.any?(fn [import] -> Path.basename(import) == Path.basename(file) end)
+  # A file's tests are in the build's test step only when a root_source_file named in build.zig is it,
+  # or a `test` block reaches it through imports from test blocks alone: an import from runtime code
+  # puts none of its tests under a filter. Paths are full, so a same-named file elsewhere is another.
+  defp test_reached?(dir, file) do
+    roots =
+      ~r/root_source_file\s*=\s*b\.path\("([^"]+\.zig)"\)/
+      |> Regex.scan(File.read!(Path.join(dir, "build.zig")), capture: :all_but_first)
+      |> Enum.map(fn [root] -> resolve(dir, "", root) end)
+
+    file in walk_tests(dir, roots, MapSet.new())
   end
+
+  defp walk_tests(_dir, [], seen), do: seen
+
+  defp walk_tests(dir, [path | rest], seen) do
+    path = Path.relative_to(path, dir)
+
+    if MapSet.member?(seen, path) or not File.regular?(Path.join(dir, path)) do
+      walk_tests(dir, rest, seen)
+    else
+      imports =
+        dir
+        |> Path.join(path)
+        |> File.read!()
+        |> test_bodies()
+        |> Enum.flat_map(&Regex.scan(~r/@import\("([^"]+\.zig)"\)/, &1, capture: :all_but_first))
+        |> Enum.map(fn [import] -> resolve(dir, Path.dirname(path), import) end)
+
+      walk_tests(dir, imports ++ rest, MapSet.put(seen, path))
+    end
+  end
+
+  defp resolve(dir, from, import),
+    do: Path.relative_to(Path.expand(Path.join([dir, from, import])), Path.expand(dir))
 
   defp test_bodies(source) do
     ~r/^\s*test\b[^{\n]*\{/m
