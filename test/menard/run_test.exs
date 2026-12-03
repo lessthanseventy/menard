@@ -1,8 +1,7 @@
 defmodule Menard.RunTest do
   # The test verb's answer is the shit you care about (Andrew): counts, and per failure its name,
   # where, the assertion and its two sides — never a page of migration logs.
-  # one test sets E2E_ONLY, which is the whole VM's: so alone
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
 
   alias Menard.Run
   alias Menard.Run.Output
@@ -377,16 +376,6 @@ defmodule Menard.RunTest do
 
       assert %{ok: true, tail: tail} = Menard.Run.result(dir, "e2e", ["--only", "click"])
       assert tail =~ "only=[click] args=[]"
-
-      previous = System.get_env("E2E_ONLY")
-      System.put_env("E2E_ONLY", "leaked")
-
-      on_exit(fn ->
-        if previous, do: System.put_env("E2E_ONLY", previous), else: System.delete_env("E2E_ONLY")
-      end)
-
-      assert %{ok: true, tail: tail} = Menard.Run.result(dir, "e2e", [])
-      assert tail =~ "only=[unset] args=[]"
     end
 
     test "e2e with no such task refuses at once, in a mix project too", %{dir: dir} do

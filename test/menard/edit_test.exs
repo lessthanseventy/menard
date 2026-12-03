@@ -2,8 +2,7 @@ defmodule Menard.EditTest do
   # `edit`: several replacements, across files, in ONE call. What agents write a Python heredoc
   # for (`s = s.replace(old, new)`, file after file, then the tests): one whose replace says
   # nothing when the text it looks for is not there.
-  # some tests set MENARD_CWD, which is the whole VM's: so alone
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
 
   import Menard.Test.Edits
 
@@ -330,11 +329,7 @@ defmodule Menard.EditTest do
     assert why =~ "a second `=======`"
   end
 
-  defp put_cwd(dir) do
-    previous = System.get_env("MENARD_CWD")
-    System.put_env("MENARD_CWD", dir)
-    on_exit(fn -> System.put_env("MENARD_CWD", previous) end)
-  end
+  defp put_cwd(dir), do: Process.put(:menard_cwd, dir)
 
   @tag :tmp_dir
   test "a refused batch is kept, and --retry N takes that edit again with the rest as they were", %{
