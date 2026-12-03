@@ -18,6 +18,7 @@ defmodule Menard.Test.Checkout do
 
     # a gate's worktree runs the test env and may carry no dev build: compile one in the copy
     if File.dir?(dev), do: copy_dev!(dev, Path.join(copy, "_build/dev")), else: compile_dev!(copy)
+    rehome_build!(copy)
     copy
   end
 
@@ -65,6 +66,29 @@ defmodule Menard.Test.Checkout do
     case System.cmd("mix", ["compile"], cd: copy, env: [{"MIX_ENV", "dev"}], stderr_to_stdout: true) do
       {_, 0} -> :ok
       {out, status} -> flunk("MIX_ENV=dev mix compile in #{copy} exited #{status}: #{out}")
+    end
+  end
+
+  # mix's manifest records the directory it built in and rebuilds every file when it finds the
+  # project anywhere else (91 files and the deps' cold compile, 13 s of CPU a copy); bin/menard's
+  # `.menard-built-at` says the same. Both name the copy, so its first verb finds a built project
+  defp rehome_build!(copy) do
+    manifest = Path.join(copy, "_build/dev/lib/menard/.mix/compile.elixir")
+
+    if File.regular?(manifest) do
+      rehomed =
+        manifest
+        |> File.read!()
+        |> :erlang.binary_to_term()
+        |> Tuple.to_list()
+        |> Enum.map(fn
+          @root -> copy
+          other -> other
+        end)
+        |> List.to_tuple()
+
+      File.write!(manifest, :erlang.term_to_binary(rehomed, [:compressed]))
+      File.write!(Path.join(copy, "_build/dev/.menard-built-at"), copy)
     end
   end
 
