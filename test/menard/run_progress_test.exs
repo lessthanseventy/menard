@@ -136,7 +136,9 @@ defmodule Menard.RunProgressTest do
     assert %{state: "done"} = Progress.status(95)
   end
 
-  test "a compile's first error is a line that says `error:` or `warning:`, indented or not", %{notice: notice} do
+  test "a compile's first error is a line that says `error:` or `warning:`, indented or not", %{
+    notice: notice
+  } do
     cases = [
       # prose that merely starts with the word is not one: a bare word, a module path, a dash
       ["error", "error.foo", "warning - not a diagnostic", "errors: 3"],
