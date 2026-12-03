@@ -40,6 +40,8 @@ defmodule Menard.Run.Tasks do
   defp only([arg | rest], only, acc), do: only(rest, only, [arg | acc])
   defp only([], only, acc), do: {only, Enum.reverse(acc)}
 
+  defp pooled?(run, verb), do: Map.get(run, :slot, true) and verb in ["check", "test", "compile", "e2e"]
+
   defp task_of(%{dir: dir} = run, verb, args, env \\ []) do
     none = no_task(dir, verb)
 
@@ -52,7 +54,7 @@ defmodule Menard.Run.Tasks do
           timeout: left,
           label: "mise run #{verb}",
           env: env,
-          slot: verb in ["check", "test", "compile", "e2e"],
+          slot: pooled?(run, verb),
           watch: Progress.watcher(run)
         )
       end

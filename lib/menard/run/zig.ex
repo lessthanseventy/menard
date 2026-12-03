@@ -70,7 +70,7 @@ defmodule Menard.Run.Zig do
           Menard.host_cmd(dir, ["zig", "build"] ++ steps ++ ["--summary", "all" | args],
             timeout: left,
             label: ran,
-            slot: true
+            slot: Map.get(run, :slot, true)
           )
         end
       )
@@ -374,7 +374,7 @@ defmodule Menard.Run.Zig do
     Menard.host_cmd(dir, ["zig" | args],
       timeout: left,
       label: label,
-      slot: true,
+      slot: Map.get(run, :slot, true),
       watch: Progress.watcher(run)
     )
   end

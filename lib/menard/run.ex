@@ -31,6 +31,8 @@ defmodule Menard.Run do
 
   @type issue :: %{kind: String.t(), message: String.t(), at: String.t()}
 
+  @budget_s 60
+
   @doc """
   `result/3` under a deadline: `timeout:` in ms for the whole verb, however many mix calls it
   makes. Past it the host's mix is killed and the reply says so; the MCP door passes one under its
@@ -45,6 +47,7 @@ defmodule Menard.Run do
     run = %{
       dir: dir,
       log: log,
+      slot: not focused?(verb, args),
       deadline: if(ms = opts[:timeout], do: System.monotonic_time(:millisecond) + ms),
       progress:
         cond do
@@ -59,11 +62,42 @@ defmodule Menard.Run do
         end
     }
 
+    started = System.monotonic_time(:second)
     reply = run(run, verb, args)
     if run.progress, do: Progress.finish(run.progress, reply[:ok] == true)
     reply = if File.exists?(run.log), do: Map.put(reply, :log, run.log), else: reply
-    queued_said(Map.merge(reply, Slot.take()))
+    queued_said(Map.merge(reply, Slot.take())) |> small_said(run, started)
   end
+
+  @doc """
+  A small check that took past its budget (60s) says where the time went: the wait on the
+  project's run lock (`waited`), the rest compiling and running the tests. Under it, the reply as
+  it was.
+  """
+  @spec slow_said(map(), integer()) :: map()
+  def slow_said(reply, took) when took > @budget_s do
+    waited = Map.get(reply, :waited, 0)
+
+    Map.put(
+      reply,
+      :slow,
+      "a small check took #{took}s: #{waited}s waiting for another run's lock in this project, " <>
+        "#{took - waited}s compiling and running"
+    )
+  end
+
+  def slow_said(reply, _took), do: reply
+
+  @doc """
+  Whether a run is a small check of what the caller changed, told by what it names: `test` of
+  files, `compile`, `credo --changed`. Those start at once, outside the job pool; every other run
+  (`check`, `e2e`, `test` of the whole suite, a build) queues in it.
+  """
+  @spec focused?(String.t(), [String.t()]) :: boolean()
+  def focused?("test", args), do: Enum.any?(args, &Regex.match?(~r/\.(exs?|zig)(:\d+)*$/, &1))
+  def focused?("compile", _args), do: true
+  def focused?("credo", args), do: "--changed" in args
+  def focused?(_verb, _args), do: false
 
   @doc """
   A run verb in the mix project at `dir` — `"check"` (its `mix precommit`), `"test"` (args: files,
@@ -484,4 +518,7 @@ defmodule Menard.Run do
 
     reply
   end
+
+  defp small_said(reply, %{slot: true}, _started), do: reply
+  defp small_said(reply, _run, started), do: slow_said(reply, System.monotonic_time(:second) - started)
 end

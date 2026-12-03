@@ -175,8 +175,12 @@ line, and a refusal is the same sentence at either.
 
 After a red `test` or `check`, `run {verb: "judge", args: ["--runs", "10"]}` runs each failed test alone N times and answers per test `broken`, `flaky` (pass rate, a failing seed, or the files it fails after, or `under_load`) or `unreproduced` (never green): the shape is in `docs/judge.md`; a mix project's tests only, and a last run that failed otherwise is named, not judged.
 
-While you work, `run {verb: "test", args: [FILES]}` with the test files of what you changed; `run
-{verb: "check"}` once, when the change is done. `check` is format, warnings-as-errors and the tests in one JSON line: green, `ok`
+While you work, `run {verb: "test", args: [FILES]}` with the test files of what you changed, after each edit
+(`edit`'s `then: "test"` does it): a run that names files, `compile` and `credo --changed` start at
+once, outside the job pool, and say where the time went if they take over 60s. `run {verb: "check"}`, `e2e`
+and `test` of the whole suite are the big runs: ask for them once, when the change is whole, and carry on or
+wait while they run. Never sit on a big run to learn what a focused test would have said.
+`run {verb: "check"}` once, when the change is done. `check` is format, warnings-as-errors and the tests in one JSON line: green, `ok`
 and the counts; red, the failures. Every `run` verb answers `failures` in one shape: `kind` (`test`, `error`, `warning`, `format`, `credo`, `compile`, `build` (a Zig build error outside any file), `crash` (a Zig test that died on a signal, counted in `failed`), `excluded` (every test excluded by the project's tags), `lock` (a Zig cache lock another process holds), `timeout` (a run or a test that did not finish), `e2e`, and `step`: a precommit step nothing else read, named in `step`), `message`
 (why) and `at` (`file:line`); a test failure adds its `source` and the assertion's `left`/`right`. `mix test`'s own flags pass through `args`, and what they would print is data in the reply: `--slowest 10` answers `slowest`, `--slowest-modules 10` answers `slowest_modules` (either makes ExUnit run one test at a time, so the run is far longer than the suite's). `run {verb: "test", args: [FILE, "--repeat-until-failure", "50"]}` hunts a flake
 and answers with the failing run's `seed`. A load or hammer script of your own goes through the machine's job pool, never bare: a test as `run {verb: "test"}`, any other script as `job-slot SCRIPT` (where `job-slot` is on PATH); the pool counts jobs, and a script outside it adds cores no slot knows of. `run {verb: "e2e"}` runs only the repo's `e2e` mise task (each failing step is `{kind: "e2e", name, screen}`); no such task, it refuses at once. One test or one describe, when you are editing the file
@@ -198,7 +202,9 @@ parse before the edit (a Helm template named `.yaml`) is not refused for staying
 repo with no `mix.exs`, `run` and `then` take `check`, `test` and `compile` to its mise task of that name.
 A Zig project (a `build.zig`) with no such task runs `zig build` for them, and answers as mix's
 do: the counts, each compile error and failed test with its file, line and message.
-`run test FILE.zig` is `zig test FILE`; `run test --test-filter NAME` is
+`run test FILE.zig` is `zig test FILE`, and for a file that imports the build's modules it runs
+through the build, filtered by the file's test names, when build.zig's test step reaches the file
+(refused at once, with the command to run instead, when it can't tell or doesn't); `run test --test-filter NAME` is
 `zig build test -Dtest-filter=NAME`, where `build.zig` declares a `test-filter` option, and is
 refused before any build where it doesn't.
 Run a Zig project's builds and tests through `run`, not a bare `zig build` in the shell. A killed

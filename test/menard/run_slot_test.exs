@@ -42,8 +42,10 @@ defmodule Menard.RunSlotTest do
     project = Path.join(dir, "p")
     File.mkdir_p!(project)
     Host.mix_project(project, :slotted)
+    File.mkdir_p!(Path.join(project, "test"))
+    File.write!(Path.join(project, "test/test_helper.exs"), "ExUnit.start()\n")
 
-    reply = Menard.Run.result(project, "compile", [])
+    reply = Menard.Run.result(project, "test", [])
 
     assert reply.ok, inspect(reply)
     assert reply.waited_s == 7
@@ -94,6 +96,48 @@ defmodule Menard.RunSlotTest do
     refute Map.has_key?(reply, :waited_s)
   end
 
+  test "a focused run (compile, test of files, credo --changed) never enters the pool", %{
+    tmp_dir: dir,
+    bin: bin
+  } do
+    fake_slot(bin, """
+    echo "job-slot: all 3 slots busy, waiting" >&2
+    exec sleep 30
+    """)
+
+    project = Path.join(dir, "p")
+    File.mkdir_p!(project)
+    Host.mix_project(project, :focused)
+
+    reply = Menard.Run.result(project, "compile", [], timeout: 60_000)
+
+    assert reply.ok, inspect(reply)
+    refute Map.has_key?(reply, :queued)
+    refute Map.has_key?(reply, :waited_s)
+  end
+
+  test "what a run names tells a small check from a big run" do
+    assert Menard.Run.focused?("test", ["test/a_test.exs"])
+    assert Menard.Run.focused?("test", ["test/a_test.exs:12", "--seed", "0"])
+    assert Menard.Run.focused?("test", ["src/app_test.zig"])
+    assert Menard.Run.focused?("compile", [])
+    assert Menard.Run.focused?("credo", ["--changed"])
+
+    refute Menard.Run.focused?("test", [])
+    refute Menard.Run.focused?("test", ["--test-filter", "name"])
+    refute Menard.Run.focused?("check", [])
+    refute Menard.Run.focused?("e2e", ["--only", "x"])
+    refute Menard.Run.focused?("credo", [])
+  end
+
+  test "a small check over its budget says where its time went" do
+    assert %{slow: slow} = Menard.Run.slow_said(%{ok: true, waited: 30}, 75)
+    assert slow =~ "75s"
+    assert slow =~ "30s waiting for another run's lock"
+    assert slow =~ "45s compiling and running"
+    assert Menard.Run.slow_said(%{ok: true}, 59) == %{ok: true}
+  end
+
   test "a run killed by its deadline while queued says it was queued", %{tmp_dir: dir, bin: bin} do
     fake_slot(bin, """
     echo "job-slot: all 3 slots busy, waiting" >&2
@@ -104,7 +148,7 @@ defmodule Menard.RunSlotTest do
     File.mkdir_p!(project)
     Host.mix_project(project, :queued)
 
-    reply = Menard.Run.result(project, "compile", [], timeout: 2_000)
+    reply = Menard.Run.result(project, "check", [], timeout: 2_000)
 
     refute reply.ok
     assert reply.queued
@@ -137,9 +181,12 @@ defmodule Menard.RunSlotTest do
   end
 
   test "an edit in two projects, both stuck in the queue, shares one deadline across their runs", %{
-    tmp_dir: dir,
     bin: bin
   } do
+    # outside this repo's worktree, where a `check` would be handed to babylon's queue instead
+    dir = Path.join(System.tmp_dir!(), "menard-slot-#{System.unique_integer([:positive])}")
+    File.mkdir_p!(dir)
+    on_exit(fn -> File.rm_rf!(dir) end)
     # each run's deadline is `timeout`'s argument, its parent's: given, not timed
     given = Path.join(dir, "given")
 
@@ -161,8 +208,8 @@ defmodule Menard.RunSlotTest do
     params = %{
       root: dir,
       edits: for(name <- ~w(a b), do: %{file: "#{name}/lib/e.ex", old: "a, do: 1", new: "a, do: 2"}),
-      then: "compile",
-      timeout: 4_000
+      then: "check",
+      timeout: 20_000
     }
 
     assert {:ok, reply} = Verbs.call(Verbs.Edit, params)
@@ -174,7 +221,7 @@ defmodule Menard.RunSlotTest do
                do: String.to_integer(secs)
              )
 
-    assert first <= 4 and second < first
+    assert first <= 20 and second < first
     assert [%{queued: true}, %{queued: true}] = reply.run
     assert File.read!(Path.join(dir, "b/lib/e.ex")) =~ "a, do: 2"
   end
@@ -201,8 +248,10 @@ defmodule Menard.RunSlotTest do
       project = Path.join(dir, "p")
       File.mkdir_p!(project)
       Host.mix_project(project, :pooled)
+      File.mkdir_p!(Path.join(project, "test"))
+      File.write!(Path.join(project, "test/test_helper.exs"), "ExUnit.start()\n")
 
-      reply = Menard.Run.result(project, "compile", [])
+      reply = Menard.Run.result(project, "test", [])
       Task.await(holder, 10_000)
 
       assert reply.ok
