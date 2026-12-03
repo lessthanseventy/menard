@@ -396,6 +396,23 @@ defmodule Menard.RunZigTest do
       assert %{ok: false, failures: [%{message: "the build's tests do not include src/beyond.zig" <> _}]} =
                Menard.Run.result(zig, "test", ["src/beyond.zig"])
 
+      # a module whose tests run under another step is no root of the test step
+      File.write!(Path.join(zig, "src/mock.zig"), ~s|test {\n    _ = @import("mocked.zig");\n}\n|)
+
+      File.write!(
+        Path.join(zig, "src/mocked.zig"),
+        ~s|const n = @import("native");\ntest "menard mocked" {\n    _ = n;\n}\n|
+      )
+
+      File.write!(
+        build,
+        File.read!(build) <>
+          ~s|\npub fn mockStep(b: *std.Build) void {\n    const m = b.createModule(.{ .root_source_file = b.path("src/mock.zig") });\n    const s = b.step("mock", "mock");\n    s.dependOn(\&b.addRunArtifact(b.addTest(.{ .root_module = m })).step);\n}\n|
+      )
+
+      assert %{ok: false, failures: [%{message: "the build's tests do not include src/mocked.zig" <> _}]} =
+               Menard.Run.result(zig, "test", ["src/mocked.zig"])
+
       # same basename, other folder: reach.zig's own folder is not ui/'s
       File.mkdir_p!(Path.join(zig, "src/ui"))
 

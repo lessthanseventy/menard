@@ -7,6 +7,7 @@ defmodule Menard.Run.Zig do
   """
 
   alias Menard.Run.Output
+  alias Menard.Run.Zig.Roots
 
   @steps %{"test" => ~w(test), "compile" => [], "check" => ~w(install test)}
 
@@ -653,8 +654,7 @@ defmodule Menard.Run.Zig do
          ), []}
 
       true ->
-        reply = result(run, "test", Enum.map(names, &"-Dtest-filter=#{&1}"))
-        {if(reply.ok and not Map.has_key?(reply, :tests), do: Map.put(reply, :cached, true), else: reply), []}
+        {run |> result("test", Enum.map(names, &"-Dtest-filter=#{&1}")) |> counted(file), []}
     end
   end
 
@@ -670,12 +670,10 @@ defmodule Menard.Run.Zig do
   # or a `test` block reaches it through imports from test blocks alone: an import from runtime code
   # puts none of its tests under a filter. Paths are full, so a same-named file elsewhere is another.
   defp test_reached?(dir, file) do
-    roots =
-      ~r/root_source_file\s*=\s*b\.path\("([^"]+\.zig)"\)/
-      |> Regex.scan(File.read!(Path.join(dir, "build.zig")), capture: :all_but_first)
-      |> Enum.map(fn [root] -> resolve(dir, "", root) end)
-
-    file in walk_tests(dir, roots, MapSet.new())
+    case Roots.of(File.read!(Path.join(dir, "build.zig"))) do
+      {:ok, roots} -> file in walk_tests(dir, Enum.map(roots, &resolve(dir, "", &1)), MapSet.new())
+      :error -> false
+    end
   end
 
   defp walk_tests(_dir, [], seen), do: seen
@@ -715,6 +713,18 @@ defmodule Menard.Run.Zig do
   defp block_body(<<"}", _::binary>>, 1, acc), do: acc
   defp block_body(<<"}", rest::binary>>, depth, acc), do: block_body(rest, depth - 1, acc <> "}")
   defp block_body(<<char, rest::binary>>, depth, acc), do: block_body(rest, depth, <<acc::binary, char>>)
+
+  # a green run with no test count is a cached pass only when zig said so; else nothing ran
+  defp counted(%{ok: true} = reply, file) when not is_map_key(reply, :tests) do
+    if String.contains?(Map.get(reply, :tail, ""), "cached pass"),
+      do: Map.put(reply, :cached, true),
+      else:
+        refused(
+          "zig ran no test of #{file}: the filter matched nothing, so the build's tests do not include it"
+        )
+  end
+
+  defp counted(reply, _file), do: reply
 
   defp refused(message),
     do: %{ok: false, exit: 1, failures: [%{kind: "build", message: message}], tests: 0, failed: 0}
