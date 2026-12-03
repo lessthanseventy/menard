@@ -40,21 +40,16 @@ defmodule Menard.RunProgressTest do
     notice |> File.read!() |> String.split("\n", trim: true) |> Enum.map(&JSON.decode!/1)
   end
 
-  test "an e2e run writes a progress line per step as it finishes, a failure with its screen", %{
+  test "an e2e run writes a progress line per step as it finishes; the failure's screen is in the result", %{
     dir: dir,
     notice: notice
   } do
     e2e_task(dir, @three)
-    assert %{ok: false} = Run.result(dir, "e2e", [])
+    assert %{ok: false, failures: [%{screen: "its screen"}]} = Run.result(dir, "e2e", [])
 
     assert [
              %{"progress" => true, "unit" => "first step", "result" => "ok", "done" => 1},
-             %{
-               "unit" => "second step",
-               "result" => "failed",
-               "done" => 2,
-               "failure" => %{"screen" => "its screen"}
-             },
+             %{"unit" => "second step", "result" => "failed", "done" => 2},
              %{"unit" => "third step", "result" => "ok", "done" => 3, "elapsed_s" => _}
            ] = lines(notice)
   end
@@ -102,7 +97,38 @@ defmodule Menard.RunProgressTest do
       })
     )
 
-    assert %{running: false} = Progress.status(93)
+    assert %{state: "dead", last: "a", quiet_s: _} = Progress.status(93)
+  end
+
+  test "a test stage says how many tests it has run, counted from ExUnit's dots", %{notice: notice} do
+    pid = Progress.start(run_id: 94, tick: 0)
+    Progress.lines(pid, ["-> Running mix test"])
+    Progress.lines(pid, [], "....F.")
+    Progress.lines(pid, ["a log line"], "..\n")
+    Progress.lines(pid, [], "..text then dots that are not tests...")
+
+    assert %{state: "running", running_unit: "test", running_for_s: _, tests: 8, tests_failed: 1} =
+             Progress.status(94)
+
+    assert [%{"unit" => "test", "result" => "running", "tests" => 6, "failed" => 1} | _] = lines(notice)
+    Progress.finish(pid, true)
+    assert %{state: "done"} = Progress.status(94)
+  end
+
+  test "a check writes a line per alias stage in order, the failing stage last", %{dir: dir, notice: notice} do
+    File.write!(Path.join(dir, "mix.exs"), """
+    defmodule Staged.MixProject do
+      use Mix.Project
+
+      def project,
+        do: [app: :staged, version: "0.1.0", aliases: [precommit: ["cmd echo one", "cmd echo two", "cmd sh -c 'exit 1'"]]]
+    end
+    """)
+
+    assert %{ok: false} = Run.result(dir, "check", [])
+
+    staged = for %{"unit" => "cmd " <> _ = unit} = line <- lines(notice), do: {unit, line["result"]}
+    assert staged == [{"cmd echo one", "ok"}, {"cmd echo two", "ok"}, {"cmd sh -c 'exit 1'", "failed"}]
   end
 
   test "a run with no output of steps writes no progress", %{dir: dir, notice: notice} do
@@ -176,10 +202,10 @@ defmodule Menard.RunProgressTest do
         end
       end)
 
-    assert %{running: true, last: "first step", failed: [], quiet_s: quiet, elapsed_s: _} = status
+    assert %{state: "running", last: "first step", failed: [], quiet_s: quiet, elapsed_s: _} = status
     assert is_integer(quiet)
     assert %{ok: true} = Task.await(task, 30_000)
-    assert %{running: false, done: 2} = Progress.status(91)
+    assert %{state: "done", done: 2} = Progress.status(91)
     assert Progress.status(4242) == nil
   end
 end

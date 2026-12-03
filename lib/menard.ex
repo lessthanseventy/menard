@@ -629,7 +629,7 @@ defmodule Menard do
     receive do
       {:stop, from} ->
         {_offset, rest} = watched(file, watch, offset, held)
-        if rest != "", do: watch.([rest])
+        if rest != "", do: watch.([rest], "")
         send(from, :stopped)
     after
       500 -> watching(file, watch, offset, held)
@@ -644,11 +644,11 @@ defmodule Menard do
         done = Enum.reverse(done)
         # the first line of the file is the group's pid, when there is a `setsid`
         done = if offset == 0 and System.find_executable("setsid"), do: Enum.drop(done, 1), else: done
-        if watch.(done) == :halt, do: kill_group(file)
+        if watch.(done, new) == :halt, do: kill_group(file)
         {byte_size(text), rest}
 
       _ ->
-        if watch.([]) == :halt, do: kill_group(file)
+        if watch.([], "") == :halt, do: kill_group(file)
         {offset, held}
     end
   end

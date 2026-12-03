@@ -8,10 +8,13 @@ defmodule Menard.Run.Progress do
   """
 
   @trace ~r/^(->|<-) (?:Running|Ran) mix (\S.*?)(?: \(inside [\w.]+\)| in \d+ms)?$/
+  # a test stage says how many tests it has run this often, at most
+  @tick 10
 
   @doc """
   Starts the report of a run. `run_id:` names its status file, `ticket:` is whom babylon tells of
-  the first failure, `fail_fast:` has `lines/2` answer `:halt` at it.
+  the first failure, `fail_fast:` has `lines/3` answer `:halt` at it, `tick:` is the seconds between
+  the test counts a test stage says (10).
   """
   @spec start(keyword()) :: pid()
   def start(opts) do
@@ -29,8 +32,14 @@ defmodule Menard.Run.Progress do
           failed: [],
           last: nil,
           last_at: System.os_time(:second),
-          pending: nil,
           open: [],
+          running_since: nil,
+          tests: 0,
+          tests_failed: 0,
+          counted: 0,
+          tick: opts[:tick] || @tick,
+          ticked: now,
+          line_start: true,
           told: false,
           telling: nil,
           ended: false,
@@ -47,26 +56,31 @@ defmodule Menard.Run.Progress do
   def status_file(id), do: Path.join(System.tmp_dir!(), "menard-run-#{id}.progress.json")
 
   @doc "What `Menard.host_cmd/3` is given as `watch:` for `run`: nothing where the run does not report."
-  @spec watcher(map()) :: ([String.t()] -> :ok | :halt) | nil
-  def watcher(%{progress: pid}) when is_pid(pid), do: &lines(pid, &1)
+  @spec watcher(map()) :: ([String.t()], String.t() -> :ok | :halt) | nil
+  def watcher(%{progress: pid}) when is_pid(pid), do: &lines(pid, &1, &2)
   def watcher(_run), do: nil
 
-  @doc "The complete output lines the run has printed since the last call (none: it was quiet): `:halt` once a failure should end a `--fail-fast` run."
-  @spec lines(pid(), [String.t()]) :: :ok | :halt
-  def lines(pid, lines) do
+  @doc """
+  The complete output lines the run has printed since the last call (none: it was quiet), and the
+  raw text they came from, whose dots are the tests ExUnit has run: `:halt` once a failure should
+  end a `--fail-fast` run.
+  """
+  @spec lines(pid(), [String.t()], String.t()) :: :ok | :halt
+  def lines(pid, lines, raw \\ "") do
     Agent.get_and_update(pid, fn state ->
-      # an idle poll ends a failure's screen: the next line may be a long way off
-      state = if lines == [], do: close(state), else: Enum.reduce(lines, state, &line(&2, unprefixed(&1)))
+      state = counted(state, raw)
+      state = Enum.reduce(lines, state, fn l, s -> line(s, unprefixed(l)) end)
+      state = ticked(state)
       {if(state.fail_fast and state.failed != [], do: :halt, else: :ok), save(state)}
     end)
   end
 
-  @doc "Ends the report: a failure still pending is said, a mix task started and never finished is the failed one when the run was not `ok`."
+  @doc "Ends the report: a mix task started and never finished is the failed one when the run was not `ok`."
   @spec finish(pid(), boolean()) :: :ok
   def finish(pid, ok?) do
     telling =
       Agent.get_and_update(pid, fn state ->
-        state = state |> close() |> unfinished(ok?)
+        state = unfinished(state, ok?)
         {state.telling, save(%{state | ended: true})}
       end)
 
@@ -76,8 +90,11 @@ defmodule Menard.Run.Progress do
 
   @doc """
   What run `id` has done so far, from its status file: `done`, the `failed` units, `last` finished,
-  `elapsed_s`, `quiet_s` since it last finished one, and whether it is still `running`. `nil` for a
-  run that reported nothing.
+  `elapsed_s`, `quiet_s` since it last finished one, the mix task `running_unit` and `running_for_s`
+  (an e2e run has none: `last` is the step it is after), the `tests` and `tests_failed` its test
+  stage has run so far (at least: only the dots ExUnit printed on their own are counted), and its
+  `state`: `running`, `done`, or `dead` (its process is gone and it never said it ended). `nil` for
+  a run that reported nothing.
   """
   @spec status(pos_integer()) :: map() | nil
   def status(id) do
@@ -87,8 +104,11 @@ defmodule Menard.Run.Progress do
 
       %{
         run: id,
-        running: not saved["ended"] and alive?(saved["pid"]),
+        state: state(saved),
         running_unit: saved["running_unit"],
+        running_for_s: if(saved["running_since"], do: now - saved["running_since"]),
+        tests: saved["tests"],
+        tests_failed: saved["tests_failed"],
         done: saved["done"],
         failed: saved["failed"],
         last: saved["last"],
@@ -99,6 +119,9 @@ defmodule Menard.Run.Progress do
       _ -> nil
     end
   end
+
+  defp state(%{"ended" => true}), do: "done"
+  defp state(saved), do: if(alive?(saved["pid"]), do: "running", else: "dead")
 
   # a run killed outside `finish/2` leaves its file saying it is running
   # (with no `kill` to ask, the file's word stands)
@@ -112,43 +135,83 @@ defmodule Menard.Run.Progress do
   defp line(state, text) do
     cond do
       match = Regex.run(~r/^ok {2,}(\S.*)$/, text) -> state |> close() |> unit(List.last(match), "ok", nil)
-      match = Regex.run(~r/^FAIL {2,}(\S.*)$/, text) -> %{close(state) | pending: {List.last(match), []}}
-      screen = screen(state.pending, text) -> %{state | pending: screen}
-      true -> state |> close() |> trace(text)
+      # said as it is read: its screen is on the lines below, in the log and the run's result
+      match = Regex.run(~r/^FAIL {2,}(\S.*)$/, text) -> unit(state, List.last(match), "failed", nil)
+      true -> trace(state, text)
     end
-  end
-
-  defp screen({name, rows}, "      | " <> row), do: {name, [row | rows]}
-  defp screen(_pending, _text), do: nil
-
-  defp close(%{pending: nil} = state), do: state
-
-  defp close(%{pending: {name, rows}} = state) do
-    failure = %{kind: "e2e", name: name, screen: rows |> Enum.reverse() |> Enum.join("\n")}
-    unit(%{state | pending: nil}, name, "failed", failure)
   end
 
   defp trace(state, text) do
     case Regex.run(@trace, text) do
-      [_, "->", task] -> %{state | open: [task | state.open]}
+      [_, "->", task] -> opened(state, task)
       [_, "<-", task] -> finished(state, task)
       nil -> state
     end
   end
 
-  defp finished(%{open: [_task]} = state, task), do: unit(%{state | open: []}, task, "ok", nil)
+  defp opened(%{open: []} = state, task), do: %{state | open: [task], running_since: System.os_time(:second)}
+  defp opened(state, task), do: %{state | open: [task | state.open]}
+
+  defp finished(%{open: [_task]} = state, task),
+    do: unit(%{state | open: [], running_since: nil}, task, "ok", nil)
+
   defp finished(%{open: [_ | rest]} = state, _task), do: %{state | open: rest}
   defp finished(state, _task), do: state
 
   # an alias step mix started and never finished is the one that failed
   defp unfinished(%{open: open} = state, false) when open != [] do
-    unit(%{state | open: []}, List.last(open), "failed", %{
+    unit(%{state | open: [], running_since: nil}, List.last(open), "failed", %{
       kind: "step",
       message: "mix #{List.last(open)} failed"
     })
   end
 
   defp unfinished(state, _ok), do: state
+
+  # while a test stage is open, ExUnit's dots (`.` passed, `F` failed, `*` skipped) are the tests run
+  # so far: each line's leading run of them, as the output gives it
+  defp counted(%{open: open} = state, raw) when open != [] do
+    if List.last(open) =~ ~r/^test\b/ do
+      raw
+      |> String.graphemes()
+      |> Enum.reduce(state, fn
+        "\n", s -> %{s | line_start: true}
+        c, %{line_start: true} = s when c in [".", "F", "*"] -> count(s, c)
+        _c, s -> %{s | line_start: false}
+      end)
+    else
+      state
+    end
+  end
+
+  defp counted(state, _raw), do: state
+
+  defp count(state, "F"), do: %{state | tests: state.tests + 1, tests_failed: state.tests_failed + 1}
+  defp count(state, _pass), do: %{state | tests: state.tests + 1}
+
+  # the count so far, a line every `@tick` seconds a test stage has run more
+  defp ticked(%{tests: tests, counted: tests} = state), do: state
+
+  defp ticked(state) do
+    now = System.monotonic_time(:second)
+
+    if now - state.ticked < state.tick do
+      state
+    else
+      %{
+        progress: true,
+        unit: "test",
+        result: "running",
+        tests: state.tests,
+        failed: state.tests_failed,
+        elapsed_s: now - state.started
+      }
+      |> Menard.encode()
+      |> said()
+
+      %{state | ticked: now, counted: state.tests}
+    end
+  end
 
   defp unit(state, name, result, failure) do
     done = state.done + 1
@@ -196,7 +259,18 @@ defmodule Menard.Run.Progress do
   defp save(%{id: id} = state) do
     saved =
       state
-      |> Map.take([:done, :failed, :last, :started_at, :last_at, :ended, :pid])
+      |> Map.take([
+        :done,
+        :failed,
+        :last,
+        :started_at,
+        :last_at,
+        :ended,
+        :pid,
+        :running_since,
+        :tests,
+        :tests_failed
+      ])
       |> Map.put(:running_unit, List.last(state.open))
 
     File.write(status_file(id), JSON.encode!(saved))
