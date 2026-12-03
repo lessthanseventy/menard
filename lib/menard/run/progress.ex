@@ -269,7 +269,8 @@ defmodule Menard.Run.Progress do
     %{state | test_failures: [%{kind: "test", name: name, at: nil} | state.test_failures]}
   end
 
-  # ExUnit prints the failed test's file and line right under its header
+  # ExUnit prints the failed test's file and line right under its header; any other line is read
+  # as it would be without a failure waiting for its place (a `<- Ran mix test` still closes the stage)
   defp placed(%{test_failures: [failure | rest]} = state, text) do
     case Regex.run(~r/^\s+(\S+\.exs?:\d+)$/, text) do
       [_, at] ->
@@ -278,7 +279,7 @@ defmodule Menard.Run.Progress do
         state
 
       nil ->
-        state
+        trace(state, text)
     end
   end
 

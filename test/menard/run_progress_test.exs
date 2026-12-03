@@ -118,7 +118,7 @@ defmodule Menard.RunProgressTest do
   end
 
   test "a failed test is named, with its place, in a progress line as its report prints", %{notice: notice} do
-    pid = Progress.start(run_id: 194, tick: 1000)
+    pid = Progress.start(run_id: 9_000_096, tick: 1000)
     Progress.lines(pid, ["-> Running mix test"])
     Progress.lines(pid, ["", "  1) test something (SomeTest)"], "\n\n  1) test something (SomeTest)\n")
     refute Enum.any?(lines(notice), &Map.has_key?(&1, "failures"))
