@@ -114,7 +114,7 @@ defmodule Menard.Run.Queue do
         {out, code} ->
           # the run is registered: close it, or it stays open for babylon
           failure =
-            Jason.encode!(%{
+            JSON.encode!(%{
               ok: false,
               v: 1,
               failures: [
