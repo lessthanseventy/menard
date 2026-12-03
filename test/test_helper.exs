@@ -8,6 +8,15 @@ ExUnit.start(exclude: [:corpus, :expert_index], max_cases: max(div(System.schedu
 # the suite's runs stay out of the machine's job pool: they would queue behind other sessions and
 # time out, or reply with a `waited_s` the assertions do not mean (Menard.RunSlotTest opts back in)
 System.put_env("MENARD_NO_SLOT", "1")
+# the tests' mise runs read no tool list of the machine: a tool of ~/.config/mise/config.toml being
+# installed by another session (mise waits on its lock) held tests that run mise in a tmp dir
+# (MISE_GLOBAL_CONFIG_FILE alone leaves that file read as a non-global config, with a warning)
+empty_mise = Path.join(System.tmp_dir!(), "menard-test-mise-#{System.pid()}")
+File.mkdir_p!(empty_mise)
+File.write!(Path.join(empty_mise, "config.toml"), "")
+System.put_env("MISE_CONFIG_DIR", empty_mise)
+System.put_env("MISE_GLOBAL_CONFIG_FILE", Path.join(empty_mise, "config.toml"))
+ExUnit.after_suite(fn _ -> File.rm_rf(empty_mise) end)
 # --flaky's loaded runs and the judge's loaded attempt spin a busy loop per core: in the suite, one
 System.put_env("MENARD_LOAD_CAP", "1")
 System.put_env("ERL_FLAGS", String.trim("+S 4 " <> (System.get_env("ERL_FLAGS") || "")))
