@@ -742,9 +742,9 @@ defmodule Menard.Run.Zig do
   # a name the build's filter could not carry (a comma split it) ran no test, and a bare ok hid it
   defp counted(%{ok: true, tests: ran}, file, named) when ran < named do
     refused(
-      "#{file} names #{named} tests and the build ran #{ran}: a test name the build's test-filter did not match, " <>
-        "such as one with a comma in it, ran nothing and its failure would be missed. " <>
-        "Run the whole suite (`run test` with no file), or fix the filter in build.zig"
+      "#{file} names #{named} tests and the build ran #{ran}: a test named in the file did not run, so its failure would be missed " <>
+        "(one cause: a name the build's test-filter does not carry, such as one with a comma). " <>
+        "Run the whole suite (`run test` with no file)"
     )
   end
 
