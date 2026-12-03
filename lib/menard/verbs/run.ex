@@ -77,8 +77,7 @@ defmodule Menard.Verbs.Run do
         {:args, {:list, :string}, []},
         {:dir, :string, []},
         {:committed, :boolean, []},
-        {:wait, :boolean, []},
-        {:run_id, :integer, []}
+        {:wait, :boolean, []}
       ]
     }
   end

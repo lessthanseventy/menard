@@ -53,6 +53,33 @@ defmodule Menard.RunQueueTest do
     File.chmod!(path, 0o755)
   end
 
+  test "a child that dies after progress lines, with no result of its own, is not given a progress line as its result",
+       %{tmp_dir: dir, calls: calls} do
+    log = Path.join(dir, "child.log")
+    result = log <> ".result.json"
+    progress = ~S({"progress":true,"unit":"first step","result":"ok","done":1,"elapsed_s":1})
+
+    {_, 0} =
+      System.cmd("sh", [
+        "-c",
+        Queue.script(),
+        "sh",
+        log,
+        result,
+        "77",
+        "5",
+        "sh",
+        "-c",
+        "echo '#{progress}'; exit 1"
+      ])
+
+    assert %{"ok" => false, "failures" => [%{"message" => message}]} =
+             result |> File.read!() |> JSON.decode!()
+
+    assert message =~ "gave no result"
+    assert File.read!(calls) =~ "gave no result"
+  end
+
   defp await(file) do
     Enum.find_value(1..1_200, fn _ ->
       case File.read(file) do

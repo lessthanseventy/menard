@@ -19,12 +19,16 @@ defmodule Menard.Run.Queue do
   log=$1 result=$2 ticket=$3 run=$4; shift 4
   exec </dev/null >"$log" 2>&1
   "$@"; code=$?
-  grep '^{' "$log" | tail -n 1 >"$result"
+  grep '^{' "$log" | grep -v '^{"progress":true' | tail -n 1 >"$result"
   if [ ! -s "$result" ]; then
     printf '{"ok":false,"v":1,"failures":[{"kind":"error","message":"the run ended with exit %s and gave no result; its output is %s"}]}\n' "$code" "$log" >"$result"
   fi
   babylon run-queue done "$ticket" "$run" "$(cat "$result")"
   """
+
+  @doc false
+  @spec script() :: String.t()
+  def script, do: @script
 
   @doc "The verbs that are long enough to queue."
   @spec long?(String.t()) :: boolean()

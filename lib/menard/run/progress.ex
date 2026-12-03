@@ -32,7 +32,9 @@ defmodule Menard.Run.Progress do
           pending: nil,
           open: [],
           told: false,
-          ended: false
+          telling: nil,
+          ended: false,
+          pid: System.pid()
         }
         |> save()
       end)
@@ -58,12 +60,14 @@ defmodule Menard.Run.Progress do
   @doc "Ends the report: a failure still pending is said, a mix task started and never finished is the failed one when the run was not `ok`."
   @spec finish(pid(), boolean()) :: :ok
   def finish(pid, ok?) do
-    Agent.update(pid, fn state ->
-      state = state |> close() |> unfinished(ok?)
-      save(%{state | ended: true})
-    end)
+    telling =
+      Agent.get_and_update(pid, fn state ->
+        state = state |> close() |> unfinished(ok?)
+        {state.telling, save(%{state | ended: true})}
+      end)
 
     Agent.stop(pid)
+    await(telling)
   end
 
   @doc """
@@ -79,7 +83,8 @@ defmodule Menard.Run.Progress do
 
       %{
         run: id,
-        running: not saved["ended"],
+        running: not saved["ended"] and alive?(saved["pid"]),
+        running_unit: saved["running_unit"],
         done: saved["done"],
         failed: saved["failed"],
         last: saved["last"],
@@ -90,6 +95,9 @@ defmodule Menard.Run.Progress do
       _ -> nil
     end
   end
+
+  # a run killed outside `finish/2` leaves its file saying it is running
+  defp alive?(pid), do: match?({_, 0}, System.cmd("kill", ["-0", to_string(pid)], stderr_to_stdout: true))
 
   defp line(state, text) do
     cond do
@@ -160,13 +168,17 @@ defmodule Menard.Run.Progress do
 
   # babylon may not have the call yet: its answer is not the run's
   defp told(%{id: id, ticket: ticket} = state, line) when id != nil and ticket != nil do
-    if System.find_executable("babylon") do
-      System.cmd("babylon", ["run-queue", "failed", to_string(ticket), to_string(id), line],
-        stderr_to_stdout: true
-      )
-    end
+    telling =
+      if babylon = System.find_executable("babylon") do
+        call = ["run-queue", "failed", to_string(ticket), to_string(id), line]
 
-    %{state | told: true}
+        {exe, argv} =
+          if t = System.find_executable("timeout"), do: {t, ["10", babylon | call]}, else: {babylon, call}
+
+        spawn(fn -> System.cmd(exe, argv, stderr_to_stdout: true) end)
+      end
+
+    %{state | told: true, telling: telling}
   end
 
   defp told(state, _line), do: %{state | told: true}
@@ -174,7 +186,11 @@ defmodule Menard.Run.Progress do
   defp save(%{id: nil} = state), do: state
 
   defp save(%{id: id} = state) do
-    saved = Map.take(state, [:done, :failed, :last, :started_at, :last_at, :ended])
+    saved =
+      state
+      |> Map.take([:done, :failed, :last, :started_at, :last_at, :ended, :pid])
+      |> Map.put(:running_unit, List.last(state.open))
+
     File.write(file(id), JSON.encode!(saved))
     state
   end
@@ -182,4 +198,18 @@ defmodule Menard.Run.Progress do
   defp file(id), do: Path.join(System.tmp_dir!(), "menard-run-#{id}.progress.json")
 
   defp unprefixed(line), do: Regex.replace(~r/^\[[\w:.-]+\] /, line, "")
+
+  # the call to babylon is its own process, so its answer never holds the run; the run waits for it
+  # at the end, a little, so that the call is made before the run's own result is
+  defp await(nil), do: :ok
+
+  defp await(telling) do
+    ref = Process.monitor(telling)
+
+    receive do
+      {:DOWN, ^ref, :process, _, _} -> :ok
+    after
+      15_000 -> :ok
+    end
+  end
 end

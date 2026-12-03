@@ -59,6 +59,52 @@ defmodule Menard.RunProgressTest do
            ] = lines(notice)
   end
 
+  test "check's mix tasks are units: one finished at the top is a line, one never finished is the failure", %{
+    notice: notice
+  } do
+    pid = Progress.start(run_id: 92)
+
+    Progress.lines(pid, [
+      "-> Running mix format --check-formatted",
+      "<- Ran mix format --check-formatted in 40ms",
+      "-> Running mix compile --warnings-as-errors",
+      "-> Running mix deps.loadpaths (inside App)",
+      "<- Ran mix deps.loadpaths in 2ms (inside App)",
+      "-> Running mix test"
+    ])
+
+    assert %{running_unit: "compile --warnings-as-errors", last: "format --check-formatted", done: 1} =
+             Progress.status(92)
+
+    Progress.finish(pid, false)
+
+    assert [
+             %{"unit" => "format --check-formatted", "result" => "ok", "done" => 1},
+             %{
+               "unit" => "compile --warnings-as-errors",
+               "result" => "failed",
+               "failure" => %{"kind" => "step"}
+             }
+           ] = lines(notice)
+  end
+
+  test "a run whose process is gone is not running, whatever its file says", %{notice: _notice} do
+    File.write!(
+      Path.join(System.tmp_dir!(), "menard-run-93.progress.json"),
+      JSON.encode!(%{
+        done: 1,
+        failed: [],
+        last: "a",
+        started_at: 1,
+        last_at: 1,
+        ended: false,
+        pid: "999999999"
+      })
+    )
+
+    assert %{running: false} = Progress.status(93)
+  end
+
   test "a run with no output of steps writes no progress", %{dir: dir, notice: notice} do
     e2e_task(dir, "echo nothing to see")
     assert %{ok: true} = Run.result(dir, "e2e", [])
