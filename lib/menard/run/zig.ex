@@ -36,10 +36,10 @@ defmodule Menard.Run.Zig do
   Runs `fun`, a zig build in `dir`, as every zig run goes: what earlier runs left behind reaped
   first, and a wait on a lock that would never end, ended (`watch_locks/3`).
   """
-  @spec watched(String.t(), (-> result)) :: {result, [map()]} when result: term()
-  def watched(dir, fun) do
+  @spec watched(String.t(), (-> result), pos_integer() | nil) :: {result, [map()]} when result: term()
+  def watched(dir, fun, stuck_ms \\ nil) do
     reap()
-    watch_locks(dir, fun, @stuck_ms)
+    watch_locks(dir, fun, stuck_ms || @stuck_ms)
   end
 
   @doc """

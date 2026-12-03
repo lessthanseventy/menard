@@ -49,6 +49,7 @@ defmodule Menard.Run do
       dir: dir,
       log: log,
       slot: not focused?(verb, args),
+      stuck_ms: opts[:stuck_ms],
       deadline: if(ms = opts[:timeout], do: System.monotonic_time(:millisecond) + ms),
       progress:
         cond do

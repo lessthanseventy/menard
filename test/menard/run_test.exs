@@ -426,7 +426,7 @@ defmodule Menard.RunTest do
       mise_task(dir, "test", ~s(sleep 1; flock "#{lock}" true))
 
       assert %{ok: false, ran: "mise run test", failures: [%{kind: "lock", message: message}]} =
-               Menard.Run.result(dir, "test", [])
+               Menard.Run.result(dir, "test", [], stuck_ms: 1_000)
 
       assert message =~ "held by pid #{pid}"
       System.cmd("pkill", ["-P", "#{pid}"])

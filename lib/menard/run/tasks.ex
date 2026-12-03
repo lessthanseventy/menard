@@ -59,7 +59,7 @@ defmodule Menard.Run.Tasks do
         )
       end
 
-      {{out, status}, stuck} = if zig?(dir), do: Zig.watched(dir, cmd), else: {cmd.(), []}
+      {{out, status}, stuck} = if zig?(dir), do: Zig.watched(dir, cmd, run[:stuck_ms]), else: {cmd.(), []}
 
       File.write!(run.log, "$ mise run #{Enum.join([verb | args], " ")}\n#{out}\n", [:append])
       out = String.replace(out, ~r/\e\[[0-9;]*m/, "")
