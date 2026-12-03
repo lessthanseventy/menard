@@ -82,9 +82,11 @@ defmodule Menard.Run.Zig do
   `test` on named `.zig` files: `zig test FILE` for each (a `:LINE` suffix dropped), the rest of
   `args` passed on, and the counts and failures summed into one reply. A file that imports a
   module the build defines (itself or through a file it imports) can't be `zig test`ed: where
-  `build.zig` takes a test filter its tests run through the build's test step, filtered to the
-  names of the file's `test "…"` blocks (a filter matches by substring, so another file's test
-  of a like name runs too); where it doesn't, the reply refuses at once and names the command.
+  `build.zig` takes a test filter and a `test` block of another file imports it, its tests run
+  through the build's test step, filtered to the names of its `test "…"` and `test name` blocks
+  (a filter matches by substring, so another file's test of a like name runs too, and `tests` is
+  the build's count; a pass zig cached says `cached: true` with no count). Anywhere else the reply
+  refuses at once and names the command to run.
   """
   @spec test_files(map(), [String.t()], [String.t()]) :: map()
   def test_files(run, files, args) do
@@ -108,7 +110,10 @@ defmodule Menard.Run.Zig do
           into: %{},
           do: {key, replies |> Enum.map(&Map.get(&1, key, 0)) |> Enum.sum()}
 
-    Map.merge(counts, %{
+    cached = if Enum.any?(replies, &Map.get(&1, :cached)), do: %{cached: true}, else: %{}
+
+    Map.merge(counts, cached)
+    |> Map.merge(%{
       ok: Enum.all?(replies, & &1.ok) and stuck == [],
       exit: replies |> Enum.map(& &1.exit) |> Enum.max(fn -> 0 end),
       failures: failures,
@@ -641,62 +646,51 @@ defmodule Menard.Run.Zig do
            "#{file} imports the build's modules and has no named `test \"…\"` to filter by: run the whole suite (`run test` with no file)"
          ), []}
 
-      not imported?(dir, file) ->
+      not test_imported?(dir, file) ->
         {refused(
-           "the build's tests do not include #{file}: no file of the project imports it. " <>
-             "Import it from a file the build's test step compiles, or run the whole suite (`run test` with no file)"
-         ), []}
-
-      ambiguous?(dir, file, names) ->
-        {refused(
-           "a filter matches by substring and another file of the project has a test whose name contains one of #{file}'s, " <>
-             "so its tests can't be told apart in the build's count: run the whole suite (`run test` with no file)"
+           "the build's tests do not include #{file}: no `test` block of another file imports it. " <>
+             "Import it from a test block the build's test step compiles, or run the whole suite (`run test` with no file)"
          ), []}
 
       true ->
         reply = result(run, "test", Enum.map(names, &"-Dtest-filter=#{&1}"))
-        {reached(run, reply, file, names), []}
+        {if(reply.ok and not Map.has_key?(reply, :tests), do: Map.put(reply, :cached, true), else: reply), []}
     end
   end
 
-  defp ambiguous?(dir, file, names) do
-    dir
-    |> project_files()
-    |> Enum.reject(&(&1 == file))
-    |> Enum.flat_map(&test_names(Path.join(dir, &1)))
-    |> Enum.any?(fn other -> Enum.any?(names, &String.contains?(other, &1)) end)
-  end
-
-  # the build's test roots are not known without running it: a file nothing imports is surely out of them
-  defp imported?(dir, file) do
+  # The build's test roots are not known without running it. A file is taken as reached when another
+  # file's `test` block imports it: only what a test block pulls in is analysed under a filter, so
+  # an import from runtime code puts none of the file's tests into the build's test step.
+  defp test_imported?(dir, file) do
     Enum.any?(project_files(dir) -- [file], fn other ->
-      ~r/@import\("([^"]+\.zig)"\)/
-      |> Regex.scan(File.read!(Path.join(dir, other)), capture: :all_but_first)
-      |> Enum.any?(fn [import] -> Path.basename(import) == Path.basename(file) end)
+      other
+      |> then(&Path.join(dir, &1))
+      |> File.read!()
+      |> test_bodies()
+      |> Enum.any?(&imports?(&1, file))
     end)
   end
 
-  # A filter only runs the tests the build's test roots reach, and never drops an unnamed test, so
-  # the build's count holds tests that are not this file's. A filter matching nothing counts those
-  # alone: what is over that is this file's (`ambiguous?/3` ruled out another file's of a like name).
-  defp reached(run, %{ok: true} = reply, file, names) do
-    baseline =
-      result(run, "test", ["-Dtest-filter=menard-matches-no-test-#{System.unique_integer([:positive])}"])
-
-    own = reply.tests - Map.get(baseline, :tests, 0)
-
-    if baseline.ok and own >= length(names) do
-      %{reply | tests: own}
-    else
-      message =
-        "the build's tests do not include #{file}: #{max(own, 0)} of its #{length(names)} named tests ran. " <>
-          "Import it from a file the build's test step compiles, or run the whole suite (`run test` with no file)"
-
-      %{reply | ok: false, exit: 1, failures: [%{kind: "build", message: message}]}
-    end
+  defp imports?(body, file) do
+    ~r/@import\("([^"]+\.zig)"\)/
+    |> Regex.scan(body, capture: :all_but_first)
+    |> Enum.any?(fn [import] -> Path.basename(import) == Path.basename(file) end)
   end
 
-  defp reached(_run, reply, _file, _names), do: reply
+  defp test_bodies(source) do
+    ~r/^\s*test\b[^{\n]*\{/m
+    |> Regex.scan(source, return: :index)
+    |> Enum.map(fn [{start, len}] ->
+      from = start + len
+      block_body(binary_part(source, from, byte_size(source) - from), 1, "")
+    end)
+  end
+
+  defp block_body("", _depth, acc), do: acc
+  defp block_body(<<"{", rest::binary>>, depth, acc), do: block_body(rest, depth + 1, acc <> "{")
+  defp block_body(<<"}", _::binary>>, 1, acc), do: acc
+  defp block_body(<<"}", rest::binary>>, depth, acc), do: block_body(rest, depth - 1, acc <> "}")
+  defp block_body(<<char, rest::binary>>, depth, acc), do: block_body(rest, depth, <<acc::binary, char>>)
 
   defp refused(message),
     do: %{ok: false, exit: 1, failures: [%{kind: "build", message: message}], tests: 0, failed: 0}
@@ -730,11 +724,15 @@ defmodule Menard.Run.Zig do
     end)
   end
 
+  # `test "name"` blocks and decltests (`test ident`, named after what they test)
   defp test_names(path) do
-    ~r/^\s*test\s+"((?:[^"\\]|\\.)*)"/m
+    ~r/^\s*test\s+(?:"((?:[^"\\]|\\.)*)"|([A-Za-z_][\w.]*))\s*\{/m
     |> Regex.scan(File.read!(path), capture: :all_but_first)
-    |> List.flatten()
-    |> Enum.map(&String.replace(&1, ~r/\\(.)/, "\\1"))
+    |> Enum.map(fn
+      [name] -> String.replace(name, ~r/\\(.)/, "\\1")
+      [name, ""] -> String.replace(name, ~r/\\(.)/, "\\1")
+      ["", ident] -> ident
+    end)
     |> Enum.uniq()
   end
 

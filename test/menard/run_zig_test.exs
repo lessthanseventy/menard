@@ -351,17 +351,21 @@ defmodule Menard.RunZigTest do
 
       File.write!(
         Path.join(zig, "src/reach.zig"),
-        ~s|const n = @import("native");\ntest "menard reach one" {\n    _ = n;\n}\ntest "menard reach two" {}\n|
+        ~s|const n = @import("native");\ntest "menard reach one" {\n    _ = n;\n}\ntest "menard reach two" {}\npub fn reachDecl() void {}\ntest reachDecl {}\n|
       )
 
       assert %{
                ok: true,
-               tests: 2,
-               ran: "zig build test -Dtest-filter=menard reach one -Dtest-filter=menard reach two"
-             } =
-               Menard.Run.result(zig, "test", ["src/reach.zig"])
+               ran:
+                 "zig build test -Dtest-filter=menard reach one -Dtest-filter=menard reach two -Dtest-filter=reachDecl"
+             } = first = Menard.Run.result(zig, "test", ["src/reach.zig"])
 
-      # a file no test root imports: its names match nothing, and that is not a pass
+      refute Map.has_key?(first, :cached)
+
+      # run again with nothing changed: zig's cache says no count, and the answer is ok, cached
+      assert %{ok: true, cached: true} = Menard.Run.result(zig, "test", ["src/reach.zig"])
+
+      # no test block imports it
       File.write!(
         Path.join(zig, "src/orphan.zig"),
         ~s|const n = @import("native");\ntest "menard orphan" {\n    _ = n;\n}\n|
@@ -370,8 +374,7 @@ defmodule Menard.RunZigTest do
       assert %{ok: false, failures: [%{message: "the build's tests do not include src/orphan.zig" <> _}]} =
                Menard.Run.result(zig, "test", ["src/orphan.zig"])
 
-      # imported, but from runtime code and not from main.zig's test block: the unnamed test
-      # keeps the build's count above zero, and still none of this file's tests ran
+      # imported from runtime code only, beside main.zig's unnamed test: refused all the same
       File.write!(
         Path.join(zig, "src/late.zig"),
         ~s|const n = @import("native");\ntest "menard late" {\n    _ = n;\n}\n|
@@ -379,22 +382,8 @@ defmodule Menard.RunZigTest do
 
       File.write!(main, File.read!(main) <> ~s|\npub const late = @import("late.zig");\n|)
 
-      assert %{
-               ok: false,
-               failures: [%{message: "the build's tests do not include src/late.zig: 0 of its 1" <> _}]
-             } =
+      assert %{ok: false, failures: [%{message: "the build's tests do not include src/late.zig" <> _}]} =
                Menard.Run.result(zig, "test", ["src/late.zig"])
-
-      # another file's test name contains this one's: the counts can't be told apart
-      File.write!(
-        Path.join(zig, "src/dup.zig"),
-        ~s|const n = @import("native");\ntest "menard reach" {\n    _ = n;\n}\n|
-      )
-
-      File.write!(main, File.read!(main) <> ~s|\npub const dup = @import("dup.zig");\n|)
-
-      assert %{ok: false, failures: [%{message: "a filter matches by substring" <> _}]} =
-               Menard.Run.result(zig, "test", ["src/dup.zig"])
 
       assert %{ok: false, failures: [%{message: flags}]} =
                Menard.Run.result(zig, "test", ["src/reach.zig", "-O", "ReleaseFast"])
