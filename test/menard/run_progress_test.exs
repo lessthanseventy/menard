@@ -57,7 +57,7 @@ defmodule Menard.RunProgressTest do
   test "check's mix tasks are units: one finished at the top is a line, one never finished is the failure", %{
     notice: notice
   } do
-    pid = Progress.start(run_id: 92)
+    pid = Progress.start(run_id: 9_000_092)
 
     Progress.lines(pid, [
       "-> Running mix format --check-formatted",
@@ -69,7 +69,7 @@ defmodule Menard.RunProgressTest do
     ])
 
     assert %{running_unit: "compile --warnings-as-errors", last: "format --check-formatted", done: 1} =
-             Progress.status(92)
+             Progress.status(9_000_092)
 
     Progress.finish(pid, false)
 
@@ -85,7 +85,7 @@ defmodule Menard.RunProgressTest do
 
   test "a run whose process is gone is not running, whatever its file says", %{notice: _notice} do
     File.write!(
-      Progress.status_file(93),
+      Progress.status_file(9_000_093),
       JSON.encode!(%{
         done: 1,
         failed: [],
@@ -97,11 +97,11 @@ defmodule Menard.RunProgressTest do
       })
     )
 
-    assert %{state: "dead", last: "a", quiet_s: _} = Progress.status(93)
+    assert %{state: "dead", last: "a", quiet_s: _} = Progress.status(9_000_093)
   end
 
   test "a test stage says how many tests it has run, counted from ExUnit's dots", %{notice: notice} do
-    pid = Progress.start(run_id: 94, tick: 0)
+    pid = Progress.start(run_id: 9_000_094, tick: 0)
     Progress.lines(pid, ["-> Running mix test"])
     Progress.lines(pid, [], "....")
     report = "\n\n  1) test something (SomeTest)\n     boom\n"
@@ -110,20 +110,20 @@ defmodule Menard.RunProgressTest do
     Progress.lines(pid, [], "text then dots that are not tests...")
 
     assert %{state: "running", running_unit: "test", running_for_s: _, tests: 8, tests_failed: 1} =
-             Progress.status(94)
+             Progress.status(9_000_094)
 
     assert Enum.any?(lines(notice), &match?(%{"result" => "running", "tests" => 5, "failed" => 1}, &1))
     Progress.finish(pid, true)
-    assert %{state: "done"} = Progress.status(94)
+    assert %{state: "done"} = Progress.status(9_000_094)
   end
 
   test "a compile says its slot wait, its phase and its first error as they print", %{notice: notice} do
-    pid = Progress.start(run_id: 95, phases: true)
+    pid = Progress.start(run_id: 9_000_095, phases: true)
     Progress.lines(pid, ["job-slot: all 4 slots busy, waiting"])
-    assert %{state: "running", phase: "waiting for a slot", phase_for_s: _} = Progress.status(95)
+    assert %{state: "running", phase: "waiting for a slot", phase_for_s: _} = Progress.status(9_000_095)
 
     Progress.lines(pid, ["job-slot: got slot 2 after 7s", "==> dep_a", "Compiling 3 files (.ex)"])
-    assert %{phase: "compiling 3 files", waited_s: 7} = Progress.status(95)
+    assert %{phase: "compiling 3 files", waited_s: 7} = Progress.status(9_000_095)
 
     Progress.lines(pid, ["warning: unused variable x", "  lib/a.ex:3", "error: second one"])
     Progress.finish(pid, false)
@@ -133,7 +133,7 @@ defmodule Menard.RunProgressTest do
     assert Enum.any?(sent, &match?(%{"phase" => "compiling dep_a"}, &1))
     assert [first] = Enum.filter(sent, &Map.has_key?(&1, "error"))
     assert first["error"] == "warning: unused variable x"
-    assert %{state: "done"} = Progress.status(95)
+    assert %{state: "done"} = Progress.status(9_000_095)
   end
 
   test "a compile's first error is a line that says `error:` or `warning:`, indented or not", %{
@@ -199,15 +199,15 @@ defmodule Menard.RunProgressTest do
 
     test "is told to babylon once, at the second step, and passes never", %{dir: dir, calls: calls} do
       e2e_task(dir, @three)
-      Run.result(dir, "e2e", [], run_id: 77, ticket: 5)
+      Run.result(dir, "e2e", [], run_id: 9_000_077, ticket: 5)
 
       assert [call] = calls |> File.read!() |> String.split("\n", trim: true)
-      assert call =~ ~r/^run-queue failed 5 77 \{.*second step/
+      assert call =~ ~r/^run-queue failed 5 9000077 \{.*second step/
     end
 
     test "names the run's log on the failure it tells", %{dir: dir, calls: calls} do
       e2e_task(dir, @three)
-      %{log: log} = Run.result(dir, "e2e", [], run_id: 79, ticket: 5)
+      %{log: log} = Run.result(dir, "e2e", [], run_id: 9_000_079, ticket: 5)
 
       assert [call] = calls |> File.read!() |> String.split("\n", trim: true)
       assert call =~ ~s("log":#{Jason.encode!(log)})
@@ -215,7 +215,7 @@ defmodule Menard.RunProgressTest do
 
     test "a run with no failure tells babylon nothing", %{dir: dir, calls: calls} do
       e2e_task(dir, "echo 'ok    only step'")
-      Run.result(dir, "e2e", [], run_id: 78, ticket: 5)
+      Run.result(dir, "e2e", [], run_id: 9_000_078, ticket: 5)
       refute File.exists?(calls)
     end
   end
@@ -245,13 +245,13 @@ defmodule Menard.RunProgressTest do
     echo "ok    second step"
     """)
 
-    task = Task.async(fn -> Run.result(dir, "e2e", [], run_id: 91) end)
+    task = Task.async(fn -> Run.result(dir, "e2e", [], run_id: 9_000_091) end)
 
     status =
       Enum.find_value(1..40, fn _ ->
         Process.sleep(250)
 
-        case Progress.status(91) do
+        case Progress.status(9_000_091) do
           %{done: 1} = s -> s
           _ -> nil
         end
@@ -260,7 +260,7 @@ defmodule Menard.RunProgressTest do
     assert %{state: "running", last: "first step", failed: [], quiet_s: quiet, elapsed_s: _} = status
     assert is_integer(quiet)
     assert %{ok: true} = Task.await(task, 30_000)
-    assert %{state: "done", done: 2} = Progress.status(91)
+    assert %{state: "done", done: 2} = Progress.status(9_000_091)
     assert Progress.status(4242) == nil
   end
 end
