@@ -196,7 +196,7 @@ defmodule Menard.RunHostTest do
     {ms, %{exit: 0, tests: 0}} =
       :timer.tc(fn -> Menard.Run.result(dir, "test", ["--exclude", "test"], []) end, :millisecond)
 
-    deadline = max(30_000, 3 * ms)
+    deadline = max(10_000, 3 * ms)
 
     # the bound is loose on purpose: the test itself never ends, so any answer is the kill, and the
     # room past the deadline is a loaded host's teardown, not slack in it
