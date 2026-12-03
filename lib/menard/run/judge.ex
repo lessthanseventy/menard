@@ -10,7 +10,7 @@ defmodule Menard.Run.Judge do
   @cap 10
 
   # a test that failed and passed on the run's own rerun failed too: the judge is for those first
-  @doc "Remembers the tests that failed in `reply` of `dir` (and passed again, `flaky`), for `judge/2`; a reply with none is left alone."
+  @doc "Remembers the tests that failed in `reply` of `dir` (and passed again, `flaky`), and what else it failed, for `judge/2`; a reply that failed nothing forgets the last red run."
   @spec remember(map(), String.t()) :: map()
   def remember(reply, dir) do
     failed = (reply[:failures] || []) ++ (reply[:flaky] || [])
