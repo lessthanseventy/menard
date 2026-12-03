@@ -191,7 +191,8 @@ defmodule Menard.Run.Flaky do
     %{
       ok: missed == [],
       runs: runs,
-      results: Enum.map(entries, &Map.reject(&1, fn {_k, v} -> v == nil end)),
+      steady: length(entries) - length(missed),
+      results: Enum.map(missed, &Map.reject(&1, fn {_k, v} -> v == nil end)),
       failures: Enum.map(missed, &failure/1)
     }
   end

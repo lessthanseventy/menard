@@ -41,8 +41,9 @@ defmodule Menard.RunFlakyHuntTest do
     assert %{name: "one in three", kind: "flaky", message: message} = failure
     assert message =~ "passed 4 of 6 runs"
 
+    assert %{steady: 1} = reply
+
     assert [
-             %{name: "steady", runs: 6, passes: 6},
              %{
                name: "one in three",
                runs: 6,
@@ -71,7 +72,7 @@ defmodule Menard.RunFlakyHuntTest do
       "defmodule OtherTest do\n  use ExUnit.Case\n  test \"b\", do: :ok\nend\n"
     )
 
-    assert %{ok: true, runs: 5, results: [%{name: "a", runs: 5, passes: 5}]} =
+    assert %{ok: true, runs: 5, steady: 1, results: []} =
              Run.lean(Run.result(dir, "test", ["--flaky", "--runs", "5", "test/steady_test.exs"]))
   end
 
@@ -143,7 +144,7 @@ defmodule Menard.RunFlakyHuntTest do
     git.(["add", "-A"])
     git.(["commit", "-qm", "new"])
 
-    assert %{ok: true, runs: 2, results: [%{name: "new", runs: 2, passes: 2}]} =
+    assert %{ok: true, runs: 2, steady: 1, results: []} =
              Run.lean(Run.result(dir, "test", ["--flaky", "--changed", "--runs", "2"]))
 
     git.(["checkout", "-q", "main"])

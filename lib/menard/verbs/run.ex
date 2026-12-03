@@ -76,9 +76,10 @@ defmodule Menard.Verbs.Run do
 
       `test --flaky FILES` (or `--flaky --changed`: the test files this branch changed against main)
       runs each ExUnit test file 20 times (`--runs N`), every run with its own seed and so its own
-      order, alone or beside the suite's neighbours, a quarter of them under load. `results` has each
-      test's `runs` and `passes`; one that missed any is a `flaky` failure with the `seed`, order and
-      load of its first miss and its message. A zig or shell file is refused by name. It queues, as
+      order, alone or beside the suite's neighbours, a quarter of them under load. `steady` counts the
+      tests that passed every run; `results` has each one that missed any, with its `runs` and
+      `passes`, and it is a `flaky` failure with the `seed`, order and load of its first miss and
+      its message. A zig or shell file is refused by name. It queues, as
       `check` does.
 
       Every reply's `v` is the version of this shape; its `dir` is where it ran, from the
