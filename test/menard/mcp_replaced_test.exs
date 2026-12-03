@@ -182,7 +182,11 @@ defmodule Menard.MCPReplacedTest do
   end
 
   # Each version of a plugin installs to a directory of its own beside the last, and the last stays
-  test "a server whose plugin is updated answers its next call from the new version", %{tmp_dir: dir} do
+  # One install pair serves both: a server (the shell's `menard` is the launcher of the install the
+  # session started with, so only the session's own server knows what it runs now) takes the new
+  # install up on its next call, and `menard version` says it is behind until it has.
+  test "a server whose plugin is updated answers from the new version; `menard version` says behind until then",
+       %{tmp_dir: dir} do
     plugin = Path.join(dir, "cache/menard")
     File.mkdir_p!(plugin)
     old = Path.join(plugin, "1.0.0")
@@ -191,35 +195,6 @@ defmodule Menard.MCPReplacedTest do
     {_, 0} = System.cmd("cp", ["-a", old, new])
     mcp = Path.join(new, "lib/menard/mcp.ex")
     File.write!(mcp, String.replace(File.read!(mcp), "\\n\#{tool} takes: ", "\\n\#{tool} (2.0.0) takes: "))
-
-    config = Path.join(dir, "config")
-    installed!(config, old)
-    project = Path.join(dir, "project")
-    File.mkdir_p!(project)
-    File.write!(Path.join(project, "a.ex"), "defmodule A do\n  def one, do: 1\nend\n")
-    {port, stderr} = start!(dir, old, project, config)
-    tell(port, call(2, "outline", %{file: "a.ex"}), stderr)
-    assert answer(port, 2) =~ "def one"
-    tell(port, call(3, "outline", %{nope: 1}), stderr)
-    assert answer(port, 3) =~ "outline takes: "
-
-    installed!(config, new)
-    tell(port, call(4, "outline", %{file: "a.ex"}), stderr)
-    assert answer(port, 4) =~ "def one"
-    tell(port, call(5, "outline", %{nope: 1}), stderr)
-    assert answer(port, 5) =~ "outline (2.0.0) takes: "
-  end
-
-  # The shell's `menard` is the launcher of the install the session started with: only the
-  # session's own server knows what it runs now
-  test "menard version asks the session's server, which says it is behind until it takes the new install up",
-       %{tmp_dir: dir} do
-    plugin = Path.join(dir, "cache/menard")
-    File.mkdir_p!(plugin)
-    old = Path.join(plugin, "1.0.0")
-    File.rename!(checkout_copy!(dir), old)
-    new = Path.join(plugin, "2.0.0")
-    {_, 0} = System.cmd("cp", ["-a", old, new])
     mix = Path.join(new, "mix.exs")
     File.write!(mix, Regex.replace(~r/@version "[^"]*"/, File.read!(mix), ~s(@version "2.0.0")))
 
@@ -227,10 +202,21 @@ defmodule Menard.MCPReplacedTest do
     installed!(config, old)
     project = Path.join(dir, "project")
     File.mkdir_p!(project)
-    tmp = Path.join(dir, "tmp")
-    File.mkdir_p!(tmp)
-    session = [{"CLAUDE_CODE_SESSION_ID", "behind"}, {"TMPDIR", tmp}]
-    {port, stderr} = start!(dir, old, project, config, ["mcp", "--hooks"], session)
+    File.write!(Path.join(project, "a.ex"), "defmodule A do\n  def one, do: 1\nend\n")
+
+    outline_dir = Path.join(dir, "outline")
+    File.mkdir_p!(outline_dir)
+    {port, stderr} = start!(outline_dir, old, project, config)
+    tell(port, call(2, "outline", %{file: "a.ex"}), stderr)
+    assert answer(port, 2) =~ "def one"
+    tell(port, call(3, "outline", %{nope: 1}), stderr)
+    assert answer(port, 3) =~ "outline takes: "
+
+    hooks_dir = Path.join(dir, "hooks")
+    File.mkdir_p!(hooks_dir)
+    session = [{"CLAUDE_CODE_SESSION_ID", "behind"}, {"TMPDIR", Path.join(hooks_dir, "tmp")}]
+    File.mkdir_p!(Path.join(hooks_dir, "tmp"))
+    {hooks_port, hooks_stderr} = start!(hooks_dir, old, project, config, ["mcp", "--hooks"], session)
 
     hook = fn id ->
       call(id, "hook", %{
@@ -242,8 +228,8 @@ defmodule Menard.MCPReplacedTest do
       })
     end
 
-    tell(port, hook.(2), stderr)
-    assert answer(port, 2) =~ ~s("isError":false)
+    tell(hooks_port, hook.(2), hooks_stderr)
+    assert answer(hooks_port, 2) =~ ~s("isError":false)
 
     version = fn ->
       {out, 0} =
@@ -258,8 +244,13 @@ defmodule Menard.MCPReplacedTest do
     installed!(config, new)
     assert version.() =~ ~r/^this session's server: menard \S+ on Elixir .*, behind the installed 2\.0\.0\n$/
 
-    tell(port, hook.(3), stderr)
-    assert answer(port, 3) =~ ~s("isError":false)
+    tell(port, call(4, "outline", %{file: "a.ex"}), stderr)
+    assert answer(port, 4) =~ "def one"
+    tell(port, call(5, "outline", %{nope: 1}), stderr)
+    assert answer(port, 5) =~ "outline (2.0.0) takes: "
+
+    tell(hooks_port, hook.(3), hooks_stderr)
+    assert answer(hooks_port, 3) =~ ~s("isError":false)
     assert version.() =~ ~r/^this session's server: menard 2\.0\.0 on Elixir [^,]*\n$/
   end
 end
