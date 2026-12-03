@@ -10,6 +10,28 @@ defmodule Menard.ScriptsTest do
 
   defp refused?(command), do: Scripts.refused(command, @menard) != nil
 
+  test "a wait on a run's files is refused, and says how to wait" do
+    for command <- [
+          "until grep -q '\"ok\"' /tmp/menard-run/x.log; do sleep 5; done",
+          "while ! test -s /tmp/menard-run/a.result.json; do sleep 2; done; cat /tmp/menard-run/a.result.json",
+          "sleep 150; ls /tmp/menard-run",
+          "sleep 100 && cat /tmp/menard-run/x.log"
+        ] do
+      why = Scripts.refused(command, @menard)
+      assert why =~ "end your turn", command
+      assert why =~ "--wait", command
+    end
+
+    for command <- [
+          "ls /tmp/menard-run",
+          "cat /tmp/menard-run/x.log",
+          "until ! pgrep -f beam >/dev/null; do sleep 2; done",
+          "sleep 2"
+        ] do
+      refute refused?(command), command
+    end
+  end
+
   test "a command that runs an interpreter is refused, wherever in it" do
     for command <- [
           @edit,

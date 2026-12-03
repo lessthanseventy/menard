@@ -85,6 +85,11 @@ defmodule Menard.Scripts do
         "`#{built}` runs the build or the tests around menard, and a filter on it drops the summary. " <>
           "Run `#{menard} run compile` or `#{menard} run test`: one JSON line, read whole."
 
+      waiting?(command) ->
+        "a wait on a run's files does not run here. A run that was queued answers at once and " <>
+          "babylon types its result into this pane: end your turn, it comes here. To block until a " <>
+          "run is done, run it with `--wait`."
+
       script && not (programs?(command, root) or harmless?(command)) ->
         "#{script} does not run here. " <> node_tools() <> in_the_shell(menard)
 
@@ -380,7 +385,8 @@ defmodule Menard.Scripts do
   defp shells do
     "What is no edit is the shell's: a wait or a loop in the shell itself " <>
       "(`until ! pgrep -f X >/dev/null; do sleep 2; done`), JSON with `jq`; past that, Elixir: " <>
-      "`elixir -e '…'`, or `mix run -e '…'` for the project's own code."
+      "`elixir -e '…'`, or `mix run -e '…'` for the project's own code. A queued run's result is " <>
+      "typed into the pane when it ends: end your turn, and never poll its files."
   end
 
   defp instead(menard) do
@@ -419,5 +425,13 @@ defmodule Menard.Scripts do
   defp helped?(command, length) do
     bare = command |> binary_part(0, length) |> String.replace("2>&1", "")
     Regex.match?(~r/#{@help}\z/, bare)
+  end
+
+  # a poll of menard's run files: a loop or a sleep beside the log dir or a result file
+  defp waiting?(command) do
+    command = outside_heredocs(command)
+
+    Regex.match?(~r/menard-run|\.result\.json/, command) and
+      Regex.match?(~r/(?:^|[;&|(\s])(?:until|while|sleep)\s/, command)
   end
 end
