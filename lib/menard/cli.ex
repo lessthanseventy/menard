@@ -33,7 +33,7 @@ defmodule Menard.CLI do
     Mix.shell().info(Menard.encode(reply))
     for %{unformatted: reason} <- List.wrap(reply[:changed]), do: Mix.shell().error("menard: " <> reason)
     # a write's `then` that is red: `menard edit --then check … && git commit` committed on it
-    if Enum.any?(List.wrap(reply[:run]), &(&1[:ok] == false)), do: exit({:shutdown, 1})
+    if Enum.any?(List.wrap(reply[:run]), &match?(%{ok: false}, &1)), do: exit({:shutdown, 1})
     reply
   end
 

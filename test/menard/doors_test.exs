@@ -196,6 +196,14 @@ defmodule Menard.DoorsTest do
            end) =~ "menard: no plugin"
   end
 
+  test "a queued run's reply, whose run is a number, is printed once and does not crash the CLI" do
+    reply = %{queued: true, run: 2, notify: "babylon will type the result into this pane; end your turn"}
+
+    out = ExUnit.CaptureIO.capture_io(fn -> assert Menard.CLI.finish({:ok, reply}) == reply end)
+
+    assert JSON.decode!(out) == %{"queued" => true, "run" => 2, "notify" => reply.notify}
+  end
+
   test "every door is made from a noun, or calls the verb layer itself" do
     assert length(Noun.modules()) >= 13
     listed = for tool <- Menard.MCP.__components__(:tool), do: {tool.handler, tool.name}
