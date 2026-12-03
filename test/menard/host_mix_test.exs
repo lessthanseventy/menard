@@ -81,6 +81,11 @@ defmodule Menard.HostMixTest do
     System.cmd("kill", [pid], stderr_to_stdout: true)
   end
 
+  test "a :slot_env, even empty, is the run's environment and never an option of System.cmd", %{tmp_dir: dir} do
+    assert {"x\n", 0} = Menard.host_cmd(dir, ["sh", "-c", "echo $P"], timeout: 20_000, slot_env: [{"P", "x"}])
+    assert {"\n", 0} = Menard.host_cmd(dir, ["sh", "-c", "echo $P"], timeout: 20_000, slot_env: [])
+  end
+
   describe "what a command started and left running is killed with it" do
     defp grandchild(dir, script, opts) do
       {out, status} = Menard.host_cmd(dir, ["sh", "-c", script], opts)
