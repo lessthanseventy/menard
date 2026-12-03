@@ -209,7 +209,8 @@ defmodule Menard.RunQueueTest do
     test "one that ends within the wait is neither registered nor handed over",
          %{wt: wt, calls: calls, hdir: hdir} do
       build_task(wt, "echo built")
-      System.put_env("MENARD_HANDOFF_AFTER", "60000")
+      # past the module's 180 s timeout: no clock margin decides the outcome
+      System.put_env("MENARD_HANDOFF_AFTER", "600000")
 
       assert {:ok, %{ok: true}} = Verbs.Run.run(%{verb: "build", args: [], dir: wt})
       refute File.exists?(Path.join(hdir, "handoff"))
@@ -228,7 +229,8 @@ defmodule Menard.RunQueueTest do
     {out, status} =
       System.cmd(Path.expand("bin/menard"), ["--frozen", "run", "build"],
         cd: wt,
-        env: [{"MIX_ENV", "dev"}, {"MENARD_CWD", wt}],
+        # a suite run by a launcher inherits its MENARD_HANDOFF, which skips this launcher's hand-over
+        env: [{"MIX_ENV", "dev"}, {"MENARD_CWD", wt}, {"MENARD_HANDOFF", nil}],
         stderr_to_stdout: true
       )
 
@@ -242,13 +244,15 @@ defmodule Menard.RunQueueTest do
 
   test "a run that ends before the handover is answered as it always was", %{wt: wt, calls: calls} do
     build_task(wt, "echo built")
-    System.put_env("MENARD_HANDOFF_AFTER", "20000")
+    # past the module's 180 s timeout: no clock margin decides the outcome
+    System.put_env("MENARD_HANDOFF_AFTER", "600000")
     on_exit(fn -> System.delete_env("MENARD_HANDOFF_AFTER") end)
 
     {out, status} =
       System.cmd(Path.expand("bin/menard"), ["--frozen", "run", "build"],
         cd: wt,
-        env: [{"MIX_ENV", "dev"}, {"MENARD_CWD", wt}],
+        # a suite run by a launcher inherits its MENARD_HANDOFF, which skips this launcher's hand-over
+        env: [{"MIX_ENV", "dev"}, {"MENARD_CWD", wt}, {"MENARD_HANDOFF", nil}],
         stderr_to_stdout: true
       )
 
