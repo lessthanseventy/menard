@@ -91,7 +91,17 @@ defmodule Menard.Run.Flaky do
 
     (committed ++ pending)
     |> Enum.uniq()
-    |> Enum.filter(&(String.ends_with?(&1, ["_test.exs", ".zig"]) and File.regular?(Path.join(dir, &1))))
+    |> Enum.filter(&(File.regular?(Path.join(dir, &1)) and test_file?(dir, &1)))
+  end
+
+  # a Zig file is a test file when it has a test block: build.zig, or a source with none, would be
+  # refused by the run and stop the whole hunt
+  defp test_file?(dir, file) do
+    cond do
+      String.ends_with?(file, "_test.exs") -> true
+      String.ends_with?(file, ".zig") -> File.read!(Path.join(dir, file)) =~ ~r/^\s*test\b/m
+      true -> false
+    end
   end
 
   defp merge(reply, nil), do: reply
