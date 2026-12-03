@@ -5,6 +5,8 @@ defmodule Menard.RunStagesTest do
 
   test "each alias step's wall time is read from mix's trace, nested tasks left out" do
     out = """
+    -> Running mix loadconfig
+    <- Ran mix loadconfig in 2ms
     -> Running mix format --check-formatted
     <- Ran mix format --check-formatted in 40ms
     -> Running mix compile --warnings-as-errors

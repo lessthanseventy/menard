@@ -18,6 +18,7 @@ defmodule Menard.Run.Stages do
       |> Enum.reduce({[], 0}, &trace/2)
       |> elem(0)
       |> Enum.reverse()
+      |> Enum.reject(&(&1.step == "loadconfig"))
 
     case Regex.run(@finished, out) do
       [line] -> %{stages: stages, suite: line}
