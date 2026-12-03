@@ -53,10 +53,10 @@ defmodule Menard.Run do
       progress:
         cond do
           verb in @reporting or (verb == "test" and Flaky.flaky?(args)) ->
-            Progress.start(Keyword.put(opts, :fail_fast, "--fail-fast" in args))
+            Progress.start(opts |> Keyword.put(:fail_fast, "--fail-fast" in args) |> Keyword.put(:log, log))
 
           verb == "compile" ->
-            Progress.start(Keyword.put(opts, :phases, true))
+            Progress.start(opts |> Keyword.put(:phases, true) |> Keyword.put(:log, log))
 
           true ->
             nil

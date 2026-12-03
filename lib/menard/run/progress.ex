@@ -13,9 +13,9 @@ defmodule Menard.Run.Progress do
 
   @doc """
   Starts the report of a run. `run_id:` names its status file, `ticket:` is whom babylon tells of
-  the first failure, `fail_fast:` has `lines/3` answer `:halt` at it, `tick:` is the seconds between
-  the test counts a test stage says (10), `phases:` has a compile say its slot wait, its phase and
-  its first error or warning.
+  the first failure, `log:` is the run's log, named on a failure's line, `fail_fast:` has `lines/3`
+  answer `:halt` at it, `tick:` is the seconds between the test counts a test stage says (10),
+  `phases:` has a compile say its slot wait, its phase and its first error or warning.
   """
   @spec start(keyword()) :: pid()
   def start(opts) do
@@ -26,6 +26,7 @@ defmodule Menard.Run.Progress do
         %{
           id: opts[:run_id],
           ticket: opts[:ticket],
+          log: opts[:log],
           fail_fast: opts[:fail_fast] == true,
           started: now,
           started_at: System.os_time(:second),
@@ -295,6 +296,7 @@ defmodule Menard.Run.Progress do
     line =
       %{progress: true, unit: name, result: result, done: done, elapsed_s: elapsed}
       |> then(&if failure, do: Map.put(&1, :failure, failure), else: &1)
+      |> then(&if result == "failed" and state.log, do: Map.put(&1, :log, state.log), else: &1)
       |> Menard.encode()
 
     said(line)

@@ -205,6 +205,14 @@ defmodule Menard.RunProgressTest do
       assert call =~ ~r/^run-queue failed 5 77 \{.*second step/
     end
 
+    test "names the run's log on the failure it tells", %{dir: dir, calls: calls} do
+      e2e_task(dir, @three)
+      %{log: log} = Run.result(dir, "e2e", [], run_id: 79, ticket: 5)
+
+      assert [call] = calls |> File.read!() |> String.split("\n", trim: true)
+      assert call =~ ~s("log":#{Jason.encode!(log)})
+    end
+
     test "a run with no failure tells babylon nothing", %{dir: dir, calls: calls} do
       e2e_task(dir, "echo 'ok    only step'")
       Run.result(dir, "e2e", [], run_id: 78, ticket: 5)
