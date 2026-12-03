@@ -55,6 +55,10 @@ if Code.ensure_loaded?(Anubis.Server) do
         {:ok, %{modules: _, file: _, version: _} = reply} ->
           {:reply, Response.text(Response.tool(), verbs.text(reply)), frame}
 
+        # a Zig file's outline
+        {:ok, %{decls: _, file: _, version: _} = reply} ->
+          {:reply, Response.text(Response.tool(), verbs.text(reply)), frame}
+
         other ->
           answer(frame, other)
       end

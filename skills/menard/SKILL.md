@@ -40,7 +40,9 @@ name_arity}` for the one function you need; with a `file:line` from a failure or
 `clause {verb: "get", file: "lib/a.ex:142"}` is the function around that line, no outline first. A
 file you have already Read needs no outline: its heads are in what you read. A test file's outline
 lists its tests and describes with their lines, and `where
-FILE:LINE` names the test a line (a failure's, a grep hit's) sits in. Then match the SHAPE of the change, not its size:
+FILE:LINE` names the test a line (a failure's, a grep hit's) sits in. A `.zig` file's outline is
+its top-level fns, tests, consts and structs with their lines, and `clause get FILE.zig NAME` (a test
+as `test "its name"`, or `FILE.zig:LINE`) reads one. Then match the SHAPE of the change, not its size:
 
 | changing | call |
 |---|---|
