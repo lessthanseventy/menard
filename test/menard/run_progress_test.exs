@@ -90,7 +90,7 @@ defmodule Menard.RunProgressTest do
 
   test "a run whose process is gone is not running, whatever its file says", %{notice: _notice} do
     File.write!(
-      Path.join(System.tmp_dir!(), "menard-run-93.progress.json"),
+      Progress.status_file(93),
       JSON.encode!(%{
         done: 1,
         failed: [],

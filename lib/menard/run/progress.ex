@@ -42,6 +42,10 @@ defmodule Menard.Run.Progress do
     pid
   end
 
+  @doc "The file run `id`'s progress is kept in, for `status/1`."
+  @spec status_file(pos_integer()) :: String.t()
+  def status_file(id), do: Path.join(System.tmp_dir!(), "menard-run-#{id}.progress.json")
+
   @doc "What `Menard.host_cmd/3` is given as `watch:` for `run`: nothing where the run does not report."
   @spec watcher(map()) :: ([String.t()] -> :ok | :halt) | nil
   def watcher(%{progress: pid}) when is_pid(pid), do: &lines(pid, &1)
@@ -77,7 +81,7 @@ defmodule Menard.Run.Progress do
   """
   @spec status(pos_integer()) :: map() | nil
   def status(id) do
-    with {:ok, text} <- File.read(file(id)),
+    with {:ok, text} <- File.read(status_file(id)),
          {:ok, saved} <- JSON.decode(text) do
       now = System.os_time(:second)
 
@@ -155,15 +159,13 @@ defmodule Menard.Run.Progress do
     if result == "failed" and not state.told, do: told(state, line), else: state
   end
 
-  # the run's own notice channel, as the lock's wait line is said: the launcher's stderr as it was
-  # given, else the VM's
+  # the run's own notice channel: the launcher's stderr as it was given. A run with none (the MCP
+  # server's, a test's) keeps its progress in the status file alone, not on the VM's stderr.
   defp said(line) do
     with path when is_binary(path) <- System.get_env("MENARD_NOTICE"),
-         :ok <- File.write(path, line <> "\n", [:append]) do
-      :ok
-    else
-      _ -> IO.write(:stderr, line <> "\n")
-    end
+         do: File.write(path, line <> "\n", [:append])
+
+    :ok
   end
 
   # babylon may not have the call yet: its answer is not the run's
@@ -191,11 +193,9 @@ defmodule Menard.Run.Progress do
       |> Map.take([:done, :failed, :last, :started_at, :last_at, :ended, :pid])
       |> Map.put(:running_unit, List.last(state.open))
 
-    File.write(file(id), JSON.encode!(saved))
+    File.write(status_file(id), JSON.encode!(saved))
     state
   end
-
-  defp file(id), do: Path.join(System.tmp_dir!(), "menard-run-#{id}.progress.json")
 
   defp unprefixed(line), do: Regex.replace(~r/^\[[\w:.-]+\] /, line, "")
 
