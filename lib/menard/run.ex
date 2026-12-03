@@ -37,7 +37,9 @@ defmodule Menard.Run do
   @doc """
   `result/3` under a deadline: `timeout:` in ms for the whole verb, however many mix calls it
   makes. Past it the host's mix is killed and the reply says so; the MCP door passes one under its
-  client's timeout, the CLI none.
+  client's timeout, the CLI none. `stuck_ms:` replaces the 10 s a zig project's mise task may wait
+  on a lock no one lets go before the wait is ended (tests pass a shorter one); `zig build` and
+  `zig test FILE` runs keep the 10 s.
   """
   @spec result(String.t(), String.t(), [String.t()], keyword()) :: map()
   def result(dir, verb, args, opts) do
