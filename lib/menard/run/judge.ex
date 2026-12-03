@@ -5,6 +5,7 @@ defmodule Menard.Run.Judge do
   """
 
   alias Menard.Run.MixRunner
+  alias Menard.Run.Slot
 
   @runs 10
   @cap 10
@@ -162,7 +163,7 @@ defmodule Menard.Run.Judge do
 
       timeout ->
         ports =
-          for _ <- 1..System.schedulers_online(),
+          for _ <- 1..Slot.load_count(System.schedulers_online()),
               do:
                 Port.open({:spawn_executable, timeout}, [
                   :exit_status,

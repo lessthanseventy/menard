@@ -102,6 +102,12 @@ defmodule Menard.RunFlakyHuntTest do
     assert Slot.loaded(["true"], 0) == ["true"]
   end
 
+  test "the suite holds the busy loops to MENARD_LOAD_CAP, whatever a run asks for" do
+    assert System.get_env("MENARD_LOAD_CAP") == "1"
+    assert Slot.load_count(7) == 1
+    assert Slot.load_count(1) == 1
+  end
+
   test "--runs takes a number of one or more", %{tmp_dir: dir} do
     project(dir)
 

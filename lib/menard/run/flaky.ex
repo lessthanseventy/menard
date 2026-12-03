@@ -8,6 +8,7 @@ defmodule Menard.Run.Flaky do
   alias Menard.Run.MixRunner
   alias Menard.Run.Output
   alias Menard.Run.Progress
+  alias Menard.Run.Slot
 
   @runs 20
 
@@ -151,7 +152,7 @@ defmodule Menard.Run.Flaky do
   defp once(run, plan, files) do
     held = "#{run.log}.flaky#{plan.i}.exunit"
     args = ["--seed", Integer.to_string(plan.seed), "--slowest", "1000000" | files]
-    load = if plan.load, do: max(System.schedulers_online() - 1, 1), else: 0
+    load = if plan.load, do: Slot.load_count(max(System.schedulers_online() - 1, 1)), else: 0
     MixRunner.tested(run, args, held, load: load)
   end
 

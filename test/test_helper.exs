@@ -8,6 +8,8 @@ ExUnit.start(exclude: [:corpus, :expert_index], max_cases: max(div(System.schedu
 # the suite's runs stay out of the machine's job pool: they would queue behind other sessions and
 # time out, or reply with a `waited_s` the assertions do not mean (Menard.RunSlotTest opts back in)
 System.put_env("MENARD_NO_SLOT", "1")
+# --flaky's loaded runs and the judge's loaded attempt spin a busy loop per core: in the suite, one
+System.put_env("MENARD_LOAD_CAP", "1")
 System.put_env("ERL_FLAGS", String.trim("+S 4 " <> (System.get_env("ERL_FLAGS") || "")))
 
 # the bin tests run the dev build (`--frozen`) and copy it, so it is made current before any runs: a

@@ -39,6 +39,15 @@ defmodule Menard.Run.Slot do
   def loaded(argv, 0), do: argv
   def loaded(argv, n), do: ["sh", "-c", @load, "sh", Integer.to_string(n) | argv]
 
+  @doc "`n` busy loops, or `MENARD_LOAD_CAP` when that is set and lower: the suite sets it to 1, so its tests of the load path do not spin every core."
+  @spec load_count(pos_integer()) :: pos_integer()
+  def load_count(n) do
+    case Integer.parse(System.get_env("MENARD_LOAD_CAP") || "") do
+      {cap, ""} when cap > 0 -> min(n, cap)
+      _ -> n
+    end
+  end
+
   @doc "`out` without the pool's lines; the seconds it waited are added to this process's `waited_s`."
   @spec strip(String.t()) :: String.t()
   def strip(out) do
