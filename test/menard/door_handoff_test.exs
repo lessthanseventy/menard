@@ -17,7 +17,7 @@ defmodule Menard.DoorHandoffTest do
 
   @moduletag :tmp_dir
 
-  setup %{tmp_dir: dir} do
+  setup %{tmp_dir: dir} = context do
     bin = Path.join(dir, "bin")
     File.mkdir_p!(bin)
     calls = Path.join(dir, "babylon.calls")
@@ -46,7 +46,7 @@ defmodule Menard.DoorHandoffTest do
 
     door = Door.dir(Path.join(dir, "doors"))
     File.mkdir_p!(door)
-    start_supervised!({Door, key: System.pid(), dir: door, early: 300})
+    start_supervised!({Door, [key: System.pid(), dir: door, early: 300] ++ Map.get(context, :door, [])})
 
     [port, _root, token, _pid] =
       door |> Path.join("menard-door-#{System.pid()}") |> File.read!() |> String.split("\n", trim: true)
@@ -93,6 +93,18 @@ defmodule Menard.DoorHandoffTest do
   } do
     assert {:ok, reply} = ask(port, [token, wt, "slowjson", "1", "--wait", "0"])
     assert [~s({"ok":true,"did":"slow"}\n), "", "0\n"] = String.split(reply, <<0>>)
+    refute File.exists?(calls)
+  end
+
+  @tag door: [timeout: 1_000]
+  test "a verb given --wait that outlasts the limit is stopped, not queued", %{
+    wt: wt,
+    calls: calls,
+    port: port,
+    token: token
+  } do
+    assert {:ok, reply} = ask(port, [token, wt, "slowjson", "1", "--wait", "0"])
+    assert ["", "** (Mix) the verb ran past 1 s and was stopped\n", "1\n"] = String.split(reply, <<0>>)
     refute File.exists?(calls)
   end
 
