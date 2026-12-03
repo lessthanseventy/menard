@@ -51,6 +51,28 @@ defmodule Menard.RunSlotTest do
     refute inspect(reply) =~ "job-slot:"
   end
 
+  test "credo and e2e start behind job-slot too", %{tmp_dir: dir, bin: bin} do
+    fake_slot(bin, """
+    echo "$*" >>"#{dir}/slot.log"
+    exec "$@"
+    """)
+
+    project = Path.join(dir, "p")
+    File.mkdir_p!(Path.join(project, "deps/credo"))
+    Host.mix_project(project, :slotted_heavy)
+    task = Path.join(project, ".mise/tasks/e2e")
+    File.mkdir_p!(Path.dirname(task))
+    File.write!(task, "#!/bin/sh\necho e2e-ran\n")
+    File.chmod!(task, 0o755)
+
+    Menard.Run.result(project, "credo", [])
+    Menard.Run.result(project, "e2e", [])
+
+    log = File.read!(Path.join(dir, "slot.log"))
+    assert log =~ "credo"
+    assert log =~ "e2e"
+  end
+
   test "with no job-slot on PATH the run goes as before, with no waited_s", %{tmp_dir: dir} do
     project = Path.join(dir, "p")
     File.mkdir_p!(project)

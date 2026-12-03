@@ -274,7 +274,8 @@ defmodule Menard.Run do
     {out, status, fetched} =
       MixRunner.mix_fetching(
         run,
-        ["credo", "--format", "json"] ++ if(strict, do: ["--strict"], else: []) ++ files
+        ["credo", "--format", "json"] ++ if(strict, do: ["--strict"], else: []) ++ files,
+        slot: true
       )
 
     case Lint.credo_issues(out) do

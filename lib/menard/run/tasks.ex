@@ -52,7 +52,7 @@ defmodule Menard.Run.Tasks do
           timeout: left,
           label: "mise run #{verb}",
           env: env,
-          slot: verb in ["check", "test", "compile"],
+          slot: verb in ["check", "test", "compile", "e2e"],
           watch: Progress.watcher(run)
         )
       end
