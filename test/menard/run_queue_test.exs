@@ -57,7 +57,11 @@ defmodule Menard.RunQueueTest do
        %{tmp_dir: dir, calls: calls} do
     log = Path.join(dir, "child.log")
     result = log <> ".result.json"
-    progress = ~S({"progress":true,"unit":"first step","result":"ok","done":1,"elapsed_s":1})
+    # the line as the run writes it, so the filter is tested against the real key order
+    progress =
+      Menard.encode(%{progress: true, unit: "first step", result: "ok", done: 1, elapsed_s: 1})
+
+    assert String.starts_with?(progress, ~S({"progress":true))
 
     {_, 0} =
       System.cmd("sh", [

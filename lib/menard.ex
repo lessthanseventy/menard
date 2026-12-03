@@ -13,7 +13,9 @@ defmodule Menard do
   alias Menard.Run.Lock
   alias Menard.Run.Slot
 
-  @first ~w(ok did tests failed)
+  # `progress` first: a run's progress line starts `{"progress":true`, which the queue's result
+  # filter (`Menard.Run.Queue`) leaves out; no other reply has the key
+  @first ~w(progress ok did tests failed)
 
   @last ~w(file version log)
 

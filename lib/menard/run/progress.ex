@@ -101,7 +101,13 @@ defmodule Menard.Run.Progress do
   end
 
   # a run killed outside `finish/2` leaves its file saying it is running
-  defp alive?(pid), do: match?({_, 0}, System.cmd("kill", ["-0", to_string(pid)], stderr_to_stdout: true))
+  # (with no `kill` to ask, the file's word stands)
+  defp alive?(pid) do
+    case System.find_executable("kill") do
+      nil -> true
+      kill -> match?({_, 0}, System.cmd(kill, ["-0", to_string(pid)], stderr_to_stdout: true))
+    end
+  end
 
   defp line(state, text) do
     cond do
