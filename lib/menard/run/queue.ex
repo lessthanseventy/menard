@@ -118,7 +118,11 @@ defmodule Menard.Run.Queue do
               ok: false,
               v: 1,
               failures: [
-                %{kind: "error", message: "setsid exited #{code} and started nothing: #{String.trim(out)}"}
+                %{
+                  kind: "error",
+                  message:
+                    Enum.join(["setsid exited #{code} and started nothing", String.trim(out)] -- [""], ": ")
+                }
               ]
             })
 
