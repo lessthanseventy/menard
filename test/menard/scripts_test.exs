@@ -23,6 +23,7 @@ defmodule Menard.ScriptsTest do
     end
 
     for command <- [
+          ~s(git commit -m "hook: refuse a sleep 5 while polling /tmp/menard-run"),
           "ls /tmp/menard-run",
           "cat /tmp/menard-run/x.log",
           "until ! pgrep -f beam >/dev/null; do sleep 2; done",

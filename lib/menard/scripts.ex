@@ -431,7 +431,9 @@ defmodule Menard.Scripts do
   defp waiting?(command) do
     command = outside_heredocs(command)
 
+    unquoted = String.replace(command, ~r/'[^']*'|"(?:[^"\\]|\\.)*"/, "''")
+
     Regex.match?(~r/menard-run|\.result\.json/, command) and
-      Regex.match?(~r/(?:^|[;&|(\s])(?:until|while|sleep)\s/, command)
+      Regex.match?(~r/(?:^|[;&|(\s])(?:until|while|sleep)\s/, unquoted)
   end
 end
