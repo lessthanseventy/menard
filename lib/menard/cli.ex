@@ -258,6 +258,6 @@ defmodule Menard.CLI do
   defp plain_run?(%{ok: true} = run), do: not is_map_key(run, :skipped)
   defp plain_run?(_run), do: false
 
-  defp run_words(%{tests: tests}, verb), do: "#{verb || "test"} ok, #{tests} tests"
+  defp run_words(%{tests: tests}, verb), do: "#{verb || "test"} ok, #{tests} test#{if tests != 1, do: "s"}"
   defp run_words(_run, verb), do: "#{verb || "run"} ok"
 end

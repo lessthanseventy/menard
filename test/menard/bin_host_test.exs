@@ -201,7 +201,7 @@ defmodule Menard.BinHostTest do
         stderr_to_stdout: true
       )
 
-    assert out =~ "edit t.ex: 1 replacement; test ok, 1 tests"
+    assert out =~ "edit t.ex: 1 replacement; test ok, 1 test"
   end
 
   @tag :tmp_dir
