@@ -14,7 +14,8 @@ defmodule Menard.Run.Progress do
   @doc """
   Starts the report of a run. `run_id:` names its status file, `ticket:` is whom babylon tells of
   the first failure, `fail_fast:` has `lines/3` answer `:halt` at it, `tick:` is the seconds between
-  the test counts a test stage says (10).
+  the test counts a test stage says (10), `phases:` has a compile say its slot wait, its phase and
+  its first error or warning.
   """
   @spec start(keyword()) :: pid()
   def start(opts) do
@@ -40,6 +41,11 @@ defmodule Menard.Run.Progress do
           tick: opts[:tick] || @tick,
           ticked: now,
           line_start: true,
+          phases: opts[:phases] == true,
+          phase: nil,
+          phase_since: nil,
+          waited_s: nil,
+          errored: false,
           told: false,
           telling: nil,
           ended: false,
@@ -92,8 +98,9 @@ defmodule Menard.Run.Progress do
   `elapsed_s`, `quiet_s` since it last finished one, the mix task `running_unit` and `running_for_s`
   (an e2e run has none: `last` is the step it is after), the `tests` and `tests_failed` its test
   stage has run so far (at least: only the dots ExUnit printed on their own are counted), and its
-  `state`: `running`, `done`, or `dead` (its process is gone and it never said it ended). `nil` for
-  a run that reported nothing.
+  `state`: `running`, `done`, or `dead` (its process is gone and it never said it ended). A compile
+  has its `phase` and `phase_for_s` instead, and `waited_s` once it held a slot. `nil` for a run
+  that reported nothing.
   """
   @spec status(pos_integer()) :: map() | nil
   def status(id) do
@@ -106,6 +113,9 @@ defmodule Menard.Run.Progress do
         state: state(saved),
         running_unit: saved["running_unit"],
         running_for_s: if(saved["running_since"], do: now - saved["running_since"]),
+        phase: saved["phase"],
+        phase_for_s: if(saved["phase_since"], do: now - saved["phase_since"]),
+        waited_s: saved["waited_s"],
         tests: saved["tests"],
         tests_failed: saved["tests_failed"],
         done: saved["done"],
@@ -131,6 +141,19 @@ defmodule Menard.Run.Progress do
     end
   end
 
+  defp line(%{phases: true} = state, text) do
+    cond do
+      phase = compile_phase(text) ->
+        phased(state, phase)
+
+      not state.errored and text =~ ~r/^(?:error|warning)\b|^\*\* \(|^\S+\.zig:\d+:\d+: error:/ ->
+        errored(state, text)
+
+      true ->
+        state
+    end
+  end
+
   defp line(state, text) do
     cond do
       match = Regex.run(~r/^ok {2,}(\S.*)$/, text) -> unit(state, List.last(match), "ok", nil)
@@ -139,6 +162,54 @@ defmodule Menard.Run.Progress do
       test_stage?(state) and text =~ ~r/^\s+\d+\) (?:test|doctest) / -> count(state, "F")
       true -> trace(state, text)
     end
+  end
+
+  defp compile_phase(text) do
+    cond do
+      text =~ ~r/^job-slot: all \d+ slots busy, waiting/ ->
+        {"waiting for a slot", nil}
+
+      match = Regex.run(~r/^job-slot: got slot \d+ after (\d+)s/, text) ->
+        {"running", String.to_integer(List.last(match))}
+
+      match = Regex.run(~r/^==> (\S+)/, text) ->
+        {"compiling #{List.last(match)}", nil}
+
+      match = Regex.run(~r/^Compiling (\d+) files?\b/, text) ->
+        {"compiling #{List.last(match)} files", nil}
+
+      true ->
+        nil
+    end
+  end
+
+  defp phased(state, {phase, waited}) do
+    said(
+      %{
+        progress: true,
+        unit: "compile",
+        phase: phase,
+        elapsed_s: System.monotonic_time(:second) - state.started
+      }
+      |> then(&if waited, do: Map.put(&1, :waited_s, waited), else: &1)
+      |> Menard.encode()
+    )
+
+    %{state | phase: phase, phase_since: System.os_time(:second), waited_s: waited || state.waited_s}
+  end
+
+  defp errored(state, text) do
+    said(
+      %{
+        progress: true,
+        unit: "compile",
+        error: text,
+        elapsed_s: System.monotonic_time(:second) - state.started
+      }
+      |> Menard.encode()
+    )
+
+    %{state | errored: true}
   end
 
   defp trace(state, text) do
@@ -271,6 +342,9 @@ defmodule Menard.Run.Progress do
         :ended,
         :pid,
         :running_since,
+        :phase,
+        :phase_since,
+        :waited_s,
         :tests,
         :tests_failed
       ])

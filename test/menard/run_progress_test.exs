@@ -117,6 +117,25 @@ defmodule Menard.RunProgressTest do
     assert %{state: "done"} = Progress.status(94)
   end
 
+  test "a compile says its slot wait, its phase and its first error as they print", %{notice: notice} do
+    pid = Progress.start(run_id: 95, phases: true)
+    Progress.lines(pid, ["job-slot: all 4 slots busy, waiting"])
+    assert %{state: "running", phase: "waiting for a slot", phase_for_s: _} = Progress.status(95)
+
+    Progress.lines(pid, ["job-slot: got slot 2 after 7s", "==> dep_a", "Compiling 3 files (.ex)"])
+    assert %{phase: "compiling 3 files", waited_s: 7} = Progress.status(95)
+
+    Progress.lines(pid, ["warning: unused variable x", "  lib/a.ex:3", "error: second one"])
+    Progress.finish(pid, false)
+
+    sent = lines(notice)
+    assert [%{"phase" => "waiting for a slot"}, %{"phase" => "running", "waited_s" => 7} | _] = sent
+    assert Enum.any?(sent, &match?(%{"phase" => "compiling dep_a"}, &1))
+    assert [first] = Enum.filter(sent, &Map.has_key?(&1, "error"))
+    assert first["error"] == "warning: unused variable x"
+    assert %{state: "done"} = Progress.status(95)
+  end
+
   test "a check writes a line per alias stage in order, the failing stage last", %{dir: dir, notice: notice} do
     File.write!(Path.join(dir, "mix.exs"), """
     defmodule Staged.MixProject do

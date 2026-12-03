@@ -46,9 +46,16 @@ defmodule Menard.Run do
       log: log,
       deadline: if(ms = opts[:timeout], do: System.monotonic_time(:millisecond) + ms),
       progress:
-        if(verb in @reporting or (verb == "test" and Flaky.flaky?(args)),
-          do: Progress.start(Keyword.put(opts, :fail_fast, "--fail-fast" in args))
-        )
+        cond do
+          verb in @reporting or (verb == "test" and Flaky.flaky?(args)) ->
+            Progress.start(Keyword.put(opts, :fail_fast, "--fail-fast" in args))
+
+          verb == "compile" ->
+            Progress.start(Keyword.put(opts, :phases, true))
+
+          true ->
+            nil
+        end
     }
 
     reply = run(run, verb, args)

@@ -7,6 +7,7 @@ defmodule Menard.Run.Zig do
   """
 
   alias Menard.Run.Output
+  alias Menard.Run.Progress
   alias Menard.Run.Zig.Roots
 
   @steps %{"test" => ~w(test), "compile" => [], "check" => ~w(install test)}
@@ -369,7 +370,13 @@ defmodule Menard.Run.Zig do
 
   defp zig(%{dir: dir} = run, args, label) do
     left = if at = run.deadline, do: max(at - System.monotonic_time(:millisecond), 1_000)
-    Menard.host_cmd(dir, ["zig" | args], timeout: left, label: label, slot: true)
+
+    Menard.host_cmd(dir, ["zig" | args],
+      timeout: left,
+      label: label,
+      slot: true,
+      watch: Progress.watcher(run)
+    )
   end
 
   defp left_behind?(entry) do
