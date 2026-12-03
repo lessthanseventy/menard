@@ -105,15 +105,24 @@ defmodule Menard.HostMixTest do
     end
 
     @tag skip: !System.find_executable("setsid") && "needs setsid"
-    test "even what left its process group, and the run says so", %{tmp_dir: dir} do
-      {out, 0} =
-        Menard.host_cmd(dir, ["sh", "-c", "setsid sh -c 'sleep 300 & echo $!' </dev/null; sleep 1"],
-          timeout: 20_000
-        )
+    test "even what left its process group, and the reply counts it", %{tmp_dir: dir} do
+      {pid, 0} = grandchild(dir, "setsid sh -c 'sleep 300 & echo $!' </dev/null; sleep 1", timeout: 20_000)
+      assert gone?(pid)
+      assert %{strays: 1} = reply = Menard.take_strays()
+      assert Menard.Run.lean(Map.merge(%{ok: true, tests: 3, tail: "x"}, reply)).strays == 1
+      assert Menard.take_strays() == %{}
+    end
+
+    @tag skip: !System.find_executable("setsid") && "needs setsid"
+    test "and counts it when a watcher halts the run", %{tmp_dir: dir} do
+      script = "setsid sh -c 'sleep 300 & echo $!' </dev/null; echo ready; sleep 300"
+      watch = fn lines, _new -> if "ready" in lines, do: :halt, else: :ok end
+
+      {out, _} = Menard.host_cmd(dir, ["sh", "-c", script], timeout: 20_000, watch: watch)
 
       [pid | _] = String.split(out, "\n", trim: true)
       assert gone?(pid)
-      assert out =~ "outlived it"
+      assert %{strays: 1} = Menard.take_strays()
     end
 
     test "when it times out", %{tmp_dir: dir} do

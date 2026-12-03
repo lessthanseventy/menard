@@ -72,7 +72,7 @@ defmodule Menard.Run do
     reply = run(run, verb, args)
     if run.progress, do: Progress.finish(run.progress, reply[:ok] == true)
     reply = if File.exists?(run.log), do: Map.put(reply, :log, run.log), else: reply
-    queued_said(Map.merge(reply, Slot.take())) |> small_said(run, started)
+    queued_said(Map.merge(reply, Map.merge(Slot.take(), Menard.take_strays()))) |> small_said(run, started)
   end
 
   @doc """

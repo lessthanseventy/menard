@@ -20,6 +20,7 @@ defmodule Menard do
   @last ~w(file version log)
 
   @lock_stale 10_000
+  @strays {__MODULE__, :strays}
 
   @doc "The directory the caller stood in."
   @spec caller_dir() :: String.t()
@@ -323,6 +324,18 @@ defmodule Menard do
   def locked(file, fun, opts \\ []) do
     stale = Keyword.get(opts, :stale_ms, @lock_stale)
     locked(file, fun, stale, System.monotonic_time(:millisecond) + stale + 2_000)
+  end
+
+  @doc """
+  How many processes this process's host commands started and left outside their process group,
+  killed when the run ended, since the last call; `%{strays: n}` or `%{}`, for the run's reply.
+  """
+  @spec take_strays() :: %{optional(:strays) => pos_integer()}
+  def take_strays do
+    case Process.delete(@strays) do
+      n when n in [nil, 0] -> %{}
+      n -> %{strays: n}
+    end
   end
 
   @doc false
@@ -633,24 +646,26 @@ defmodule Menard do
     Lock.track(opts[:cd], file)
     opts = Keyword.update(opts, :env, [], &[{"MENARD_RUN_TAG", Path.basename(file)} | &1])
 
-    watcher = if watch, do: spawn_link(fn -> watching(file, watch, 0, "") end)
+    parent = self()
+
+    watcher =
+      if watch do
+        spawn_link(fn ->
+          Process.put(:strays_to, parent)
+          watching(file, watch, 0, "")
+        end)
+      end
 
     try do
       {rest, status} = bounded_cmd(launcher, argv, opts, timeout, label)
       stop_watching(watcher)
-      out = note <> read_out(file) <> rest
-      {out <> strays_note(kill_group(file)), status}
+      add_strays(drain_strays(kill_group(file)))
+      {note <> read_out(file) <> rest, status}
     after
       kill_group(file)
       File.rm(file)
     end
   end
-
-  defp strays_note(0), do: ""
-
-  defp strays_note(n),
-    do:
-      "\nmenard: #{n} process(es) the command started outlived it, outside its process group, and were killed\n"
 
   # `watch` is given each complete line the command has written, as it writes them, and answers
   # `:halt` to have the command's process group killed. The pid line the output file starts with is
@@ -676,11 +691,11 @@ defmodule Menard do
         done = Enum.reverse(done)
         # the first line of the file is the group's pid, when there is a `setsid`
         done = if offset == 0 and System.find_executable("setsid"), do: Enum.drop(done, 1), else: done
-        if watch.(done, new) == :halt, do: kill_group(file)
+        if watch.(done, new) == :halt, do: halted(file)
         {byte_size(text), rest}
 
       _ ->
-        if watch.([], "") == :halt, do: kill_group(file)
+        if watch.([], "") == :halt, do: halted(file)
         {offset, held}
     end
   end
@@ -836,5 +851,22 @@ defmodule Menard do
       {:ok, %{mode: mode}} -> File.chmod(tmp, Bitwise.band(mode, 0o7777))
       {:error, _} -> :ok
     end
+  end
+
+  # What a run's commands started and moved out of their group, killed: the watcher's halts (sent
+  # from its process) and the end-of-run sweep, kept for the run's reply as `strays`.
+  defp drain_strays(n) do
+    receive do
+      {:strays, m} -> drain_strays(n + m)
+    after
+      0 -> n
+    end
+  end
+
+  defp add_strays(n), do: Process.put(@strays, (Process.get(@strays) || 0) + n)
+
+  defp halted(file) do
+    n = kill_group(file)
+    if n > 0, do: send(Process.get(:strays_to), {:strays, n})
   end
 end
