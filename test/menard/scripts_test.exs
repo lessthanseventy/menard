@@ -236,6 +236,24 @@ defmodule Menard.ScriptsTest do
       refute refused?(bare), bare
     end
 
+    # a line break chains like a `;`, and a heredoc's body is text: only the first filter goes
+    assert Scripts.unfiltered("/p/bin/menard run test | tail -3\ngit commit -m x") ==
+             "/p/bin/menard run test\ngit commit -m x"
+
+    assert Scripts.unfiltered("/p/bin/menard run test | tail -3\n/p/bin/menard run credo | head\necho x") ==
+             "/p/bin/menard run test\n/p/bin/menard run credo\necho x"
+
+    edit = "<<'EOF'\nlib/a.ex\nbin/menard run test | head\nEOF"
+
+    assert Scripts.unfiltered("/p/bin/menard edit - <<'EOF' | jq -c .did\nlib/a.ex\nEOF") ==
+             "/p/bin/menard edit - <<'EOF'\nlib/a.ex\nEOF"
+
+    assert Scripts.unfiltered("/p/bin/menard edit - | jq -c .did\n" <> edit) ==
+             "/p/bin/menard edit -\n" <> edit
+
+    assert Scripts.unfiltered("for f in a; do /p/bin/menard run test | head\ndone") == nil
+    assert Scripts.unfiltered("/p/bin/menard run test | head;; esac") == nil
+
     assert Scripts.unfiltered("/p/bin/menard run test | head; echo done") ==
              "/p/bin/menard run test; echo done"
 
@@ -250,6 +268,8 @@ defmodule Menard.ScriptsTest do
           "cd /x && zig build",
           "zig build -Doptimize=ReleaseFast",
           "zig build test | tail",
+          "zig build test --summary all 2>&1 | tail",
+          "zig build --summary all",
           "zig test src/a.zig",
           "FOO=1 mise run build; echo done"
         ] do
@@ -258,6 +278,7 @@ defmodule Menard.ScriptsTest do
 
     for command <- [
           "zig build run",
+          "zig build -Dx run",
           "mise run check",
           "mise run install",
           "zig fmt src",
@@ -325,7 +346,6 @@ defmodule Menard.ScriptsTest do
     # a filter over the reply drops what the caller did not think to ask for (the formatter's changes
     # in an edit's `stages`, a failure past the first): what it holds is the answer, whole
     for command <- [
-          "/p/bin/menard edit - <<'EOF' | jq -c .did\nlib/a.ex\n<<<<<<< SEARCH\na\n=======\nb\n>>>>>>> REPLACE\nEOF",
           "for f in lib/a.ex lib/b.ex; do bin/menard module layout $f | jq -c .did; done",
           "/p/bin/menard run test | head && echo done",
           "/p/bin/menard block add t.exs test --label x 'assert 1' >/dev/null",

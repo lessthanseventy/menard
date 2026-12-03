@@ -51,15 +51,21 @@ defmodule Menard.Scripts do
                   ~S"[^|;&\n>]*?)(?:\s*" <>
                   @pipe <>
                   @filters <>
-                  ~S"\b[^|;&()<>\n]*)+(?<rest>\s*;(?!\s*(?:done|fi|esac|\)|\}))(?s:.*))?\s*\z"
+                  ~S"\b[^|;&()<>\n]*)+(?<rest>(?:\s*;|[ \t]*\n)(?!\s*(?:;|done|fi|esac|\)|\}))(?s:.*))?\s*\z"
               )
 
   # a build or a test run started past menard: `mise run build|test`, `zig build` (a bare one, or
   # its `test` step), `zig test`. `zig build run` and other steps are the project's own
+  # a flag's value is let through only where it is known (`--summary all`, `-j4`): `-Dx run` is
+  # a step, not a value
+  @zig_flags ~S"(?:\s+(?:--summary\s+\w+|-j\s*\d+|-\S+))*"
   @built Regex.compile!(
            @starts <>
              @wrapped <>
-             ~S"(?<run>mise\s+run\s+(?:build|test)(?=\s|$|[;&|)])|zig\s+build(?:\s+-\S+)*(?:\s+test)?(?:\s+-\S+)*(?=\s*(?:$|[;&|)>]))|zig\s+test(?=\s|$))"
+             ~S"(?<run>mise\s+run\s+(?:build|test)(?=\s|$|[;&|)])|zig\s+build" <>
+             @zig_flags <>
+             ~S"(?:\s+test)?" <>
+             @zig_flags <> ~S"(?=\s*(?:$|[;&|)>]))|zig\s+test(?=\s|$))"
          )
 
   @doc """
@@ -394,17 +400,14 @@ defmodule Menard.Scripts do
     """
   end
 
-  # the commands after a `;`: their own filters dropped too. A help in front stays as written, its
-  # filter with it, and only the rest is a change.
+  # the commands after a `;` or a line break: their own filters dropped too, the separator kept as
+  # written. A heredoc's body is text, not commands: it is left alone. A help in front stays as
+  # written, its filter with it, and only the rest is a change.
   defp chained(command, length, start, size) do
-    after_semi =
-      command
-      |> binary_part(start, size)
-      |> String.trim_leading()
-      |> String.trim_leading(";")
-      |> String.trim_leading()
-
-    rest = if bare = unfiltered(after_semi), do: ";" <> " " <> bare, else: binary_part(command, start, size)
+    after_it = binary_part(command, start, size)
+    [separator, commands] = Regex.run(~r/\A(\s*;?\s*)(.*)\z/s, after_it, capture: :all_but_first)
+    bare = if Regex.match?(@heredoc, command), do: nil, else: unfiltered(commands)
+    rest = if bare, do: separator <> bare, else: after_it
 
     cond do
       not helped?(command, length) -> (command |> binary_part(0, length) |> String.trim_trailing()) <> rest
