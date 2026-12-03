@@ -196,6 +196,27 @@ defmodule Menard.DoorsTest do
            end) =~ "menard: no plugin"
   end
 
+  test "a write whose then run is red exits 1 and says why on stderr, even with no failure parsed" do
+    bare = %{did: "x", changed: [], run: %{ok: false, exit: 1, failures: [], log: "x.log"}}
+
+    parsed = %{
+      did: "x",
+      changed: [],
+      run: %{ok: false, exit: 1, failures: [%{kind: "error", message: "boom\nmore"}]}
+    }
+
+    for {reply, said} <- [{bare, "no failure parsed"}, {parsed, "boom"}] do
+      err =
+        ExUnit.CaptureIO.capture_io(:stderr, fn ->
+          ExUnit.CaptureIO.capture_io(fn ->
+            assert catch_exit(Menard.CLI.answer({:ok, reply})) == {:shutdown, 1}
+          end)
+        end)
+
+      assert err =~ "menard: the then run is red (exit 1): #{said}"
+    end
+  end
+
   test "a queued run's reply, whose run is a number, is printed once and does not crash the CLI" do
     reply = %{queued: true, run: 2, notify: "babylon will type the result into this pane; end your turn"}
 

@@ -33,7 +33,13 @@ defmodule Menard.CLI do
     Mix.shell().info(Menard.encode(reply))
     for %{unformatted: reason} <- List.wrap(reply[:changed]), do: Mix.shell().error("menard: " <> reason)
     # a write's `then` that is red: `menard edit --then check … && git commit` committed on it
-    if Enum.any?(List.wrap(reply[:run]), &match?(%{ok: false}, &1)), do: exit({:shutdown, 1})
+    red = Enum.filter(List.wrap(reply[:run]), &match?(%{ok: false}, &1))
+
+    if red != [] do
+      Mix.shell().error("menard: the then run is red (exit #{hd(red)[:exit] || 1}): #{why_red(hd(red))}")
+      exit({:shutdown, 1})
+    end
+
     reply
   end
 
@@ -221,4 +227,8 @@ defmodule Menard.CLI do
   end
 
   defp said(_noun, result, _params, json), do: answer(result, json)
+
+  defp why_red(%{failures: [%{message: message} | _]}), do: message |> String.split("\n") |> hd()
+  defp why_red(%{tail: tail}) when tail != "", do: tail |> String.split("\n", trim: true) |> List.last()
+  defp why_red(run), do: "no failure parsed" <> if(run[:log], do: ", its log is #{run.log}", else: "")
 end
