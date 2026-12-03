@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- `run status` answers `state` (`running`, `done` or `dead`) in place of `running`, and adds
+  `running_unit`, `running_for_s`, `tests` and `tests_failed`; the reply's `v` stays 1, as the
+  status reply is not in a release yet. `check`'s test stage writes a progress line with the tests
+  run and failed so far every 10 seconds. A failing e2e step is announced when its line is read,
+  without its screen (it stays in the run's result).
+
 ## 0.8.24
 
 - A running server takes up a newly installed plugin version between calls, so a session no

@@ -43,10 +43,16 @@ defmodule Menard.Verbs.Run do
       In a babylon ticket's worktree, `check` and `e2e` answer at once `{queued, run, log, result,
       notify}` and run on detached: babylon types their result into your pane, so end your turn.
       A long run says each unit as it finishes (an e2e step, a mix task of `check`) as a line
-      `{progress, unit, result, done, elapsed_s, failure}` in its log, and the first failure of a
-      queued run reaches babylon at once; `--fail-fast` (e2e) ends the run at the first failure.
-      `run status ID` answers what run ID has done so far: `done`, `failed`, `last`, `elapsed_s`,
-      `quiet_s` since a unit last finished, `running`.
+      `{progress, unit, result, done, elapsed_s}` in its log, and the first failure of a
+      queued run reaches babylon at once, as the failing step's name (its screen is in the run's
+      result); `--fail-fast` (e2e) ends the run at the first failure. While `check`'s test stage
+      runs, a line `{progress, unit: "test", result: "running", tests, failed, elapsed_s}` says every
+      10 seconds how many tests have run so far (failed ones included) and how many of them failed,
+      counted from ExUnit's own output. No `of` total is given: no runner says one up front.
+      `run status ID` answers what run ID has done so far: `state` (`running`, `done`, or `dead`: its
+      process is gone and it never said it ended), `done`, `failed`, `last`, `elapsed_s`, `quiet_s`
+      since a unit last finished, `running_unit` (the open mix task) with `running_for_s`, and the
+      `tests` and `tests_failed` so far.
       `wait: true` (`--wait`) runs them here and answers when done, as does any run outside a
       ticket's worktree.
 

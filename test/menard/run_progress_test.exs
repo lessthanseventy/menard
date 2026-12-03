@@ -103,14 +103,16 @@ defmodule Menard.RunProgressTest do
   test "a test stage says how many tests it has run, counted from ExUnit's dots", %{notice: notice} do
     pid = Progress.start(run_id: 94, tick: 0)
     Progress.lines(pid, ["-> Running mix test"])
-    Progress.lines(pid, [], "....F.")
-    Progress.lines(pid, ["a log line"], "..\n")
-    Progress.lines(pid, [], "..text then dots that are not tests...")
+    Progress.lines(pid, [], "....")
+    report = "\n\n  1) test something (SomeTest)\n     boom\n"
+    Progress.lines(pid, ["", "  1) test something (SomeTest)", "     boom"], report)
+    Progress.lines(pid, [], "..?\n")
+    Progress.lines(pid, [], "text then dots that are not tests...")
 
-    assert %{state: "running", running_unit: "test", running_for_s: _, tests: 10, tests_failed: 1} =
+    assert %{state: "running", running_unit: "test", running_for_s: _, tests: 8, tests_failed: 1} =
              Progress.status(94)
 
-    assert [%{"unit" => "test", "result" => "running", "tests" => 6, "failed" => 1} | _] = lines(notice)
+    assert Enum.any?(lines(notice), &match?(%{"result" => "running", "tests" => 5, "failed" => 1}, &1))
     Progress.finish(pid, true)
     assert %{state: "done"} = Progress.status(94)
   end

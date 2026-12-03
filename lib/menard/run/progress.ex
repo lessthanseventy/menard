@@ -68,9 +68,8 @@ defmodule Menard.Run.Progress do
   @spec lines(pid(), [String.t()], String.t()) :: :ok | :halt
   def lines(pid, lines, raw \\ "") do
     Agent.get_and_update(pid, fn state ->
-      state = counted(state, raw)
       state = Enum.reduce(lines, state, fn l, s -> line(s, unprefixed(l)) end)
-      state = ticked(state)
+      state = state |> counted(raw) |> ticked()
       {if(state.fail_fast and state.failed != [], do: :halt, else: :ok), save(state)}
     end)
   end
@@ -137,6 +136,7 @@ defmodule Menard.Run.Progress do
       match = Regex.run(~r/^ok {2,}(\S.*)$/, text) -> unit(state, List.last(match), "ok", nil)
       # said as it is read: its screen is on the lines below, in the log and the run's result
       match = Regex.run(~r/^FAIL {2,}(\S.*)$/, text) -> unit(state, List.last(match), "failed", nil)
+      test_stage?(state) and text =~ ~r/^\s+\d+\) (?:test|doctest) / -> count(state, "F")
       true -> trace(state, text)
     end
   end
@@ -169,23 +169,25 @@ defmodule Menard.Run.Progress do
 
   defp unfinished(state, _ok), do: state
 
-  # while a test stage is open, ExUnit's dots (`.` passed, `F` failed, `*` skipped) are the tests run
-  # so far: each line's leading run of them, as the output gives it
-  defp counted(%{open: open} = state, raw) when open != [] do
-    if List.last(open) =~ ~r/^test\b/ do
+  defp test_stage?(%{open: []}), do: false
+  defp test_stage?(%{open: open}), do: List.last(open) =~ ~r/^test\b/
+
+  # while a test stage is open, ExUnit's dots (`.` passed, `*` skipped, `?` invalid) are the tests
+  # run so far: each line's leading run of them, as the output gives it. A failed test prints no
+  # character but its numbered report, counted from that report's header line (`line/2`).
+  defp counted(state, raw) do
+    if test_stage?(state) do
       raw
       |> String.graphemes()
       |> Enum.reduce(state, fn
         "\n", s -> %{s | line_start: true}
-        c, %{line_start: true} = s when c in [".", "F", "*"] -> count(s, c)
+        c, %{line_start: true} = s when c in [".", "*", "?"] -> count(s, c)
         _c, s -> %{s | line_start: false}
       end)
     else
       state
     end
   end
-
-  defp counted(state, _raw), do: state
 
   defp count(state, "F"), do: %{state | tests: state.tests + 1, tests_failed: state.tests_failed + 1}
   defp count(state, _pass), do: %{state | tests: state.tests + 1}
