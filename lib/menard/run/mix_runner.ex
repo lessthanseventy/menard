@@ -97,9 +97,14 @@ defmodule Menard.Run.MixRunner do
     |> Output.with_sources(run.dir)
     |> Map.put(:fetched, fetched)
     |> Map.put(:ran, ran(args, held))
+    |> Map.put(:order, order(held))
     |> Map.put(:slowest, slowest(args, held))
     |> Map.put(:slowest_modules, slowest_modules(args, held))
   end
+
+  # the tests in the order they finished, for `run judge`'s order-dependent rerun
+  defp order(%{times: times}), do: times |> Enum.reverse() |> Enum.map(& &1.at)
+  defp order(_held), do: nil
 
   # `--slowest-modules N`: the test files that took longest, each its tests' time summed and counted
   defp slowest_modules(args, %{times: times}) do

@@ -9,6 +9,7 @@ defmodule Menard.Run do
 
   alias Menard.Run.Flakes
   alias Menard.Run.FormatterConfig
+  alias Menard.Run.Judge
   alias Menard.Run.Lint
   alias Menard.Run.Lock
   alias Menard.Run.MixRunner
@@ -94,7 +95,8 @@ defmodule Menard.Run do
       {:excluded, 0} -> true
       {:exit, _} -> ok
       {:seed, _} -> ok
-      {:runs, runs} -> runs <= 1
+      {:runs, runs} -> runs <= 1 and result[:judged] == nil
+      {:order, _} -> true
       {:tail, _} -> (ok and result[:tests] != nil) or result[:failures] not in [nil, []]
       _ -> false
     end)
@@ -130,7 +132,7 @@ defmodule Menard.Run do
           |> Output.explain_red(out)
 
     # its failed tests once more, as `run test` does: a flake is not the change's
-    reply = Flakes.check_flakes(run, reply, failed_step)
+    reply = run |> Flakes.check_flakes(reply, failed_step) |> Judge.remember(dir)
     if reply.ok, do: warm_stale(run)
 
     if formatted == [], do: reply, else: Map.put(reply, :formatted, formatted)
@@ -142,14 +144,17 @@ defmodule Menard.Run do
     first = MixRunner.tested(run, args, run.log <> ".exunit")
     if first.ok and full?(args), do: warm_stale(run)
 
-    if Flakes.rerun?(first, args, run.dir),
-      do:
-        first
-        |> Flakes.flakes(
-          MixRunner.tested(run, List.delete(args, "--stale") ++ ["--failed"], run.log <> ".rerun.exunit")
-        )
-        |> Flakes.record_flakes(run.dir),
-      else: first
+    reply =
+      if Flakes.rerun?(first, args, run.dir),
+        do:
+          first
+          |> Flakes.flakes(
+            MixRunner.tested(run, List.delete(args, "--stale") ++ ["--failed"], run.log <> ".rerun.exunit")
+          )
+          |> Flakes.record_flakes(run.dir),
+        else: first
+
+    Judge.remember(reply, run.dir)
   end
 
   defp verb(%{dir: dir}, "format", files) do
@@ -444,6 +449,9 @@ defmodule Menard.Run do
 
         verb in @tasks and not File.regular?(Path.join(dir, "mix.exs")) ->
           Tasks.task(run, verb, args)
+
+        verb == "judge" ->
+          Lock.one_at_a_time(run, fn -> Judge.judge(run, args) end)
 
         verb in ["check", "test"] ->
           Lock.one_at_a_time(run, fn -> verb(run, verb, args) end)

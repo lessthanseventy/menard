@@ -12,7 +12,7 @@ defmodule Menard.Verbs.Run do
 
   import Menard.Verbs
 
-  @verbs ~w(check test format compile credo e2e)
+  @verbs ~w(check test format compile credo e2e judge)
 
   @doc "The noun, as both doors are made from it (`Menard.Verbs.Noun`)."
   @spec noun() :: Menard.Verbs.Noun.t()
@@ -63,6 +63,11 @@ defmodule Menard.Verbs.Run do
       runs once more: one that passes is in `flaky`, not `failures`. A run whose tests were all
       excluded by the project's tags is not ok, and says which to `--include`.
 
+      `judge` (args: `--runs N`, default 10) takes the failed tests of the last red `test` or `check`
+      in this checkout and runs each alone N times, the red run's seed first: `judged` answers per
+      test `broken`, `flaky` or `unreproduced` (docs/judge.md has the shape). It costs seconds, not a
+      suite: only the failed tests run. A mix project only.
+
       Every reply's `v` is the version of this shape; its `dir` is where it ran, from the
       repository's root (`.` is the root). `outer: "."` says that was a project nested in a repository whose root is a mix project too: not its gate.
 
@@ -73,7 +78,7 @@ defmodule Menard.Verbs.Run do
       deadline: 600_000,
       fields: [
         {:verb, :enum,
-         [values: ["check", "test", "format", "compile", "credo", "e2e", "status"], required: true]},
+         [values: ["check", "test", "format", "compile", "credo", "e2e", "status", "judge"], required: true]},
         {:args, {:list, :string}, []},
         {:dir, :string, []},
         {:committed, :boolean, []},
