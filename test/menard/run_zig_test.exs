@@ -294,6 +294,46 @@ defmodule Menard.RunZigTest do
       assert message =~ "failed 2 of 2 runs"
     end
 
+    test "run test FILE says so when the build ran fewer tests than the file names, a name with a comma lost",
+         %{zig: zig} do
+      build = Path.join(zig, "build.zig")
+
+      File.write!(
+        build,
+        build
+        |> File.read!()
+        |> String.replace(
+          "const mod_tests = b.addTest(.{",
+          """
+          const all = b.option([]const []const u8, "test-filter", "run the tests of this name") orelse &.{};
+              var kept: std.ArrayList([]const u8) = .empty;
+              for (all) |f| {
+                  if (std.mem.indexOfScalar(u8, f, ',') == null) kept.append(b.allocator, f) catch @panic("oom");
+              }
+              const mod_tests = b.addTest(.{
+                  .filters = kept.items,
+          """
+        )
+        |> String.replace(
+          "const exe_tests = b.addTest(.{",
+          "const exe_tests = b.addTest(.{\n        .filters = kept.items,"
+        )
+      )
+
+      main = Path.join(zig, "src/main.zig")
+      File.write!(main, File.read!(main) <> ~s|\ntest {\n    _ = @import("reach.zig");\n}\n|)
+
+      File.write!(
+        Path.join(zig, "src/reach.zig"),
+        ~s|const n = @import("native");\ntest "menard one" {\n    _ = n;\n}\ntest "menard a, b" {\n    return error.Nope;\n}\ntest "menard c, d" {}\n|
+      )
+
+      assert %{ok: false, failures: [%{kind: "build", message: message}]} =
+               Menard.Run.result(zig, "test", ["src/reach.zig"])
+
+      assert message =~ ~r/src\/reach\.zig names 3 tests and the build ran [12]/
+    end
+
     test "run test --flaky repeats a file that runs through the build, each run past zig's cache", %{zig: zig} do
       build = Path.join(zig, "build.zig")
 

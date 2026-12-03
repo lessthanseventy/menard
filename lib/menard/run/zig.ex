@@ -669,7 +669,7 @@ defmodule Menard.Run.Zig do
          ), []}
 
       true ->
-        {run |> result("test", Enum.map(names, &"-Dtest-filter=#{&1}")) |> counted(file), []}
+        {run |> result("test", Enum.map(names, &"-Dtest-filter=#{&1}")) |> counted(file, length(names)), []}
     end
   end
 
@@ -730,7 +730,7 @@ defmodule Menard.Run.Zig do
   defp block_body(<<char, rest::binary>>, depth, acc), do: block_body(rest, depth, <<acc::binary, char>>)
 
   # a green run with no test count is a cached pass only when zig said so; else nothing ran
-  defp counted(%{ok: true} = reply, file) when not is_map_key(reply, :tests) do
+  defp counted(%{ok: true} = reply, file, _named) when not is_map_key(reply, :tests) do
     if String.contains?(Map.get(reply, :tail, ""), "cached pass"),
       do: Map.put(reply, :cached, true),
       else:
@@ -739,7 +739,16 @@ defmodule Menard.Run.Zig do
         )
   end
 
-  defp counted(reply, _file), do: reply
+  # a name the build's filter could not carry (a comma split it) ran no test, and a bare ok hid it
+  defp counted(%{ok: true, tests: ran} = reply, file, named) when ran < named do
+    refused(
+      "#{file} names #{named} tests and the build ran #{ran}: a test name the build's test-filter did not match, " <>
+        "such as one with a comma in it, ran nothing and its failure would be missed. " <>
+        "Run the whole suite (`run test` with no file), or fix the filter in build.zig"
+    )
+  end
+
+  defp counted(reply, _file, _named), do: reply
 
   defp refused(message),
     do: %{ok: false, exit: 1, failures: [%{kind: "build", message: message}], tests: 0, failed: 0}
