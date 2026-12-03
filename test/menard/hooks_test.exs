@@ -1518,7 +1518,7 @@ defmodule Menard.HooksTest do
     assert first =~ "There is no python, perl, ruby or node in this session"
     assert first =~ "read whole"
 
-    assert {:deny, second} = bash.("s1", "bin/menard run test | head -3; echo done")
+    assert {:deny, second} = bash.("s1", "bin/menard run test | head -3 && echo done")
     assert second =~ "read whole"
     refute second =~ "There is no python"
 

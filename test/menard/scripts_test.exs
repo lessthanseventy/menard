@@ -215,12 +215,56 @@ defmodule Menard.ScriptsTest do
     for command <- [
           "/p/bin/menard run check",
           "/p/bin/menard run check | sort",
-          "/p/bin/menard run check | head; echo done",
           "git log | head -5",
           "/p/bin/menard run test && git diff | head",
           "echo menard | grep m"
         ] do
       assert Scripts.unfiltered(command) == nil, command
+    end
+  end
+
+  test "a filter before a `;` is dropped and what follows runs as written, its own filters dropped too" do
+    for {command, bare} <- [
+          {"/p/bin/menard run test | tail -c 600; git add -A && git commit -m x",
+           "/p/bin/menard run test; git add -A && git commit -m x"},
+          {"/p/bin/menard run test | tail -c 600; git rebase main | tail -1; /p/bin/menard run credo --changed | head",
+           "/p/bin/menard run test; git rebase main | tail -1; /p/bin/menard run credo --changed"},
+          {"/p/bin/menard --help | head; /p/bin/menard run test | head -3",
+           "/p/bin/menard --help | head; /p/bin/menard run test"}
+        ] do
+      assert Scripts.unfiltered(command) == bare, command
+      refute refused?(bare), bare
+    end
+
+    assert Scripts.unfiltered("/p/bin/menard run test | head; echo done") ==
+             "/p/bin/menard run test; echo done"
+
+    assert Scripts.unfiltered("/p/bin/menard --help | head; echo done") == nil
+    assert Scripts.unfiltered_note("a | head; b", "a; b") =~ "the commands after it kept"
+  end
+
+  test "a build or a test run started past menard is refused, naming menard run" do
+    for command <- [
+          "mise run build 2>&1 | tail -3",
+          "mise run test",
+          "cd /x && zig build",
+          "zig build -Doptimize=ReleaseFast",
+          "zig build test | tail",
+          "zig test src/a.zig",
+          "FOO=1 mise run build; echo done"
+        ] do
+      assert (Scripts.refused(command, @menard) || "") =~ "#{@menard} run compile", command
+    end
+
+    for command <- [
+          "zig build run",
+          "mise run check",
+          "mise run install",
+          "zig fmt src",
+          "echo mise run build",
+          "git commit -m 'zig build'"
+        ] do
+      refute refused?(command), command
     end
   end
 
@@ -283,7 +327,7 @@ defmodule Menard.ScriptsTest do
     for command <- [
           "/p/bin/menard edit - <<'EOF' | jq -c .did\nlib/a.ex\n<<<<<<< SEARCH\na\n=======\nb\n>>>>>>> REPLACE\nEOF",
           "for f in lib/a.ex lib/b.ex; do bin/menard module layout $f | jq -c .did; done",
-          "/p/bin/menard run test | head; echo done",
+          "/p/bin/menard run test | head && echo done",
           "/p/bin/menard block add t.exs test --label x 'assert 1' >/dev/null",
           "/p/bin/menard run test > /dev/null 2>&1",
           "if true; then bin/menard run test | head; fi",

@@ -44,11 +44,23 @@ defmodule Menard.Scripts do
 
   # the same, the filters ending the command line, one line: what runs bare in their place
   @unfiltered Regex.compile!(
-                ~S"\A(?<bare>(?:.*(?:[;&|(]\s*|\b(?:do|then|else)\s+|\bxargs(?:\s+-\S+)*\s+))?" <>
+                ~S"\A(?<bare>(?:.*?(?:[;&|(]\s*|\b(?:do|then|else)\s+|\bxargs(?:\s+-\S+)*\s+))??" <>
                   @wrapped <>
                   ~S"(?:\S*\/)?menard\s" <>
-                  @read <> ~S"[^|;&\n>]*?)(?:\s*" <> @pipe <> @filters <> ~S"\b[^|;&()<>\n]*)+\s*\z"
+                  @read <>
+                  ~S"[^|;&\n>]*?)(?:\s*" <>
+                  @pipe <>
+                  @filters <>
+                  ~S"\b[^|;&()<>\n]*)+(?<rest>\s*;(?!\s*(?:done|fi|esac|\)|\}))(?s:.*))?\s*\z"
               )
+
+  # a build or a test run started past menard: `mise run build|test`, `zig build` (a bare one, or
+  # its `test` step), `zig test`. `zig build run` and other steps are the project's own
+  @built Regex.compile!(
+           @starts <>
+             @wrapped <>
+             ~S"(?<run>mise\s+run\s+(?:build|test)(?=\s|$|[;&|)])|zig\s+build(?:\s+-\S+)*(?:\s+test)?(?:\s+-\S+)*(?=\s*(?:$|[;&|)>]))|zig\s+test(?=\s|$))"
+         )
 
   @doc """
   Why `command` is refused, or nil when it runs. `menard` is this menard's path; `root` is the
@@ -63,6 +75,10 @@ defmodule Menard.Scripts do
       filtered?(command) ->
         filtered_why(command)
 
+      built = built(command) ->
+        "`#{built}` runs the build or the tests around menard, and a filter on it drops the summary. " <>
+          "Run `#{menard} run compile` or `#{menard} run test`: one JSON line, read whole."
+
       script && not (programs?(command, root) or harmless?(command)) ->
         "#{script} does not run here. " <> node_tools() <> in_the_shell(menard)
 
@@ -72,9 +88,10 @@ defmodule Menard.Scripts do
   end
 
   @doc """
-  `command` without the filters its menard reply is piped into, where they end the line, or nil.
-  A filter's dropping changes nothing but what is read. Where it would change what runs (a
-  command after the filter, a heredoc, a loop) it is refused.
+  `command` without the filters its menard reply is piped into, where they end the line or a `;`
+  follows them (the commands after it run as written, their own menard filters dropped too), or
+  nil. A filter's dropping changes nothing but what is read. Where it would change what runs (an
+  `&&` after the filter, a heredoc, a loop) it is refused.
   """
   @spec unfiltered(String.t()) :: String.t() | nil
   def unfiltered(command) do
@@ -82,21 +99,28 @@ defmodule Menard.Scripts do
     # the original's
     masked = Regex.replace(~r/'[^']*'|"(?:[^"\\]|\\.)*"|2>&1/, command, &String.duplicate("_", byte_size(&1)))
 
-    with [{0, length}] <- Regex.run(@unfiltered, masked, capture: ["bare"], return: :index),
-         bare = command |> binary_part(0, length) |> String.trim_trailing(),
-         false <- Regex.match?(~r/#{@help}\z/, String.replace(bare, "2>&1", "")) do
-      bare
-    else
-      _ -> nil
+    case Regex.run(@unfiltered, masked, capture: ["bare", "rest"], return: :index) do
+      [{0, length} | unchained] when unchained == [] or hd(unchained) == {-1, 0} ->
+        unless helped?(command, length), do: binary_part(command, 0, length) |> String.trim_trailing()
+
+      [{0, length}, {start, size}] ->
+        chained(command, length, start, size)
+
+      nil ->
+        nil
     end
   end
 
   @doc "What the agent is told of `command` run as `bare`, in one line."
   @spec unfiltered_note(String.t(), String.t()) :: String.t()
   def unfiltered_note(command, bare) do
-    filters = command |> binary_part(byte_size(bare), byte_size(command) - byte_size(bare)) |> String.trim()
+    dropped =
+      if String.starts_with?(command, bare),
+        do:
+          "`#{command |> binary_part(byte_size(bare), byte_size(command) - byte_size(bare)) |> String.trim()}` was dropped",
+        else: "the filter on its reply was dropped, the commands after it kept"
 
-    "Run as `#{bare}`: `#{filters}` was dropped, menard's reply is read whole. A reply too big or " <>
+    "Run as `#{bare}`: #{dropped}, menard's reply is read whole. A reply too big or " <>
       "too noisy to read whole is menard's to fix, not to cut."
   end
 
@@ -225,6 +249,13 @@ defmodule Menard.Scripts do
     |> String.replace("2>&1", "")
     # a quoted string is an argument, not a command: `mix run -e '… "bin/menard x | head" …'`
     |> String.replace(~r/'[^']*'|"(?:[^"\\]|\\.)*"/, "''")
+  end
+
+  defp built(command) do
+    case Regex.run(@built, command |> commands_of() |> String.replace(@heredoc, ""), capture: ["run"]) do
+      [run] -> run
+      nil -> nil
+    end
   end
 
   # which it saw: the reply sent to /dev/null, or through a filter
@@ -361,5 +392,29 @@ defmodule Menard.Scripts do
     `#{menard} edit --then compile - <<'EOF'`: each file's path on a line, then its \
     `<<<<<<< SEARCH`, `=======`, `>>>>>>> REPLACE` blocks. #{shells()}\
     """
+  end
+
+  # the commands after a `;`: their own filters dropped too. A help in front stays as written, its
+  # filter with it, and only the rest is a change.
+  defp chained(command, length, start, size) do
+    after_semi =
+      command
+      |> binary_part(start, size)
+      |> String.trim_leading()
+      |> String.trim_leading(";")
+      |> String.trim_leading()
+
+    rest = if bare = unfiltered(after_semi), do: ";" <> " " <> bare, else: binary_part(command, start, size)
+
+    cond do
+      not helped?(command, length) -> (command |> binary_part(0, length) |> String.trim_trailing()) <> rest
+      bare -> binary_part(command, 0, start) <> rest
+      true -> nil
+    end
+  end
+
+  defp helped?(command, length) do
+    bare = command |> binary_part(0, length) |> String.replace("2>&1", "")
+    Regex.match?(~r/#{@help}\z/, bare)
   end
 end

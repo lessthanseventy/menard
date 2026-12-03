@@ -64,7 +64,9 @@ defmodule Menard.Piped do
       "and `--slowest-modules 10` answer as `slowest` and `slowest_modules`. A " <>
       "`mix test` or `mix precommit` piped through tail, head or grep is run as these in its place. " <>
       "`#{menard} …` itself runs bare: its reply piped into a filter that ends the line is run " <>
-      "without it, and refused where more follows."
+      "without it (a `;` and more after it run as written), and refused where `&&` follows. " <>
+      "`mise run build|test` and a bare `zig build` are refused: `#{menard} run compile|test` is the " <>
+      "way."
   end
 
   # menard's run picks the env itself; any other variable changes what the tests do
