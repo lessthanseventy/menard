@@ -12,7 +12,7 @@ defmodule Menard.Verbs.Run do
 
   import Menard.Verbs
 
-  @verbs ~w(check test format compile credo e2e judge)
+  @verbs ~w(check test format compile build credo e2e judge)
 
   @doc "The noun, as both doors are made from it (`Menard.Verbs.Noun`)."
   @spec noun() :: Menard.Verbs.Noun.t()
@@ -20,7 +20,7 @@ defmodule Menard.Verbs.Run do
     %{
       name: "run",
       usage:
-        "mix menard.run [--in DIR] [--committed] (check [--strict]|test [FILE[:LINE]] [MIX TEST FLAGS]|format [FILES]|compile|credo [FILES] [--strict] [--changed]|e2e [--only REGEX])",
+        "mix menard.run [--in DIR] [--committed] (check [--strict]|test [FILE[:LINE]] [MIX TEST FLAGS]|format [FILES]|compile|build|credo [FILES] [--strict] [--changed]|e2e [--only REGEX])",
       doc: """
       In a directory with no mix.exs, `check`, `test` and `compile` run its mise task of that name
       and answer with its tail; with a build.zig and no such task, `zig build` (`test`, and for `check`
@@ -32,6 +32,9 @@ defmodule Menard.Verbs.Run do
       and any `mix test` flag), `format` (args: files), `compile`, `credo` (args: files, `--strict`,
       `--changed` for the lines changed since the last commit, or since main on a clean tree). `dir` defaults to the root; a `test`
       given no `dir` runs in the project above its files (a `demo/` with its own mix.exs).
+
+      `build` makes the repo's real binary, where `compile` only checks: its `build` mise task, else
+      `zig build` in a Zig project, with `check`'s process-group handling and the same compile errors as `failures`.
 
       `e2e` runs the repo's own `e2e` mise task alone (a mix project or not), with `run check`'s
       process-group handling: a failing step is a `failures` entry `{kind: "e2e", name, screen}` from
@@ -92,7 +95,10 @@ defmodule Menard.Verbs.Run do
       deadline: 600_000,
       fields: [
         {:verb, :enum,
-         [values: ["check", "test", "format", "compile", "credo", "e2e", "status", "judge"], required: true]},
+         [
+           values: ["check", "test", "format", "compile", "build", "credo", "e2e", "status", "judge"],
+           required: true
+         ]},
         {:args, {:list, :string}, []},
         {:dir, :string, []},
         {:committed, :boolean, []},

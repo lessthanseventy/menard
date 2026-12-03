@@ -83,7 +83,7 @@ defmodule Menard.Scripts do
 
       built = built(command) ->
         "`#{built}` runs the build or the tests around menard, and a filter on it drops the summary. " <>
-          "Run `#{menard} run compile` or `#{menard} run test`: one JSON line, read whole."
+          "Run `#{menard} run build` or `#{menard} run test`: one JSON line, read whole."
 
       waiting?(command) ->
         "a wait on a run's files does not run here. A run that was queued answers at once and " <>

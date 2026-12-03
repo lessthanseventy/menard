@@ -65,7 +65,7 @@ defmodule Menard.Piped do
       "`mix test` or `mix precommit` piped through tail, head or grep is run as these in its place. " <>
       "`#{menard} …` itself runs bare: its reply piped into a filter that ends the line is run " <>
       "without it (commands after a `;` or a line break run as written), and refused where `&&` follows. " <>
-      "A build or a test run is `#{menard} run compile|test`, not `mise run build|test` or a bare " <>
+      "A build or a test run is `#{menard} run build|test` (`compile` only checks), not `mise run build|test` or a bare " <>
       "`zig build`."
   end
 

@@ -503,8 +503,8 @@ defmodule Menard.Run do
 
     reply =
       cond do
-        verb == "e2e" ->
-          Tasks.e2e(run, args)
+        verb in ["e2e", "build"] ->
+          Tasks.own(run, verb, args)
 
         verb == "test" and Flaky.flaky?(args) ->
           Lock.one_at_a_time(run, fn -> Flaky.run(run, args) end)

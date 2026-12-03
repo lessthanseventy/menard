@@ -49,7 +49,7 @@ defmodule Mix.Tasks.Menard.Run do
     {run_id, args} = split_run_id(args, nil, [])
 
     case args do
-      [verb | rest] when verb in ~w(check test format compile credo e2e status) ->
+      [verb | rest] when verb in ~w(check test format compile build credo e2e status) ->
         params = %{verb: verb, args: rest, dir: dir, committed: committed, wait: wait}
         params = if timeout, do: Map.put(params, :timeout, timeout), else: params
         finish(Verbs.Run.run(if(run_id, do: Map.put(params, :run_id, run_id), else: params)))

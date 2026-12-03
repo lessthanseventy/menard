@@ -659,6 +659,38 @@ defmodule Menard.RunZigTest do
     end
   end
 
+  describe "build in a zig project" do
+    @describetag skip: !System.find_executable("zig") && "needs zig"
+    @describetag timeout: 120_000
+
+    test "run build makes the real binary, and says where a compile error is" do
+      dir = Path.join(System.tmp_dir!(), "menard-zigb-#{System.pid()}-#{System.unique_integer([:positive])}")
+      File.mkdir_p!(Path.join(dir, "src"))
+      on_exit(fn -> File.rm_rf!(dir) end)
+
+      File.write!(Path.join(dir, "build.zig"), """
+      const std = @import("std");
+      pub fn build(b: *std.Build) void {
+          const exe = b.addExecutable(.{
+              .name = "app",
+              .root_module = b.createModule(.{
+                  .root_source_file = b.path("src/main.zig"),
+                  .target = b.graph.host,
+              }),
+          });
+          b.installArtifact(exe);
+      }
+      """)
+
+      File.write!(Path.join(dir, "src/main.zig"), "pub fn main() void {}\n")
+      assert %{ok: true, ran: "zig build"} = Menard.Run.result(dir, "build", [])
+      assert File.exists?(Path.join(dir, "zig-out/bin/app"))
+
+      File.write!(Path.join(dir, "src/main.zig"), "pub fn main() void { nope; }\n")
+      assert %{ok: false, failures: [%{at: "src/main.zig:1"}]} = Menard.Run.result(dir, "build", [])
+    end
+  end
+
   describe "compile in a zig project is a fast check" do
     @describetag skip: !System.find_executable("zig") && "needs zig"
     @describetag timeout: 30_000

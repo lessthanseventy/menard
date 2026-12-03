@@ -10,7 +10,7 @@ defmodule Menard.Run.Zig do
   alias Menard.Run.Progress
   alias Menard.Run.Zig.Roots
 
-  @steps %{"test" => ~w(test), "compile" => [], "check" => ~w(install test)}
+  @steps %{"test" => ~w(test), "compile" => [], "build" => [], "check" => ~w(install test)}
 
   @stuck_ms 10_000
 

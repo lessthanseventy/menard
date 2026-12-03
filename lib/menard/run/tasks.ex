@@ -22,6 +22,14 @@ defmodule Menard.Run.Tasks do
 
   def task(run, verb, args), do: task_of(run, verb, args)
 
+  @doc """
+  `e2e` (the repo's e2e task) or `build` (its `build` mise task, else `zig build`: the real
+  binary, which `compile` only checks), in a mix project or not.
+  """
+  @spec own(map(), String.t(), [String.t()]) :: map()
+  def own(run, "e2e", args), do: e2e(run, args)
+  def own(run, "build", args), do: task_of(run, "build", args)
+
   # The repo's own `e2e` mise task, in a mix project or not. Its report is `FAIL  name` then the
   # screen, each line prefixed `      | `.
   # `--only REGEX` is the task's E2E_ONLY, and only that: the server's own environment is not the caller's.
@@ -40,7 +48,8 @@ defmodule Menard.Run.Tasks do
   defp only([arg | rest], only, acc), do: only(rest, only, [arg | acc])
   defp only([], only, acc), do: {only, Enum.reverse(acc)}
 
-  defp pooled?(run, verb), do: Map.get(run, :slot, true) and verb in ["check", "test", "compile", "e2e"]
+  defp pooled?(run, verb),
+    do: Map.get(run, :slot, true) and verb in ["check", "test", "compile", "build", "e2e"]
 
   defp task_of(%{dir: dir} = run, verb, args, env \\ []) do
     none = no_task(dir, verb)

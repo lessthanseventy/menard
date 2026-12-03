@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `run build` builds a repo's real binary (its `build` mise task, else `zig build`), with the
+  process-group handling and failures of the other run verbs; the hook's refusal of `mise run build`
+  and bare `zig build` names it.
 - `run status` answers `state` (`running`, `done` or `dead`) in place of `running`, and adds
   `running_unit`, `running_for_s`, `tests` and `tests_failed`; the reply's `v` stays 1, as the
   status reply is not in a release yet. `check`'s test stage writes a progress line with the tests
