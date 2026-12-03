@@ -3,12 +3,17 @@ defmodule Menard.Run.Flaky do
   `run test --flaky`: test files run many times, each run with its own seed (so its own order),
   alone or beside the suite's neighbours, a quarter of them under load; a test that does not pass
   every run is named with the seed, order and load of its first miss, so it can be run again.
+
+  A `.zsh` file stands for the repo's `e2e` task, repeated with a quarter of its runs under load.
+  The task takes no seed, so the reply says so (`note`) and a miss names its load only; `results`
+  lists the steps that failed at least once, the task naming no other.
   """
 
   alias Menard.Run.MixRunner
   alias Menard.Run.Output
   alias Menard.Run.Progress
   alias Menard.Run.Slot
+  alias Menard.Run.Tasks
   alias Menard.Run.Zig
 
   @runs 20
@@ -24,17 +29,32 @@ defmodule Menard.Run.Flaky do
   @doc "Runs the test files in `args` (or, with `--changed`, the branch's changed ones) `--runs N` times."
   @spec run(map(), [String.t()]) :: map()
   def run(run, args) do
-    with {:ok, runs, files} <- parse(run.dir, args),
-         :ok <- supported(files) do
-      {zig, exs} = Enum.split_with(files, &(&1 |> strip_line() |> String.ends_with?(".zig")))
+    with {:ok, runs, files, options} <- parse(run.dir, args),
+         {:ok, kind} <- supported(files) do
+      case kind do
+        :e2e ->
+          hunt_e2e(run, options, runs)
 
-      merge(
-        if(exs == [], do: nil, else: hunt(run, exs, runs)),
-        if(zig == [], do: nil, else: hunt_zig(run, zig, runs))
-      )
+        :tests when options == [] ->
+          hunt_tests(run, files, runs)
+
+        :tests ->
+          refused("--only REGEX narrows the e2e task: #{Enum.join(options, " ")} has nothing to narrow here")
+      end
     else
-      {:error, message} -> %{ok: false, exit: 1, failures: [%{kind: "error", message: message}]}
+      {:error, message} -> refused(message)
     end
+  end
+
+  defp refused(message), do: %{ok: false, exit: 1, failures: [%{kind: "error", message: message}]}
+
+  defp hunt_tests(run, files, runs) do
+    {zig, exs} = Enum.split_with(files, &(&1 |> strip_line() |> String.ends_with?(".zig")))
+
+    merge(
+      if(exs == [], do: nil, else: hunt(run, exs, runs)),
+      if(zig == [], do: nil, else: hunt_zig(run, zig, runs))
+    )
   end
 
   defp parse(dir, args) do
@@ -48,16 +68,24 @@ defmodule Menard.Run.Flaky do
       changed? and rest == [] ->
         case changed_tests(dir) do
           [] -> {:error, "--changed: no test file changed against main"}
-          files -> {:ok, runs, files}
+          files -> {:ok, runs, files, []}
         end
 
       rest == [] ->
         {:error, "--flaky takes the test files to repeat, or --changed"}
 
       true ->
-        {:ok, runs, rest}
+        {files, options} = split_options(rest, [], [])
+        {:ok, runs, files, options}
     end
   end
+
+  # the e2e task's `--only REGEX` stays apart from the files
+  defp split_options(["--only", regex | rest], files, options),
+    do: split_options(rest, files, options ++ ["--only", regex])
+
+  defp split_options([file | rest], files, options), do: split_options(rest, files ++ [file], options)
+  defp split_options([], files, options), do: {files, options}
 
   defp take_runs(["--runs", n | rest], _runs, acc), do: take_runs(rest, count(n), acc)
   defp take_runs(["--runs=" <> n | rest], _runs, acc), do: take_runs(rest, count(n), acc)
@@ -194,14 +222,23 @@ defmodule Menard.Run.Flaky do
     end
   end
 
+  # a .zsh file stands for the whole e2e task, so it is repeated alone
   defp supported(files) do
-    case Enum.reject(files, &(&1 |> strip_line() |> String.ends_with?(["_test.exs", ".zig"]))) do
-      [] ->
-        :ok
+    {e2e, rest} = Enum.split_with(files, &(&1 |> strip_line() |> String.ends_with?(".zsh")))
 
-      [file | _] = other ->
+    case {e2e, Enum.reject(rest, &(&1 |> strip_line() |> String.ends_with?(["_test.exs", ".zig"])))} do
+      {_e2e, [file | _] = other} ->
         {:error,
-         "cannot repeat #{Enum.join(other, ", ")}: #{language(file)}; --flaky repeats ExUnit test files (_test.exs) and Zig files only"}
+         "cannot repeat #{Enum.join(other, ", ")}: #{language(file)}; --flaky repeats ExUnit test files (_test.exs), Zig files and the .zsh e2e"}
+
+      {[], []} ->
+        {:ok, :tests}
+
+      {_e2e, []} when rest == [] ->
+        {:ok, :e2e}
+
+      {_e2e, []} ->
+        {:error, "--flaky repeats the e2e task alone, not beside #{Enum.join(rest, ", ")}"}
     end
   end
 
@@ -209,12 +246,73 @@ defmodule Menard.Run.Flaky do
 
   defp language(file) do
     case file |> strip_line() |> Path.extname() do
-      ".zsh" -> "the zsh e2e is not repeated yet"
-      ".sh" -> "shell tests are not repeated yet"
+      ".sh" -> "shell tests are not repeated"
       "" -> "a file with no extension is no language it can repeat"
       ext -> "a #{ext} file is no language it can repeat"
     end
   end
+
+  # the e2e task takes no seed and has no order to shuffle: each run is the same task, a quarter of
+  # them under load, and a step that fails one run in N is named with that run's load
+  defp hunt_e2e(run, options, runs) do
+    results =
+      Enum.reduce_while(0..(runs - 1), {0, %{}}, fn i, {done, acc} ->
+        plan = %{i: i, seed: nil, order: "the e2e task", load: rem(i, 4) == 0}
+        reply = once_e2e(run, options, plan)
+
+        case failed_steps(reply) do
+          :unrun ->
+            {:halt, {:unrun, reply}}
+
+          failed ->
+            acc = tally(acc, failed, done, plan)
+            say(run, plan, runs, acc)
+            {:cont, {done + 1, acc}}
+        end
+      end)
+
+    case results do
+      {:unrun, reply} ->
+        reply
+
+      {_done, acc} ->
+        answer(acc, runs)
+        |> Map.delete(:steady)
+        |> Map.put(:note, "the e2e task takes no seed: runs differ only in load")
+    end
+  end
+
+  defp once_e2e(run, options, plan) do
+    load = if plan.load, do: Slot.load_count(max(System.schedulers_online() - 1, 1)), else: 0
+    # a log per run: the e2e verb reads its whole log for failures, which would hold the runs before
+    Tasks.e2e(Map.merge(run, %{load: load, log: "#{run.log}.flaky#{plan.i}"}), options)
+  end
+
+  # a red run with no failed step in it (a task that did not run) is that, not a flake
+  defp failed_steps(%{ok: true}), do: []
+
+  defp failed_steps(%{failures: failures}) do
+    if failures != [] and Enum.all?(failures, &(&1[:kind] == "e2e")), do: failures, else: :unrun
+  end
+
+  defp tally(acc, failed, done, plan) do
+    acc = Enum.reduce(failed, acc, &miss(&2, &1, done, plan))
+    missed = Enum.map(failed, &key/1)
+    Map.new(acc, fn {k, e} -> {k, bump(e, k in missed)} end)
+  end
+
+  defp miss(acc, failure, done, plan) do
+    k = key(failure)
+
+    entry =
+      Map.get(acc, k, %{name: failure[:name] || k, at: failure[:at], runs: done, passes: done, miss: nil})
+
+    Map.put(acc, k, record(entry, failure, plan))
+  end
+
+  # every step of a counted run ran, so a step already named has this run counted, and its pass too unless it missed
+  defp bump(entry, missed?),
+    do: %{entry | runs: entry.runs + 1, passes: entry.passes + if(missed?, do: 0, else: 1)}
 
   defp hunt(run, files, runs) do
     files = Enum.map(files, &strip_line/1)
@@ -280,7 +378,15 @@ defmodule Menard.Run.Flaky do
   defp record(entry, nil, _plan), do: %{entry | passes: entry.passes + 1}
 
   defp record(%{miss: nil} = entry, failure, plan),
-    do: %{entry | miss: %{seed: plan.seed, order: plan.order, load: plan.load, message: failure[:message]}}
+    do: %{
+      entry
+      | miss: %{
+          seed: plan.seed,
+          order: plan.order,
+          load: plan.load,
+          message: failure[:message] || failure[:screen]
+        }
+    }
 
   defp record(entry, _failure, _plan), do: entry
 
@@ -308,10 +414,14 @@ defmodule Menard.Run.Flaky do
       name: entry.name,
       at: entry.at,
       message:
-        "passed #{entry.passes} of #{entry.runs} runs; first miss: `mix test --seed #{miss.seed}` " <>
-          "#{miss.order}#{if miss.load, do: ", under load"}: #{miss.message}"
+        "passed #{entry.passes} of #{entry.runs} runs; first miss: #{first_miss(miss)}: #{miss.message}"
     }
   end
+
+  defp first_miss(%{seed: nil, load: load}), do: if(load, do: "under load", else: "unloaded")
+
+  defp first_miss(miss),
+    do: "`mix test --seed #{miss.seed}` #{miss.order}#{if miss.load, do: ", under load"}"
 
   defp say(%{progress: pid}, plan, runs, acc) when is_pid(pid) do
     missed = Enum.count(acc, fn {_k, e} -> e.miss != nil end)

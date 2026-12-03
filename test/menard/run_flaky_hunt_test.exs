@@ -87,6 +87,69 @@ defmodule Menard.RunFlakyHuntTest do
     assert message =~ "shell"
   end
 
+  test "a .zsh file repeats the e2e task: a step that fails one run in two is named with its run's load", %{
+    tmp_dir: dir
+  } do
+    File.mkdir_p!(Path.join(dir, ".mise/tasks"))
+    task = Path.join(dir, ".mise/tasks/e2e")
+
+    File.write!(task, """
+    #!/bin/sh
+    echo x >> "#{dir}/count"
+    if [ "$(wc -l < "#{dir}/count")" -eq 2 ]; then echo "FAIL  second run"; echo "      | screen"; exit 1; fi
+    """)
+
+    File.chmod!(task, 0o755)
+
+    assert %{ok: false, runs: 3, note: note, results: [result], failures: [failure]} =
+             reply = Run.lean(Run.result(dir, "test", ["--flaky", "--runs", "3", "e2e.zsh"]))
+
+    assert note =~ "no seed"
+    refute Map.has_key?(reply, :steady)
+    assert %{name: "second run", runs: 3, passes: 2, miss: %{seed: nil, load: false}} = result
+    assert %{kind: "flaky", message: "passed 2 of 3 runs; first miss: unloaded: screen"} = failure
+  end
+
+  test "an e2e step is counted missed only in the runs that printed its failure", %{tmp_dir: dir} do
+    File.mkdir_p!(Path.join(dir, ".mise/tasks"))
+    task = Path.join(dir, ".mise/tasks/e2e")
+
+    File.write!(task, """
+    #!/bin/sh
+    echo x >> "#{dir}/count"
+    case "$(wc -l < "#{dir}/count")" in
+      2) echo "FAIL  step a"; exit 1 ;;
+      4) echo "FAIL  step b"; exit 1 ;;
+    esac
+    """)
+
+    File.chmod!(task, 0o755)
+
+    assert %{ok: false, results: [a, b]} =
+             Run.lean(Run.result(dir, "test", ["--flaky", "--runs", "4", "e2e.zsh"]))
+
+    assert %{name: "step a", runs: 4, passes: 3} = a
+    assert %{name: "step b", runs: 4, passes: 3} = b
+  end
+
+  test "the e2e task is repeated alone, not beside test files", %{tmp_dir: dir} do
+    project(dir)
+
+    assert %{ok: false, failures: [%{message: message}]} =
+             Run.lean(Run.result(dir, "test", ["--flaky", "e2e.zsh", "test/a_test.exs"]))
+
+    assert message =~ "e2e task alone"
+  end
+
+  test "a flag only the e2e task takes is refused beside test files, not dropped", %{tmp_dir: dir} do
+    project(dir)
+
+    assert %{ok: false, failures: [%{message: message}]} =
+             Run.lean(Run.result(dir, "test", ["--flaky", "--only", "x", "test/a_test.exs"]))
+
+    assert message =~ "e2e"
+  end
+
   test "a command under load has its busy loops beside it, and they are gone when it ends" do
     # $PPID is the shell that wraps the command: its children are the two loops (pgrep leaves itself out)
     [exe | args] = Slot.loaded(["sh", "-c", "pgrep -P $PPID"], 2)

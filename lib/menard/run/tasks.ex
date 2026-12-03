@@ -64,6 +64,7 @@ defmodule Menard.Run.Tasks do
           label: "mise run #{verb}",
           env: env,
           slot: pooled?(run, verb),
+          load: Map.get(run, :load, 0),
           watch: Progress.watcher(run)
         )
       end

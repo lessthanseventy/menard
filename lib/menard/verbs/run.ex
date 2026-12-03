@@ -82,8 +82,10 @@ defmodule Menard.Verbs.Run do
       order, alone or beside the suite's neighbours, a quarter of them under load. `steady` counts the
       tests that passed every run; `results` has each one that missed any, with its `runs` and
       `passes`, and it is a `flaky` failure with the `seed`, order and load of its first miss and
-      its message. A zig or shell file is refused by name. It queues, as
-      `check` does.
+      its message. A `.zig` file repeats through `zig build test`, each run with a cache of its own.
+      A `.zsh` file stands for the repo's `e2e` task (`--only REGEX` narrows it), repeated alone, the
+      same quarter under load; it takes no seed, the reply's `note` says so, and it names no passing
+      step, so has no `steady`. A shell file is refused by name. It queues, as `check` does.
 
       Every reply's `v` is the version of this shape; its `dir` is where it ran, from the
       repository's root (`.` is the root). `outer: "."` says that was a project nested in a repository whose root is a mix project too: not its gate.
