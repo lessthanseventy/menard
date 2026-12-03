@@ -72,12 +72,32 @@ defmodule Menard.Test.Identity do
     case Sourceror.get_range(node) do
       %{start: start, end: [line: b, column: cb]} ->
         {a, ca} = first_position(node, {start[:line], start[:column]})
-        slice(source, a, ca, b, cb)
+        slice(source, a, ca, b, sigil_end(node, source, a, ca, b, cb))
 
       nil ->
         nil
     end
   end
+
+  # Sourceror's end of a sigil leaves out one character per escaped delimiter in it (`~r/a\/b/` ends
+  # before `b/`), so a one-line sigil is read to its closing delimiter and modifiers from the source
+  defp sigil_end({sigil, meta, _}, source, line, col, line, cb) when is_atom(sigil) do
+    delimiter = meta[:delimiter]
+
+    with true <- String.starts_with?(Atom.to_string(sigil), "sigil_"),
+         true <- delimiter in ~w(/ | " ' !),
+         d = Regex.escape(delimiter),
+         [text] <- Regex.run(~r/^~[a-zA-Z]+#{d}(?:\\.|[^\\#{d}])*#{d}[a-zA-Z]*/, line_from(source, line, col)) do
+      col + String.length(text)
+    else
+      _ -> cb
+    end
+  end
+
+  defp sigil_end(_node, _source, _line, _col, _b, cb), do: cb
+
+  defp line_from(source, line, col),
+    do: source |> String.split("\n") |> Enum.at(line - 1, "") |> String.slice((col - 1)..-1//1)
 
   # Sourceror starts `x not in y` at `not` and `__MODULE__.A.f()` after `__MODULE__`; where a node
   # inside says it begins earlier, it does
