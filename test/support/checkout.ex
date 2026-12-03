@@ -46,7 +46,8 @@ defmodule Menard.Test.Checkout do
   defp copy_tracked!(src, dest, f) do
     case File.cp(src, dest) do
       :ok ->
-        :ok
+        # bin/menard calls a build stale when a source is newer than its manifest
+        File.touch!(dest, File.stat!(src, time: :posix).mtime)
 
       {:error, why} ->
         flunk(
@@ -87,8 +88,16 @@ defmodule Menard.Test.Checkout do
         end)
         |> List.to_tuple()
 
+      # the manifest keeps its time: a copy of a checkout with unbuilt edits stays stale to bin/menard
+      mtime = File.stat!(manifest, time: :posix).mtime
       File.write!(manifest, :erlang.term_to_binary(rehomed, [:compressed]))
-      File.write!(Path.join(copy, "_build/dev/.menard-built-at"), copy)
+      File.touch!(manifest, mtime)
+
+      build = Path.join(copy, "_build/dev")
+      File.write!(Path.join(build, ".menard-built-at"), copy)
+
+      libs = for lib <- Path.wildcard(Path.join(build, "lib/*/ebin")), do: Path.relative_to(lib, copy)
+      File.write!(Path.join(build, ".menard-built-libs"), Enum.map_join(Enum.sort(libs), &"#{&1}\n"))
     end
   end
 
