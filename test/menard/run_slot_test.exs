@@ -184,7 +184,7 @@ defmodule Menard.RunSlotTest do
     bin: bin
   } do
     # outside this repo's worktree, where a `check` would be handed to babylon's queue instead
-    dir = Path.join(System.tmp_dir!(), "menard-slot-#{System.unique_integer([:positive])}")
+    dir = Path.join(System.tmp_dir!(), "menard-slot-#{System.pid()}-#{System.unique_integer([:positive])}")
     File.mkdir_p!(dir)
     on_exit(fn -> File.rm_rf!(dir) end)
     # each run's deadline is `timeout`'s argument, its parent's: given, not timed
