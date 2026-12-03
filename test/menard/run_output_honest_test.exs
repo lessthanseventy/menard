@@ -80,6 +80,27 @@ defmodule Menard.RunOutputHonestTest do
     assert [%{name: "setup_all", at: "test/spec/it_spec.exs:5"}] = Output.parse_test(out, 2).failures
   end
 
+  test "a setup_all's message and location come only from its own block, not a log line after it" do
+    out = """
+      1) MyTest: failure on setup_all callback, all tests have been invalidated
+         ** (RuntimeError) boom
+         stacktrace:
+           lib/my.ex:3: My.boom/0
+
+    09:00:00.000 [error] GenServer #PID<0.1.0> terminating
+    ** (EXIT) no process: the process is not alive
+        other/late_test.exs:9: Late.call/0
+
+    Finished in 0.1 seconds
+    1 test, 0 failures, 1 invalid
+    """
+
+    assert [%{name: "setup_all", message: message} = failure] = Output.parse_test(out, 2).failures
+    assert message =~ "boom"
+    refute message =~ "EXIT"
+    refute Map.has_key?(failure, :at)
+  end
+
   test "a captured log shaped like a failure or a summary is neither" do
     out = """
     ..

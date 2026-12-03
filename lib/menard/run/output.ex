@@ -342,6 +342,8 @@ defmodule Menard.Run.Output do
     |> Regex.scan(out)
     |> Enum.map(fn
       [_, "", "", module, body] ->
+        body = own_lines(body)
+
         %{
           kind: "test",
           name: "setup_all",
