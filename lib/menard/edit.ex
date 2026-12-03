@@ -121,40 +121,34 @@ defmodule Menard.Edit do
   end
 
   # A SEARCH may hold a git conflict hunk (`<<<<<<< HEAD` … `=======` … `>>>>>>> sha`) to resolve
-  # it: the hunk's own `=======` is text, the one after it is the block's.
-  defp split_outside_conflict(lines), do: split_outside_conflict(lines, false, [])
+  # it: a `=======` followed by a `>>>>>>> sha` line before any other `=======` or
+  # `>>>>>>> REPLACE` is the hunk's, text; any other is the block's.
+  defp split_outside_conflict(lines), do: split_outside_conflict(lines, [])
 
-  defp split_outside_conflict([], _open, seen), do: {Enum.reverse(seen), []}
+  defp split_outside_conflict([], seen), do: {Enum.reverse(seen), []}
 
-  defp split_outside_conflict(["=======" | _] = rest, false, seen), do: {Enum.reverse(seen), rest}
-
-  defp split_outside_conflict([line | rest], open, seen) do
-    open =
-      cond do
-        git_open?(line) -> true
-        git_close?(line) -> false
-        true -> open
-      end
-
-    split_outside_conflict(rest, open, [line | seen])
+  defp split_outside_conflict(["=======" | after_mark] = rest, seen) do
+    if hunk_separator?(after_mark),
+      do: split_outside_conflict(after_mark, ["=======" | seen]),
+      else: {Enum.reverse(seen), rest}
   end
 
-  defp git_open?(line), do: String.starts_with?(line, "<<<<<<< ") and line != "<<<<<<< SEARCH"
+  defp split_outside_conflict([line | rest], seen), do: split_outside_conflict(rest, [line | seen])
+
+  defp hunk_separator?(lines) do
+    case Enum.find(lines, &(&1 in ["=======", ">>>>>>> REPLACE"] or git_close?(&1))) do
+      nil -> false
+      line -> git_close?(line)
+    end
+  end
+
   defp git_close?(line), do: String.starts_with?(line, ">>>>>>> ") and line != ">>>>>>> REPLACE"
 
-  defp conflict_separators(text) do
-    {_open, inside} =
-      Enum.reduce(text, {false, []}, fn line, {open, inside} ->
-        cond do
-          git_open?(line) -> {true, inside}
-          git_close?(line) -> {false, inside}
-          open and line == "=======" -> {open, [line | inside]}
-          true -> {open, inside}
-        end
-      end)
+  defp conflict_separators(text),
+    do: for(["=======" | after_mark] <- tails(text), hunk_separator?(after_mark), do: "=======")
 
-    inside
-  end
+  defp tails([]), do: []
+  defp tails([_ | rest] = lines), do: [lines | tails(rest)]
 
   # A replacement ends at `>>>>>>> REPLACE`, or at a second `=======` with the next block or the end
   # right after it. A `=======` with more text before a REPLACE is a block written wrong, refused.

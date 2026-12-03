@@ -336,6 +336,26 @@ defmodule Menard.EditTest do
     assert {:ok, [%{old: ^hunk, new: "merged"}]} = Menard.Edit.blocks(text)
   end
 
+  test "an edit resolves a conflict in a file and leaves no marker", %{tmp_dir: dir} do
+    File.write!(Path.join(dir, "notes.md"), "x\n<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> abc123\ny\n")
+
+    text =
+      "notes.md\n<<<<<<< SEARCH\n<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> abc123\n=======\nboth\n>>>>>>> REPLACE\n"
+
+    assert {:ok, edits} = Menard.Edit.blocks(text)
+    assert {:ok, _} = edit(dir, edits)
+    assert read(dir, "notes.md") == "x\nboth\ny\n"
+    refute read(dir, "notes.md") =~ ~r/^(<<<<<<<|=======|>>>>>>>)/m
+  end
+
+  test "a SEARCH of one marker line of a hunk still parses, with blocks after it" do
+    text =
+      "notes.md\n<<<<<<< SEARCH\n<<<<<<< HEAD\n=======\n>>>>>>> REPLACE\n\n" <>
+        "notes.md\n<<<<<<< SEARCH\n>>>>>>> abc\n=======\n>>>>>>> REPLACE\n"
+
+    assert {:ok, [%{old: "<<<<<<< HEAD", new: ""}, %{old: ">>>>>>> abc", new: ""}]} = Menard.Edit.blocks(text)
+  end
+
   defp put_cwd(dir), do: Process.put(:menard_cwd, dir)
 
   @tag :tmp_dir
