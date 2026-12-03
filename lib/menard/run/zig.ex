@@ -647,10 +647,24 @@ defmodule Menard.Run.Zig do
              "Import it from a file the build's test step compiles, or run the whole suite (`run test` with no file)"
          ), []}
 
+      ambiguous?(dir, file, names) ->
+        {refused(
+           "a filter matches by substring and another file of the project has a test whose name contains one of #{file}'s, " <>
+             "so its tests can't be told apart in the build's count: run the whole suite (`run test` with no file)"
+         ), []}
+
       true ->
-        reply = run |> result("test", Enum.map(names, &"-Dtest-filter=#{&1}")) |> reached(file, names)
-        {reply, []}
+        reply = result(run, "test", Enum.map(names, &"-Dtest-filter=#{&1}"))
+        {reached(run, reply, file, names), []}
     end
+  end
+
+  defp ambiguous?(dir, file, names) do
+    dir
+    |> project_files()
+    |> Enum.reject(&(&1 == file))
+    |> Enum.flat_map(&test_names(Path.join(dir, &1)))
+    |> Enum.any?(fn other -> Enum.any?(names, &String.contains?(other, &1)) end)
   end
 
   # the build's test roots are not known without running it: a file nothing imports is surely out of them
@@ -662,17 +676,27 @@ defmodule Menard.Run.Zig do
     end)
   end
 
-  # a filter only reaches tests the build's test roots import: fewer tests than names means some
-  # of this file's did not run (none, or another file's of a like name stood in)
-  defp reached(%{ok: true, tests: tests} = reply, file, names) when tests < length(names) do
-    message =
-      "the build's tests do not include #{file}: #{tests} ran for its #{length(names)} named tests. " <>
-        "Import it from a file the build's test step compiles, or run the whole suite (`run test` with no file)"
+  # A filter only runs the tests the build's test roots reach, and never drops an unnamed test, so
+  # the build's count holds tests that are not this file's. A filter matching nothing counts those
+  # alone: what is over that is this file's (`ambiguous?/3` ruled out another file's of a like name).
+  defp reached(run, %{ok: true} = reply, file, names) do
+    baseline =
+      result(run, "test", ["-Dtest-filter=menard-matches-no-test-#{System.unique_integer([:positive])}"])
 
-    %{reply | ok: false, exit: 1, failures: [%{kind: "build", message: message}]}
+    own = reply.tests - Map.get(baseline, :tests, 0)
+
+    if baseline.ok and own >= length(names) do
+      %{reply | tests: own}
+    else
+      message =
+        "the build's tests do not include #{file}: #{max(own, 0)} of its #{length(names)} named tests ran. " <>
+          "Import it from a file the build's test step compiles, or run the whole suite (`run test` with no file)"
+
+      %{reply | ok: false, exit: 1, failures: [%{kind: "build", message: message}]}
+    end
   end
 
-  defp reached(reply, _file, _names), do: reply
+  defp reached(_run, reply, _file, _names), do: reply
 
   defp refused(message),
     do: %{ok: false, exit: 1, failures: [%{kind: "build", message: message}], tests: 0, failed: 0}

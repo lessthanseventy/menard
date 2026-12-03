@@ -356,8 +356,7 @@ defmodule Menard.RunZigTest do
 
       assert %{
                ok: true,
-               # main.zig's unnamed test, which a filter does not drop, is the third
-               tests: 3,
+               tests: 2,
                ran: "zig build test -Dtest-filter=menard reach one -Dtest-filter=menard reach two"
              } =
                Menard.Run.result(zig, "test", ["src/reach.zig"])
@@ -370,6 +369,32 @@ defmodule Menard.RunZigTest do
 
       assert %{ok: false, failures: [%{message: "the build's tests do not include src/orphan.zig" <> _}]} =
                Menard.Run.result(zig, "test", ["src/orphan.zig"])
+
+      # imported, but from runtime code and not from main.zig's test block: the unnamed test
+      # keeps the build's count above zero, and still none of this file's tests ran
+      File.write!(
+        Path.join(zig, "src/late.zig"),
+        ~s|const n = @import("native");\ntest "menard late" {\n    _ = n;\n}\n|
+      )
+
+      File.write!(main, File.read!(main) <> ~s|\npub const late = @import("late.zig");\n|)
+
+      assert %{
+               ok: false,
+               failures: [%{message: "the build's tests do not include src/late.zig: 0 of its 1" <> _}]
+             } =
+               Menard.Run.result(zig, "test", ["src/late.zig"])
+
+      # another file's test name contains this one's: the counts can't be told apart
+      File.write!(
+        Path.join(zig, "src/dup.zig"),
+        ~s|const n = @import("native");\ntest "menard reach" {\n    _ = n;\n}\n|
+      )
+
+      File.write!(main, File.read!(main) <> ~s|\npub const dup = @import("dup.zig");\n|)
+
+      assert %{ok: false, failures: [%{message: "a filter matches by substring" <> _}]} =
+               Menard.Run.result(zig, "test", ["src/dup.zig"])
 
       assert %{ok: false, failures: [%{message: flags}]} =
                Menard.Run.result(zig, "test", ["src/reach.zig", "-O", "ReleaseFast"])
