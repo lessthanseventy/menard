@@ -65,7 +65,7 @@ defmodule Menard.Scripts do
              ~S"(?<run>mise\s+run\s+(?:build|test)(?=\s|$|[;&|)])|zig\s+build" <>
              @zig_flags <>
              ~S"(?:\s+test)?" <>
-             @zig_flags <> ~S"(?=\s*(?:$|[;&|)>]))|zig\s+test(?=\s|$))"
+             @zig_flags <> ~S"(?=\s*(?:$|[;&|)>\n]))|zig\s+test(?=\s|$))"
          )
 
   @doc """
@@ -100,9 +100,9 @@ defmodule Menard.Scripts do
 
   @doc """
   `command` without the filters its menard reply is piped into, where they end the line or a `;`
-  follows them (the commands after it run as written, their own menard filters dropped too), or
-  nil. A filter's dropping changes nothing but what is read. Where it would change what runs (an
-  `&&` after the filter, a heredoc, a loop) it is refused.
+  or a line break follows them (the commands after it run as written, their own menard filters
+  dropped too; a heredoc's body is left alone), or nil. A filter's dropping changes nothing but
+  what is read. Where it would change what runs (an `&&` after the filter, a loop) it is refused.
   """
   @spec unfiltered(String.t()) :: String.t() | nil
   def unfiltered(command) do

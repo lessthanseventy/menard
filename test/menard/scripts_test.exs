@@ -293,6 +293,9 @@ defmodule Menard.ScriptsTest do
           "zig build test | tail",
           "zig build test --summary all 2>&1 | tail",
           "zig build --summary all",
+          "zig build\ngit status",
+          "zig build\r\ngit status",
+          "zig build\r",
           "zig test src/a.zig",
           "FOO=1 mise run build; echo done"
         ] do
