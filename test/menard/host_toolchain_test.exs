@@ -67,6 +67,8 @@ defmodule Menard.HostToolchainTest do
     System.put_env("MISE_GLOBAL_CONFIG_FILE", global)
 
     try do
+      # through `mise exec`, or the refute below holds of a run mise never touched
+      assert {["env" | _], ""} = Menard.host_argv(host, ["mix"])
       {out, status} = Menard.host_mix(host, ["--version"])
       assert status == 0, out
       refute out =~ "missing"
