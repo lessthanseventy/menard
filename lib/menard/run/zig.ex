@@ -89,7 +89,8 @@ defmodule Menard.Run.Zig do
   imports in `test` blocks, reaches it, its tests run
   through the build's test step, filtered to the names of its `test "…"` and `test name` blocks
   (a filter matches by substring, so another file's test of a like name runs too, and `tests` is
-  the build's count; a pass zig cached says `cached: true` with no count). Anywhere else the reply
+  the build's count; a pass zig cached says `cached: true` with no count; a green build that ran
+  fewer tests than the file names is refused, a test named in the file did not run). Anywhere else the reply
   refuses at once and names the command to run.
   """
   @spec test_files(map(), [String.t()], [String.t()]) :: map()
@@ -739,7 +740,8 @@ defmodule Menard.Run.Zig do
         )
   end
 
-  # a name the build's filter could not carry (a comma split it) ran no test, and a bare ok hid it
+  # a green build that ran fewer tests than the file names left one unrun (a filter that drops a
+  # name with a comma is one cause), and a bare ok hid it
   defp counted(%{ok: true, tests: ran}, file, named) when ran < named do
     refused(
       "#{file} names #{named} tests and the build ran #{ran}: a test named in the file did not run, so its failure would be missed " <>
