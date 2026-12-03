@@ -298,32 +298,31 @@ defmodule Menard.RunZigTest do
       drop_comma_filters(zig)
 
       main = Path.join(zig, "src/main.zig")
-      File.write!(main, File.read!(main) <> ~s|\ntest {\n    _ = @import("reach.zig");\n}\n|)
+
+      File.write!(
+        main,
+        File.read!(main) <>
+          ~s|\ntest {\n    _ = @import("reach.zig");\n}\ntest {\n    _ = @import("reach2.zig");\n}\n|
+      )
 
       File.write!(
         Path.join(zig, "src/reach.zig"),
         ~s|const n = @import("native");\ntest "menard one" {\n    _ = n;\n}\ntest "menard a, b" {}\n|
       )
 
-      assert %{ok: false, failures: [%{kind: "build", message: message}]} =
-               Menard.Run.result(zig, "test", ["src/reach.zig"])
-
-      assert message =~ "src/reach.zig names 2 tests and the build's filter ran 1"
-
-      File.write!(main, File.read!(main) <> ~s|\ntest {\n    _ = @import("reach2.zig");\n}\n|)
-
       File.write!(
         Path.join(zig, "src/reach2.zig"),
         ~s|const n = @import("native");\ntest "menard two" {\n    _ = n;\n}\n|
       )
 
+      # another file first, sources unchanged after: a baseline shared between files would be a
+      # cached pass with no count here, and reach.zig's unfiltered tests would hide its lost name
       assert %{ok: true} = Menard.Run.result(zig, "test", ["src/reach2.zig"])
 
-      reach = Path.join(zig, "src/reach.zig")
-      File.write!(reach, File.read!(reach) <> "\n// edited\n")
-
-      assert %{ok: false, failures: [%{message: ^message}]} =
+      assert %{ok: false, failures: [%{kind: "build", message: message}]} =
                Menard.Run.result(zig, "test", ["src/reach.zig"])
+
+      assert message =~ "src/reach.zig names 2 tests and the build's filter ran 1"
     end
 
     test "run test FILE says so when the build ran fewer tests than the file names, a name with a comma lost",

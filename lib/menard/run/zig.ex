@@ -759,9 +759,9 @@ defmodule Menard.Run.Zig do
 
   # Tests that run whatever the filter says (an unnamed `test {}`) pad the count: a run whose filter
   # matches nothing counts them alone. Its filter is keyed to the file's names, so it goes stale
-  # with the filtered run (one cache entry per set of names, not one per call). A test of an artifact the build
-  # does not filter, run fresh by the filtered run, is cached by then and stays in the count, and so
-  # does a like-named test that the filter also matches: neither is caught.
+  # with the filtered run (one cache entry per set of names, not one per call). A test of an
+  # artifact the build does not filter, run fresh by the filtered run, is cached by then and stays
+  # in the count, and so does a like-named test that the filter also matches: neither is caught.
   defp unfiltered(%{ok: true, tests: _}, run, names) do
     case result(run, "test", ["-Dtest-filter=no test is named this #{:erlang.phash2(names)}"]) do
       %{ok: true, tests: n} -> n
