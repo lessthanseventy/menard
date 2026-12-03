@@ -9,7 +9,7 @@ defmodule Menard.Run.Queue do
   alias Menard.Run
 
   # verb => {babylon's kind, the child's deadline in seconds}
-  @long %{"check" => {"test", 900}, "e2e" => {"e2e", 1800}}
+  @long %{"check" => {"test", 900}, "e2e" => {"e2e", 1800}, "flaky" => {"test", 1800}}
   # the child's own deadline kills what the run started; this outer one only catches a stuck child
   @backstop 60
 
@@ -28,7 +28,7 @@ defmodule Menard.Run.Queue do
 
   @doc "The verbs that are long enough to queue."
   @spec long?(String.t()) :: boolean()
-  def long?(verb), do: is_map_key(@long, verb)
+  def long?(verb, args \\ []), do: is_map_key(@long, kind_of(verb, args))
 
   @doc """
   The babylon ticket whose worktree `dir` is: a linked git worktree on a `tN-…` branch, with
@@ -59,7 +59,7 @@ defmodule Menard.Run.Queue do
   """
   @spec start(String.t(), String.t(), [String.t()], pos_integer(), keyword()) :: {:ok, map()} | :sync
   def start(dir, verb, args, ticket, opts \\ []) do
-    {kind, long} = Map.fetch!(@long, verb)
+    {kind, long} = Map.fetch!(@long, kind_of(verb, args))
     seconds = opts[:seconds] || long
     env = [{"TMUX_PANE", pane()}]
 
@@ -118,6 +118,10 @@ defmodule Menard.Run.Queue do
   @doc false
   @spec script() :: String.t()
   def script, do: @script
+
+  # a `test --flaky` repeats files many times: a long run like `check`
+  defp kind_of("test", args), do: if("--flaky" in args, do: "flaky", else: "test")
+  defp kind_of(verb, _args), do: verb
 
   defp pane, do: Menard.session_env("TMUX_PANE")
 end

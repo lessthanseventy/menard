@@ -8,6 +8,7 @@ defmodule Menard.Run do
   """
 
   alias Menard.Run.Flakes
+  alias Menard.Run.Flaky
   alias Menard.Run.FormatterConfig
   alias Menard.Run.Judge
   alias Menard.Run.Lint
@@ -45,7 +46,9 @@ defmodule Menard.Run do
       log: log,
       deadline: if(ms = opts[:timeout], do: System.monotonic_time(:millisecond) + ms),
       progress:
-        if(verb in @reporting, do: Progress.start(Keyword.put(opts, :fail_fast, "--fail-fast" in args)))
+        if(verb in @reporting or (verb == "test" and Flaky.flaky?(args)),
+          do: Progress.start(Keyword.put(opts, :fail_fast, "--fail-fast" in args))
+        )
     }
 
     reply = run(run, verb, args)
@@ -446,6 +449,9 @@ defmodule Menard.Run do
       cond do
         verb == "e2e" ->
           Tasks.e2e(run, args)
+
+        verb == "test" and Flaky.flaky?(args) ->
+          Lock.one_at_a_time(run, fn -> Flaky.run(run, args) end)
 
         verb in @tasks and not File.regular?(Path.join(dir, "mix.exs")) ->
           Tasks.task(run, verb, args)
