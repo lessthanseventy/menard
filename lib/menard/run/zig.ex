@@ -90,8 +90,10 @@ defmodule Menard.Run.Zig do
   imports in `test` blocks, reaches it, its tests run
   through the build's test step, filtered to the names of its `test "…"` and `test name` blocks
   (a filter matches by substring, so another file's test of a like name runs too, and `tests` is
-  the build's count; a pass zig cached says `cached: true` with no count; a green build that ran
-  fewer tests than the file names is refused, a test named in the file did not run). Anywhere else the reply
+  the build's count; a pass zig cached says `cached: true` with no count; a green build whose filter
+  ran fewer tests than the file names is refused, a test named in the file did not run: the tests
+  that run whatever the filter says are taken from the count first, by a run whose filter matches
+  nothing). Anywhere else the reply
   refuses at once and names the command to run.
   """
   @spec test_files(map(), [String.t()], [String.t()]) :: map()
@@ -672,7 +674,8 @@ defmodule Menard.Run.Zig do
          ), []}
 
       true ->
-        {run |> result("test", Enum.map(names, &"-Dtest-filter=#{&1}")) |> counted(file, length(names)), []}
+        reply = result(run, "test", Enum.map(names, &"-Dtest-filter=#{&1}"))
+        {counted(reply, file, length(names), unfiltered(reply, run)), []}
     end
   end
 
@@ -733,7 +736,7 @@ defmodule Menard.Run.Zig do
   defp block_body(<<char, rest::binary>>, depth, acc), do: block_body(rest, depth, <<acc::binary, char>>)
 
   # a green run with no test count is a cached pass only when zig said so; else nothing ran
-  defp counted(%{ok: true} = reply, file, _named) when not is_map_key(reply, :tests) do
+  defp counted(%{ok: true} = reply, file, _named, _unfiltered) when not is_map_key(reply, :tests) do
     if String.contains?(Map.get(reply, :tail, ""), "cached pass"),
       do: Map.put(reply, :cached, true),
       else:
@@ -744,15 +747,29 @@ defmodule Menard.Run.Zig do
 
   # a green build that ran fewer tests than the file names left one unrun (a filter that drops a
   # name with a comma is one cause), and a bare ok hid it
-  defp counted(%{ok: true, tests: ran}, file, named) when ran < named do
+  defp counted(%{ok: true, tests: ran}, file, named, unfiltered) when ran - unfiltered < named do
     refused(
-      "#{file} names #{named} tests and the build ran #{ran}: a test named in the file did not run, so its failure would be missed " <>
+      "#{file} names #{named} tests and the build's filter ran #{ran - unfiltered}: a test named in the file did not run, so its failure would be missed " <>
         "(one cause: a name the build's test-filter does not carry, such as one with a comma). " <>
         "Run the whole suite (`run test` with no file)"
     )
   end
 
-  defp counted(reply, _file, _named), do: reply
+  defp counted(reply, _file, _named, _unfiltered), do: reply
+
+  # Tests that run whatever the filter says (an unnamed `test {}`) pad the count: a run whose filter
+  # matches nothing counts them alone. Its filter is new each call, so zig reruns the filtered
+  # artifacts and the count is never a cached run's missing one. A test of an artifact the build
+  # does not filter, run fresh by the filtered run, is cached by then and stays in the count, and so
+  # does a like-named test that the filter also matches: neither is caught.
+  defp unfiltered(%{ok: true, tests: _}, run) do
+    case result(run, "test", ["-Dtest-filter=no test is named this #{System.unique_integer([:positive])}"]) do
+      %{ok: true, tests: n} -> n
+      _ -> 0
+    end
+  end
+
+  defp unfiltered(_reply, _run), do: 0
 
   defp refused(message),
     do: %{ok: false, exit: 1, failures: [%{kind: "build", message: message}], tests: 0, failed: 0}
