@@ -226,6 +226,10 @@ defmodule Menard.Run.Queue do
     :ok
   end
 
+  @doc "How long a verb in a ticket's worktree runs before it is answered `queued`, in ms: the launcher's and the door's."
+  @spec early() :: pos_integer()
+  def early, do: @early
+
   @doc false
   @spec script() :: String.t()
   def script, do: @script

@@ -56,9 +56,6 @@ defmodule Menard.Door do
   # itself), and the longest a verb may run
   @connections 32
   @verb_limit 15 * 60 * 1000
-  # a verb still running after this long, in a babylon ticket's worktree, is answered `queued` and
-  # goes on: the caller's shell tool gives up at two minutes
-  @early 100_000
 
   @doc "Listen for the launcher, under `Menard.Supervisor`; `key:` and `dir:` for a test's own."
   @spec open(keyword()) :: Supervisor.on_start_child()
@@ -122,7 +119,7 @@ defmodule Menard.Door do
       active: :counters.new(1, []),
       max: opts[:max] || @connections,
       timeout: opts[:timeout] || @verb_limit,
-      early: opts[:early] || @early
+      early: opts[:early] || Queue.early()
     }
 
     {:ok, _} = Task.start_link(fn -> accept(listen, door, limits) end)
