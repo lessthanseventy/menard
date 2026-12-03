@@ -371,7 +371,8 @@ defmodule Menard.RunTest do
              } = Menard.Run.result(dir, "e2e", [])
     end
 
-    test "e2e --only REGEX runs its task with E2E_ONLY set, and without it unset", %{dir: dir} do
+    # without --only it is unset: Menard.RunE2eEnvTest, which sets E2E_ONLY and so runs alone
+    test "e2e --only REGEX runs its task with E2E_ONLY set", %{dir: dir} do
       mise_task(dir, "e2e", ~S|echo "only=[${E2E_ONLY-unset}] args=[$*]"|)
 
       assert %{ok: true, tail: tail} = Menard.Run.result(dir, "e2e", ["--only", "click"])
