@@ -284,8 +284,17 @@ defmodule Menard.Run.Flaky do
 
   defp once_e2e(run, options, plan) do
     load = if plan.load, do: Slot.load_count(max(System.schedulers_online() - 1, 1)), else: 0
-    # a log per run: the e2e verb reads its whole log for failures, which would hold the runs before
-    Tasks.e2e(Map.merge(run, %{load: load, log: "#{run.log}.flaky#{plan.i}"}), options)
+    # a log per run: the e2e verb reads its whole log for failures, which would hold the runs before;
+    # each run's lines then go on to the run's own log, which the reply names, and its file is removed
+    own = "#{run.log}.flaky#{plan.i}"
+    reply = Tasks.e2e(Map.merge(run, %{load: load, log: own}), options)
+
+    with {:ok, out} <- File.read(own) do
+      File.write!(run.log, out, [:append])
+      File.rm(own)
+    end
+
+    reply
   end
 
   # a red run with no failed step in it (a task that did not run) is that, not a flake
