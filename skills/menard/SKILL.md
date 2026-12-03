@@ -115,6 +115,10 @@ since its `version`), `rename` with `versions`, `module {verb: "add" | "layout" 
   then for each: the file, `<<<<<<< SEARCH`, the text, `=======`, the new text, `>>>>>>> REPLACE`.
   `no_format: true` (`--no-format`) writes the files as patched, with no formatter run: for a file
   whose lines must stay where they are.
+- **A git conflict is resolved by `edit`**: a SEARCH may hold the whole hunk, `<<<<<<< HEAD` to
+  `>>>>>>> sha` with its `=======`, and the replacement is the resolved text. A refused edit exits
+  non-zero, so `edit … && git add && git rebase --continue` stops; check no marker is left
+  (`git grep -n '^<<<<<<<\|^>>>>>>>'`) before `git add`, never chain past a refusal with `;`.
 - **`test` and `describe` are macros, not functions**: `block` reaches them by `label`.
 - **A zero-arity clause, or a function's only clause, takes `head: ""`.** Among several it is
   refused with their heads: copy one.

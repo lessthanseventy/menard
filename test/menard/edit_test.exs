@@ -329,6 +329,13 @@ defmodule Menard.EditTest do
     assert why =~ "a second `=======`"
   end
 
+  test "a SEARCH holds a git conflict hunk, its separator included, so a conflict is resolved by edit" do
+    hunk = "<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> f97bd61d"
+    text = "lib/a.ex\n<<<<<<< SEARCH\n#{hunk}\n=======\nmerged\n>>>>>>> REPLACE\n"
+
+    assert {:ok, [%{old: ^hunk, new: "merged"}]} = Menard.Edit.blocks(text)
+  end
+
   defp put_cwd(dir), do: Process.put(:menard_cwd, dir)
 
   @tag :tmp_dir

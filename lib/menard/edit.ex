@@ -106,11 +106,54 @@ defmodule Menard.Edit do
   defp blocks([line | _lines], _edits),
     do: {:error, "expected a file's path and then `<<<<<<< SEARCH`, got: #{line}"}
 
+  defp upto(lines, "=======" = mark, file) do
+    case split_outside_conflict(lines) do
+      {_text, []} -> {:error, "#{file}: a block has no `#{mark}` line"}
+      {text, [^mark | rest]} -> unmarked(text, rest, file)
+    end
+  end
+
   defp upto(lines, mark, file) do
     case Enum.split_while(lines, &(&1 != mark)) do
       {_text, []} -> {:error, "#{file}: a block has no `#{mark}` line"}
       {text, [^mark | rest]} -> unmarked(text, rest, file)
     end
+  end
+
+  # A SEARCH may hold a git conflict hunk (`<<<<<<< HEAD` … `=======` … `>>>>>>> sha`) to resolve
+  # it: the hunk's own `=======` is text, the one after it is the block's.
+  defp split_outside_conflict(lines), do: split_outside_conflict(lines, false, [])
+
+  defp split_outside_conflict([], _open, seen), do: {Enum.reverse(seen), []}
+
+  defp split_outside_conflict(["=======" | _] = rest, false, seen), do: {Enum.reverse(seen), rest}
+
+  defp split_outside_conflict([line | rest], open, seen) do
+    open =
+      cond do
+        git_open?(line) -> true
+        git_close?(line) -> false
+        true -> open
+      end
+
+    split_outside_conflict(rest, open, [line | seen])
+  end
+
+  defp git_open?(line), do: String.starts_with?(line, "<<<<<<< ") and line != "<<<<<<< SEARCH"
+  defp git_close?(line), do: String.starts_with?(line, ">>>>>>> ") and line != ">>>>>>> REPLACE"
+
+  defp conflict_separators(text) do
+    {_open, inside} =
+      Enum.reduce(text, {false, []}, fn line, {open, inside} ->
+        cond do
+          git_open?(line) -> {true, inside}
+          git_close?(line) -> {false, inside}
+          open and line == "=======" -> {open, [line | inside]}
+          true -> {open, inside}
+        end
+      end)
+
+    inside
   end
 
   # A replacement ends at `>>>>>>> REPLACE`, or at a second `=======` with the next block or the end
@@ -131,7 +174,7 @@ defmodule Menard.Edit do
     do: if(line =~ ~r/^=======\s*>>>>>>> REPLACE$/, do: ["=======", ">>>>>>> REPLACE"], else: [line])
 
   defp unmarked(text, rest, file) do
-    case Enum.find(text, &(&1 in @marks)) do
+    case Enum.find(text -- conflict_separators(text), &(&1 in @marks)) do
       nil ->
         {:ok, Enum.join(text, "\n"), rest}
 
