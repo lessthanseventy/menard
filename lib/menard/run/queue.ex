@@ -54,7 +54,9 @@ defmodule Menard.Run.Queue do
 
   @doc """
   `verb` registered with babylon for `ticket` and started detached in `dir`: `{:ok, reply}` with
-  `queued`, `run`, `log` and `notify`; `seconds:` replaces the verb's deadline. `:sync` when it could not be queued (babylon refused, no
+  `queued`, `run`, `log` and `notify`, or `{:ok, %{ok: true, queued: false, green: line}}` when
+  babylon answers that this run is already green at the head (nothing runs); `seconds:` replaces
+  the verb's deadline. `:sync` when it could not be queued (babylon refused, no
   `setsid`, no `bin/menard` to run the child): the caller runs it as it always did.
   """
   @spec start(String.t(), String.t(), [String.t()], pos_integer(), keyword()) :: {:ok, map()} | :sync
