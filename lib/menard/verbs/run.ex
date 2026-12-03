@@ -7,6 +7,7 @@ defmodule Menard.Verbs.Run do
   """
 
   alias Menard.Run.Committed
+  alias Menard.Run.Progress
   alias Menard.Run.Queue
 
   import Menard.Verbs
@@ -36,10 +37,16 @@ defmodule Menard.Verbs.Run do
       process-group handling: a failing step is a `failures` entry `{kind: "e2e", name, screen}` from
       the task's `FAIL  name` lines and the `      | ` screen under each. With no `e2e` task it
       refuses at once and says so. `--only REGEX` (in `args`) sets `E2E_ONLY` for the task, to run
-      only its matching steps; no other variable of the caller's reaches it.
+      only its matching steps; no other variable of the caller's reaches it. `--fail-fast` ends the
+      run at its first failing step, with its process group killed; without it the run carries on.
 
       In a babylon ticket's worktree, `check` and `e2e` answer at once `{queued, run, log, result,
       notify}` and run on detached: babylon types their result into your pane, so end your turn.
+      A long run says each unit as it finishes (an e2e step, a mix task of `check`) as a line
+      `{progress, unit, result, done, elapsed_s, failure}` in its log, and the first failure of a
+      queued run reaches babylon at once; `--fail-fast` (e2e) ends the run at the first failure.
+      `run status ID` answers what run ID has done so far: `done`, `failed`, `last`, `elapsed_s`,
+      `quiet_s` since a unit last finished, `running`.
       `wait: true` (`--wait`) runs them here and answers when done, as does any run outside a
       ticket's worktree.
 
@@ -65,21 +72,40 @@ defmodule Menard.Verbs.Run do
       """,
       deadline: 600_000,
       fields: [
-        {:verb, :enum, [values: ["check", "test", "format", "compile", "credo", "e2e"], required: true]},
+        {:verb, :enum,
+         [values: ["check", "test", "format", "compile", "credo", "e2e", "status"], required: true]},
         {:args, {:list, :string}, []},
         {:dir, :string, []},
         {:committed, :boolean, []},
-        {:wait, :boolean, []}
+        {:wait, :boolean, []},
+        {:run_id, :integer, []}
       ]
     }
   end
 
   @spec run(Menard.Verbs.params()) :: Menard.Verbs.result()
+  def run(%{verb: "status"} = p) do
+    with [id] <- p[:args] || [],
+         {id, ""} <- Integer.parse(id) do
+      case Progress.status(id) do
+        nil ->
+          {:ok,
+           %{ok: false, v: 1, failures: [%{kind: "error", message: "run #{id} has reported no progress"}]}}
+
+        status ->
+          {:ok, Map.merge(%{ok: true, v: 1}, status)}
+      end
+    else
+      _ -> {:error, "run status takes the run's id: `run status ID`"}
+    end
+  end
+
   def run(%{verb: verb} = p) when verb in @verbs do
     with {:ok, base} <- resolve(p[:dir] || ".", p),
          {:ok, dir, args} <- project(verb, p[:dir], base, p[:args] || []),
          {:ok, dir, said} <- at(dir, verb, p[:committed]) do
       opts = if ms = p[:timeout], do: [timeout: ms], else: []
+      opts = if id = p[:run_id], do: [run_id: id, ticket: Queue.ticket(dir)] ++ opts, else: opts
       # `run`: the runner a test gives in the host mix's place, as `then`'s credo takes it
       result =
         cond do

@@ -216,6 +216,7 @@ defmodule Menard do
     {timeout, opts} = Keyword.pop(opts, :timeout)
     {label, opts} = Keyword.pop(opts, :label, exe)
     {slot?, opts} = Keyword.pop(opts, :slot, false)
+    {watch, opts} = Keyword.pop(opts, :watch)
     opts = Keyword.merge([cd: dir, stderr_to_stdout: true], opts)
     # MENARD_NOTICE names this VM's fd 3 (bin/menard): in the host's VM fd 3 is another file
     run_env = [{"MENARD_RUN", "1"}, {"MENARD_NOTICE", nil}]
@@ -226,11 +227,11 @@ defmodule Menard do
         {"menard: #{why}\n", 1}
 
       {argv, note} when slot? ->
-        {out, status} = run_host(Slot.wrap(argv), opts, timeout, label, note)
+        {out, status} = run_host(Slot.wrap(argv), opts, timeout, label, note, watch)
         {Slot.strip(out), status}
 
       {argv, note} ->
-        run_host(argv, opts, timeout, label, note)
+        run_host(argv, opts, timeout, label, note, watch)
     end
   end
 
@@ -567,7 +568,7 @@ defmodule Menard do
     end
   end
 
-  defp run_host([exe | argv], opts, timeout, label, note) do
+  defp run_host([exe | argv], opts, timeout, label, note, watch) do
     # stdin is /dev/null: the port's own stays open and never says anything, so a prompt (`mix
     # deps.get` asking "Shall I install Hex? [Yn]") waited forever. System.cmd cannot redirect it;
     # `sh` can, and its `exec` leaves no shell between the deadline's kill and the mix.
@@ -605,13 +606,56 @@ defmodule Menard do
     # Not covered: a kill before `sh` writes its pid, and a host with no `setsid` (no pid line).
     Lock.track(opts[:cd], file)
 
+    watcher = if watch, do: spawn_link(fn -> watching(file, watch, 0, "") end)
+
     try do
       {rest, status} = bounded_cmd(launcher, argv, opts, timeout, label)
+      stop_watching(watcher)
       {note <> read_out(file) <> rest, status}
     after
       kill_group(file)
       File.rm(file)
     end
+  end
+
+  # `watch` is given each complete line the command has written, as it writes them, and answers
+  # `:halt` to have the command's process group killed. The pid line the output file starts with is
+  # not one of them.
+  defp watching(file, watch, offset, held) do
+    {offset, held} = watched(file, watch, offset, held)
+
+    receive do
+      {:stop, from} ->
+        {_offset, rest} = watched(file, watch, offset, held)
+        if rest != "", do: watch.([rest])
+        send(from, :stopped)
+    after
+      500 -> watching(file, watch, offset, held)
+    end
+  end
+
+  defp watched(file, watch, offset, held) do
+    case File.read(file) do
+      {:ok, text} when byte_size(text) > offset ->
+        new = binary_part(text, offset, byte_size(text) - offset)
+        [rest | done] = (held <> new) |> String.split("\n") |> Enum.reverse()
+        done = Enum.reverse(done)
+        # the first line of the file is the group's pid, when there is a `setsid`
+        done = if offset == 0 and System.find_executable("setsid"), do: Enum.drop(done, 1), else: done
+        if watch.(done) == :halt, do: kill_group(file)
+        {byte_size(text), rest}
+
+      _ ->
+        if watch.([]) == :halt, do: kill_group(file)
+        {offset, held}
+    end
+  end
+
+  defp stop_watching(nil), do: :ok
+
+  defp stop_watching(watcher) do
+    send(watcher, {:stop, self()})
+    receive do: (:stopped -> :ok)
   end
 
   defp read_out(file) do

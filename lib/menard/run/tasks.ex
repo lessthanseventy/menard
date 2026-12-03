@@ -4,6 +4,7 @@ defmodule Menard.Run.Tasks do
   """
 
   alias Menard.Run.Output
+  alias Menard.Run.Progress
   alias Menard.Run.Zig
 
   # A repo with no mix.exs, whose gate is its own: nothing to parse, so what it printed is the answer
@@ -27,7 +28,7 @@ defmodule Menard.Run.Tasks do
   @doc "Runs the repo's `e2e` mise task; `--only REGEX` in `args` is its E2E_ONLY."
   @spec e2e(map(), [String.t()]) :: map()
   def e2e(run, args) do
-    {only, args} = only(args, nil, [])
+    {only, args} = only(List.delete(args, "--fail-fast"), nil, [])
     reply = task_of(run, "e2e", args, [{"E2E_ONLY", only}])
     out = if File.exists?(run.log), do: File.read!(run.log), else: ""
     failures = Output.e2e_failures(out)
@@ -51,7 +52,8 @@ defmodule Menard.Run.Tasks do
           timeout: left,
           label: "mise run #{verb}",
           env: env,
-          slot: verb in ["check", "test", "compile"]
+          slot: verb in ["check", "test", "compile"],
+          watch: Progress.watcher(run)
         )
       end
 

@@ -13,6 +13,7 @@ defmodule Menard.Run do
   alias Menard.Run.Lock
   alias Menard.Run.MixRunner
   alias Menard.Run.Output
+  alias Menard.Run.Progress
   alias Menard.Run.Slot
   alias Menard.Run.Tasks
 
@@ -22,6 +23,8 @@ defmodule Menard.Run do
   @reply_version 1
   # what a repo with no mix.exs answers through its mise task of that name
   @tasks ~w(check test compile)
+  # the long runs, whose units are said as they finish
+  @reporting ~w(check e2e)
 
   @type issue :: %{kind: String.t(), message: String.t(), at: String.t()}
 
@@ -39,24 +42,13 @@ defmodule Menard.Run do
     run = %{
       dir: dir,
       log: log,
-      deadline: if(ms = opts[:timeout], do: System.monotonic_time(:millisecond) + ms)
+      deadline: if(ms = opts[:timeout], do: System.monotonic_time(:millisecond) + ms),
+      progress:
+        if(verb in @reporting, do: Progress.start(Keyword.put(opts, :fail_fast, "--fail-fast" in args)))
     }
 
-    reply =
-      cond do
-        verb == "e2e" ->
-          Tasks.e2e(run, args)
-
-        verb in @tasks and not File.regular?(Path.join(dir, "mix.exs")) ->
-          Tasks.task(run, verb, args)
-
-        verb in ["check", "test"] ->
-          Lock.one_at_a_time(run, fn -> verb(run, verb, args) end)
-
-        true ->
-          verb(run, verb, args)
-      end
-
+    reply = run(run, verb, args)
+    if run.progress, do: Progress.finish(run.progress, reply[:ok] == true)
     reply = if File.exists?(run.log), do: Map.put(reply, :log, run.log), else: reply
     queued_said(Map.merge(reply, Slot.take()))
   end
@@ -441,4 +433,25 @@ defmodule Menard.Run do
   end
 
   defp queued_said(reply), do: reply
+
+  defp run(run, verb, args) do
+    %{dir: dir} = run
+
+    reply =
+      cond do
+        verb == "e2e" ->
+          Tasks.e2e(run, args)
+
+        verb in @tasks and not File.regular?(Path.join(dir, "mix.exs")) ->
+          Tasks.task(run, verb, args)
+
+        verb in ["check", "test"] ->
+          Lock.one_at_a_time(run, fn -> verb(run, verb, args) end)
+
+        true ->
+          verb(run, verb, args)
+      end
+
+    reply
+  end
 end

@@ -12,6 +12,7 @@ defmodule Mix.Tasks.Menard.Run do
                                           # --changed, only lines changed since the last commit (clean tree: since main)
       mix menard.run e2e [--only REGEX]   # the repo's own e2e mise task: {ok, failures: [{kind: "e2e", name, screen}], tail};
                                           # --only sets E2E_ONLY, to run the matching steps alone
+      mix menard.run status ID            # what run ID (a queued run, `--run-id ID`) has done so far, from its progress lines
       mix menard.run check --committed   # check, test or compile on the last commit, in a worktree
                                           # menard keeps: the files can be edited while it runs
 
@@ -45,11 +46,13 @@ defmodule Mix.Tasks.Menard.Run do
     {committed, args} = {"--committed" in args, args -- ["--committed"]}
     {wait, args} = {"--wait" in args, args -- ["--wait"]}
     {timeout, args} = split_deadline(args, nil, [])
+    {run_id, args} = split_run_id(args, nil, [])
 
     case args do
-      [verb | rest] when verb in ~w(check test format compile credo e2e) ->
+      [verb | rest] when verb in ~w(check test format compile credo e2e status) ->
         params = %{verb: verb, args: rest, dir: dir, committed: committed, wait: wait}
-        finish(Verbs.Run.run(if(timeout, do: Map.put(params, :timeout, timeout), else: params)))
+        params = if timeout, do: Map.put(params, :timeout, timeout), else: params
+        finish(Verbs.Run.run(if(run_id, do: Map.put(params, :run_id, run_id), else: params)))
 
       _ ->
         usage(Verbs.Run.noun().usage)
@@ -67,4 +70,9 @@ defmodule Mix.Tasks.Menard.Run do
 
   defp split_deadline([arg | rest], ms, acc), do: split_deadline(rest, ms, [arg | acc])
   defp split_deadline([], ms, acc), do: {ms, Enum.reverse(acc)}
+
+  # `--run-id N` is menard's too: the babylon run this one is, whose progress `run status N` reads
+  defp split_run_id(["--run-id", id | rest], _id, acc), do: split_run_id(rest, String.to_integer(id), acc)
+  defp split_run_id([arg | rest], id, acc), do: split_run_id(rest, id, [arg | acc])
+  defp split_run_id([], id, acc), do: {id, Enum.reverse(acc)}
 end

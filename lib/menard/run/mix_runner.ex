@@ -5,6 +5,7 @@ defmodule Menard.Run.MixRunner do
   """
 
   alias Menard.Run.Output
+  alias Menard.Run.Progress
 
   # A pull that moved mix.lock leaves deps/ behind it, and every run failed on "dependency not
   # available" until someone ran deps.get. mix's own message is the signal: fetch, run once more,
@@ -37,6 +38,7 @@ defmodule Menard.Run.MixRunner do
     {env, host} = Keyword.pop(host, :env, [])
     # the session's id or MENARD_ROOT, set, has every MCP call in the run resolve by the session's directory
     env = [{"MIX_ENV", nil}, {"CLAUDE_CODE_SESSION_ID", nil}, {"MENARD_ROOT", nil} | env]
+    host = Keyword.put_new(host, :watch, Progress.watcher(run))
     {out, status} = Menard.host_mix(run.dir, args, [env: env, timeout: left] ++ host)
     File.write!(run.log, "$ mix #{Enum.join(args, " ")}\n#{out}\n", [:append])
     # uncoloured, once, for every parser: `config :elixir, :ansi_enabled, true` colours ExUnit's

@@ -1,0 +1,139 @@
+defmodule Menard.RunProgressTest do
+  # MENARD_NOTICE and PATH are the whole VM's: alone
+  use ExUnit.Case, async: false
+
+  alias Menard.Run
+  alias Menard.Run.Progress
+
+  setup do
+    dir =
+      Path.join(System.tmp_dir!(), "menard-progress-#{System.pid()}-#{System.unique_integer([:positive])}")
+
+    File.mkdir_p!(Path.join(dir, ".mise/tasks"))
+    notice = Path.join(dir, "notice")
+    File.write!(notice, "")
+    System.put_env("MENARD_NOTICE", notice)
+
+    on_exit(fn ->
+      System.delete_env("MENARD_NOTICE")
+      File.rm_rf!(dir)
+    end)
+
+    %{dir: dir, notice: notice}
+  end
+
+  @three ~S"""
+  echo "ok    first step"
+  echo "FAIL  second step"
+  echo "      | its screen"
+  echo "ok    third step"
+  exit 1
+  """
+
+  defp e2e_task(dir, body) do
+    path = Path.join(dir, ".mise/tasks/e2e")
+    File.write!(path, "#!/bin/sh\n#{body}\n")
+    File.chmod!(path, 0o755)
+  end
+
+  defp lines(notice) do
+    notice |> File.read!() |> String.split("\n", trim: true) |> Enum.map(&JSON.decode!/1)
+  end
+
+  test "an e2e run writes a progress line per step as it finishes, a failure with its screen", %{
+    dir: dir,
+    notice: notice
+  } do
+    e2e_task(dir, @three)
+    assert %{ok: false} = Run.result(dir, "e2e", [])
+
+    assert [
+             %{"progress" => true, "unit" => "first step", "result" => "ok", "done" => 1},
+             %{
+               "unit" => "second step",
+               "result" => "failed",
+               "done" => 2,
+               "failure" => %{"screen" => "its screen"}
+             },
+             %{"unit" => "third step", "result" => "ok", "done" => 3, "elapsed_s" => _}
+           ] = lines(notice)
+  end
+
+  test "a run with no output of steps writes no progress", %{dir: dir, notice: notice} do
+    e2e_task(dir, "echo nothing to see")
+    assert %{ok: true} = Run.result(dir, "e2e", [])
+    assert lines(notice) == []
+  end
+
+  describe "the first failure of a queued run" do
+    setup %{dir: dir} do
+      bin = Path.join(dir, "bin")
+      File.mkdir_p!(bin)
+      calls = Path.join(dir, "babylon-calls")
+      File.write!(Path.join(bin, "babylon"), "#!/bin/sh\necho \"$@\" >>#{calls}\n")
+      File.chmod!(Path.join(bin, "babylon"), 0o755)
+      path = System.get_env("PATH")
+      System.put_env("PATH", "#{bin}:#{path}")
+      on_exit(fn -> System.put_env("PATH", path) end)
+      %{calls: calls}
+    end
+
+    test "is told to babylon once, at the second step, and passes never", %{dir: dir, calls: calls} do
+      e2e_task(dir, @three)
+      Run.result(dir, "e2e", [], run_id: 77, ticket: 5)
+
+      assert [call] = calls |> File.read!() |> String.split("\n", trim: true)
+      assert call =~ ~r/^run-queue failed 5 77 \{.*second step/
+    end
+
+    test "a run with no failure tells babylon nothing", %{dir: dir, calls: calls} do
+      e2e_task(dir, "echo 'ok    only step'")
+      Run.result(dir, "e2e", [], run_id: 78, ticket: 5)
+      refute File.exists?(calls)
+    end
+  end
+
+  test "--fail-fast ends the run at the failure, its process group gone", %{dir: dir, notice: notice} do
+    marker = Path.join(dir, "reached-third")
+
+    e2e_task(dir, """
+    echo "ok    first step"
+    echo "FAIL  second step"
+    sleep 30
+    touch #{marker}
+    echo "ok    third step"
+    """)
+
+    started = System.monotonic_time(:second)
+    assert %{ok: false, failures: [%{name: "second step"}]} = Run.result(dir, "e2e", ["--fail-fast"])
+    assert System.monotonic_time(:second) - started < 20
+    refute File.exists?(marker)
+    assert [%{"unit" => "first step"}, %{"unit" => "second step"}] = lines(notice)
+  end
+
+  test "status names what a run in flight has done and how long it has been quiet", %{dir: dir} do
+    e2e_task(dir, ~S"""
+    echo "ok    first step"
+    sleep 4
+    echo "ok    second step"
+    """)
+
+    task = Task.async(fn -> Run.result(dir, "e2e", [], run_id: 91) end)
+
+    status =
+      Enum.find_value(1..40, fn _ ->
+        Process.sleep(250)
+
+        case Progress.status(91) do
+          %{done: 1} = s -> s
+          _ -> nil
+        end
+      end)
+
+    assert %{running: true, last: "first step", failed: [], quiet_s: quiet, elapsed_s: _} = status
+    assert is_integer(quiet)
+    assert %{ok: true} = Task.await(task, 30_000)
+    assert %{running: false, done: 2} = Progress.status(91)
+    assert Progress.status(4242) == nil
+  end
+end

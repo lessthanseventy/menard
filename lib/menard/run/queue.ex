@@ -82,6 +82,8 @@ defmodule Menard.Run.Queue do
           "--in",
           dir,
           "--wait",
+          "--run-id",
+          run,
           "--deadline",
           Integer.to_string(seconds * 1000),
           verb | args
