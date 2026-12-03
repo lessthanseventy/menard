@@ -81,18 +81,25 @@ defmodule Menard.Run.Zig do
   @doc """
   `test` on named `.zig` files: `zig test FILE` for each (a `:LINE` suffix dropped), the rest of
   `args` passed on, and the counts and failures summed into one reply. A file that imports a
-  module the build defines can't be run alone, and the reply says so.
+  module the build defines (itself or through a file it imports) can't be `zig test`ed: where
+  `build.zig` takes a test filter its tests run through the build's test step, filtered to the
+  names of the file's `test "…"` blocks (a filter matches by substring, so another file's test
+  of a like name runs too); where it doesn't, the reply refuses at once and names the command.
   """
   @spec test_files(map(), [String.t()], [String.t()]) :: map()
   def test_files(run, files, args) do
     files = Enum.map(files, &String.replace(&1, ~r/:\d+$/, ""))
-    ran = Enum.map_join(files, ", ", &"zig test #{&1}")
 
     {replies, stuck} =
       Enum.map_reduce(files, [], fn file, stuck ->
         {reply, more} = test_file(run, file, args)
         {reply, stuck ++ more}
       end)
+
+    ran =
+      replies
+      |> Enum.zip(files)
+      |> Enum.map_join(", ", fn {reply, file} -> Map.get(reply, :ran, "zig test #{file}") end)
 
     failures = stuck ++ Enum.flat_map(replies, & &1.failures)
 
@@ -610,6 +617,69 @@ defmodule Menard.Run.Zig do
   end
 
   defp test_file(%{dir: dir} = run, file, args) do
+    if build_modules?(dir, file), do: test_by_name(run, file, args), else: test_alone(run, file, args)
+  end
+
+  defp test_by_name(%{dir: dir} = run, file, args) do
+    names = test_names(Path.join(dir, file))
+
+    cond do
+      not test_filter?(run) ->
+        {refused(
+           "#{file} imports the build's modules and build.zig declares no test-filter option, " <>
+             "so it can't be run alone: run the whole suite (`run test` with no file)"
+         ), []}
+
+      names == [] ->
+        {refused(
+           "#{file} imports the build's modules and has no named `test \"…\"` to filter by: run the whole suite (`run test` with no file)"
+         ), []}
+
+      true ->
+        reply = result(run, "test", Enum.map(names, &"-Dtest-filter=#{&1}") ++ args)
+        {reply, []}
+    end
+  end
+
+  defp refused(message),
+    do: %{ok: false, exit: 1, failures: [%{kind: "build", message: message}], tests: 0, failed: 0}
+
+  # a module the build names: an import that is neither a path nor std, builtin or the root
+  defp build_modules?(dir, file), do: build_modules?(dir, file, MapSet.new()) |> elem(0)
+
+  defp build_modules?(dir, file, seen) do
+    path = Path.join(dir, file)
+
+    if MapSet.member?(seen, path) or not File.regular?(path) do
+      {false, seen}
+    else
+      imports = Regex.scan(~r/@import\("([^"]+)"\)/, File.read!(path), capture: :all_but_first)
+      {paths, named} = imports |> List.flatten() |> Enum.split_with(&String.ends_with?(&1, ".zig"))
+
+      if Enum.any?(named, &(&1 not in ~w(std builtin root))),
+        do: {true, seen},
+        else: imports_modules?(dir, Path.dirname(file), paths, MapSet.put(seen, path))
+    end
+  end
+
+  defp imports_modules?(dir, from, paths, seen) do
+    Enum.reduce_while(paths, {false, seen}, fn import, {_, seen} ->
+      case build_modules?(dir, Path.join(from, import), seen) do
+        {true, seen} -> {:halt, {true, seen}}
+        {false, seen} -> {:cont, {false, seen}}
+      end
+    end)
+  end
+
+  defp test_names(path) do
+    ~r/^\s*test\s+"((?:[^"\\]|\\.)*)"/m
+    |> Regex.scan(File.read!(path), capture: :all_but_first)
+    |> List.flatten()
+    |> Enum.map(&String.replace(&1, ~r/\\(.)/, "\\1"))
+    |> Enum.uniq()
+  end
+
+  defp test_alone(%{dir: dir} = run, file, args) do
     {{out, status}, stuck} =
       watched(dir, fn ->
         zig(run, ["test", file | args], "zig test #{file}")

@@ -285,9 +285,22 @@ defmodule Menard.RunZigTest do
       assert message =~ "build.zig declares no test-filter option"
 
       File.write!(Path.join(zig, "src/needs.zig"), @needs_module)
-      assert %{failures: [%{message: alone}]} = Menard.Run.result(zig, "test", ["src/needs.zig"])
-      assert alone =~ "needs the build's modules"
-      refute alone =~ "test-filter"
+      started = System.monotonic_time(:millisecond)
+
+      assert %{ok: false, tests: 0, failures: [%{message: alone}]} =
+               Menard.Run.result(zig, "test", ["src/needs.zig"])
+
+      assert alone =~ "src/needs.zig imports the build's modules"
+      assert alone =~ "run the whole suite (`run test` with no file)"
+      assert System.monotonic_time(:millisecond) - started < 5_000
+    end
+
+    test "a file importing a build module through another file is judged by that import", %{zig: zig} do
+      File.write!(Path.join(zig, "src/outer.zig"), ~s|const inner = @import("needs.zig");\ntest "o" {}\n|)
+      File.write!(Path.join(zig, "src/needs.zig"), @needs_module)
+
+      assert %{ok: false, failures: [%{message: "src/outer.zig imports the build's modules" <> _}]} =
+               Menard.Run.result(zig, "test", ["src/outer.zig"])
     end
 
     test "--test-filter NAME runs the build's tests of that name, where build.zig declares the option",
@@ -323,9 +336,10 @@ defmodule Menard.RunZigTest do
 
       assert name =~ "menard fails"
 
-      File.write!(Path.join(zig, "src/needs.zig"), @needs_module)
-      assert %{failures: [%{message: alone}]} = Menard.Run.result(zig, "test", ["src/needs.zig"])
-      assert alone =~ "`run test --test-filter NAME`"
+      File.write!(Path.join(zig, "src/needs.zig"), ~s|const n = @import("native");\ntest "menard other" {}\n|)
+
+      assert %{ok: true, ran: "zig build test -Dtest-filter=menard other"} =
+               Menard.Run.result(zig, "test", ["src/needs.zig"])
     end
 
     test "an edit's then: test runs the tests of the zig project the file is in", %{dir: dir} do
