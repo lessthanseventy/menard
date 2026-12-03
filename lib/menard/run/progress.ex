@@ -38,6 +38,7 @@ defmodule Menard.Run.Progress do
           running_since: nil,
           tests: 0,
           tests_failed: 0,
+          test_failures: [],
           counted: 0,
           tick: opts[:tick] || @tick,
           ticked: now,
@@ -160,7 +161,8 @@ defmodule Menard.Run.Progress do
       match = Regex.run(~r/^ok {2,}(\S.*)$/, text) -> unit(state, List.last(match), "ok", nil)
       # said as it is read: its screen is on the lines below, in the log and the run's result
       match = Regex.run(~r/^FAIL {2,}(\S.*)$/, text) -> unit(state, List.last(match), "failed", nil)
-      test_stage?(state) and text =~ ~r/^\s+\d+\) (?:test|doctest) / -> count(state, "F")
+      test_stage?(state) and text =~ ~r/^\s+\d+\) (?:test|doctest) / -> failed_test(state, text)
+      test_stage?(state) and match?(%{test_failures: [%{at: nil} | _]}, state) -> placed(state, text)
       true -> trace(state, text)
     end
   end
@@ -261,6 +263,37 @@ defmodule Menard.Run.Progress do
     end
   end
 
+  defp failed_test(state, text) do
+    name = text |> String.replace(~r/^\s+\d+\) (?:test|doctest) /, "") |> String.trim()
+    state = count(state, "F")
+    %{state | test_failures: [%{kind: "test", name: name, at: nil} | state.test_failures]}
+  end
+
+  # ExUnit prints the failed test's file and line right under its header
+  defp placed(%{test_failures: [failure | rest]} = state, text) do
+    case Regex.run(~r/^\s+(\S+\.exs?:\d+)$/, text) do
+      [_, at] ->
+        state = %{state | test_failures: [%{failure | at: at} | rest]}
+        said(test_line(state))
+        state
+
+      nil ->
+        state
+    end
+  end
+
+  defp test_line(state) do
+    Menard.encode(%{
+      progress: true,
+      unit: "test",
+      result: "running",
+      tests: state.tests,
+      failed: state.tests_failed,
+      failures: Enum.reverse(state.test_failures),
+      elapsed_s: System.monotonic_time(:second) - state.started
+    })
+  end
+
   defp count(state, "F"), do: %{state | tests: state.tests + 1, tests_failed: state.tests_failed + 1}
   defp count(state, _pass), do: %{state | tests: state.tests + 1}
 
@@ -273,16 +306,7 @@ defmodule Menard.Run.Progress do
     if now - state.ticked < state.tick do
       state
     else
-      %{
-        progress: true,
-        unit: "test",
-        result: "running",
-        tests: state.tests,
-        failed: state.tests_failed,
-        elapsed_s: now - state.started
-      }
-      |> Menard.encode()
-      |> said()
+      said(test_line(state))
 
       %{state | ticked: now, counted: state.tests}
     end

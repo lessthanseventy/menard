@@ -117,6 +117,25 @@ defmodule Menard.RunProgressTest do
     assert %{state: "done"} = Progress.status(9_000_094)
   end
 
+  test "a failed test is named, with its place, in a progress line as its report prints", %{notice: notice} do
+    pid = Progress.start(run_id: 194, tick: 1000)
+    Progress.lines(pid, ["-> Running mix test"])
+    Progress.lines(pid, ["", "  1) test something (SomeTest)"], "\n\n  1) test something (SomeTest)\n")
+    refute Enum.any?(lines(notice), &Map.has_key?(&1, "failures"))
+
+    Progress.lines(
+      pid,
+      ["     test/some_test.exs:12", "     boom"],
+      "     test/some_test.exs:12\n     boom\n"
+    )
+
+    assert [%{"failed" => 1, "failures" => [failure]}] =
+             Enum.filter(lines(notice), &Map.has_key?(&1, "failures"))
+
+    assert failure == %{"kind" => "test", "name" => "something (SomeTest)", "at" => "test/some_test.exs:12"}
+    Progress.finish(pid, false)
+  end
+
   test "a compile says its slot wait, its phase and its first error as they print", %{notice: notice} do
     pid = Progress.start(run_id: 9_000_095, phases: true)
     Progress.lines(pid, ["job-slot: all 4 slots busy, waiting"])
