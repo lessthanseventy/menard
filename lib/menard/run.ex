@@ -7,6 +7,7 @@ defmodule Menard.Run do
   one JSON line.
   """
 
+  alias Menard.Run.FlakeLint
   alias Menard.Run.Flakes
   alias Menard.Run.Flaky
   alias Menard.Run.FormatterConfig
@@ -141,6 +142,12 @@ defmodule Menard.Run do
           |> MixRunner.step_named(failed_step)
           |> Output.explain_red(out)
 
+    reply =
+      case FlakeLint.changed(dir) do
+        [] -> reply
+        flakes -> %{reply | ok: false, failures: reply.failures ++ flakes}
+      end
+
     # its failed tests once more, as `run test` does: a flake is not the change's
     reply = run |> Flakes.check_flakes(reply, failed_step) |> Judge.remember(dir)
     if reply.ok, do: warm_stale(run)
@@ -272,7 +279,7 @@ defmodule Menard.Run do
     case Lint.credo_issues(out) do
       {:ok, issues} ->
         issues = if changed, do: Lint.only_changed(issues, run.dir), else: issues
-        issues = issues ++ Lint.unparsed(out)
+        issues = issues ++ Lint.unparsed(out) ++ if(changed, do: FlakeLint.changed(run.dir), else: [])
         %{ok: issues == [], failures: issues, fetched: fetched}
 
       :error ->
