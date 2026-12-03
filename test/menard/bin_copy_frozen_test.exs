@@ -8,12 +8,7 @@ defmodule Menard.BinCopyFrozenTest do
   @moduletag timeout: 300_000
 
   @tag :tmp_dir
-  test "--frozen still runs the last good build after a verb without it failed to compile menard", %{
-    tmp_dir: dir
-  } do
-    # one verb run without --frozen mid-edit (menard not compiling) fails its compile, and the
-    # compiler has already removed the beams of the modules it was recompiling; every --frozen verb
-    # after it would die on "module Menard.Source is not available".
+  test "--frozen still runs the last good build after a compile of menard itself failed", %{tmp_dir: dir} do
     copy = checkout_copy!(dir)
     bin = Path.join(copy, "bin/menard")
     env = [{"MIX_ENV", "dev"}]
@@ -34,38 +29,16 @@ defmodule Menard.BinCopyFrozenTest do
       )
     )
 
+    # one verb run without --frozen mid-edit (menard not compiling) fails its compile, and the
+    # compiler has already removed the beams of the modules it was recompiling; every --frozen verb
+    # after it would die on "module Menard.Source is not available".
     assert {_, 1} = System.cmd(bin, ["outline", file], env: env, stderr_to_stdout: true)
-
     assert {out, 0} = System.cmd(bin, ["--frozen", "outline", file], env: env, stderr_to_stdout: true)
     assert out =~ "go/0"
-  end
 
-  @tag :tmp_dir
-  test "--frozen still runs the last good build after a `run compile` of menard itself failed", %{
-    tmp_dir: dir
-  } do
     # `--frozen edit --then compile` on an edit that breaks lib/mix/tasks/menard.edit.ex compiles
     # through the verb, not through this file's own build step, so nothing puts the beams back; the
     # next `--frozen edit` would say the task menard.edit could not be found
-    copy = checkout_copy!(dir)
-    bin = Path.join(copy, "bin/menard")
-    env = [{"MIX_ENV", "dev"}]
-    file = Path.join(dir, "a.ex")
-    File.write!(file, "defmodule A do\n  def go, do: 1\nend\n")
-    {_, 0} = System.cmd(bin, ["version"], env: env, stderr_to_stdout: true)
-
-    source = Path.join(copy, "lib/menard/source.ex")
-
-    File.write!(
-      source,
-      String.replace(
-        File.read!(source),
-        "defmodule Menard.Source do\n",
-        "defmodule Menard.Source do\n  def half, do: not_there_yet()\n",
-        global: false
-      )
-    )
-
     assert {out, 1} =
              System.cmd(bin, ["--frozen", "run", "compile", "--in", copy], env: env, stderr_to_stdout: true)
 
