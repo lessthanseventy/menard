@@ -118,7 +118,7 @@ defmodule Menard.DoorTest do
     start_supervised!({Menard.Door, key: System.pid(), dir: ctx.tmp})
 
     assert {out, 0} = edit(ctx.dir, ctx.env)
-    assert out =~ ~s("did":"edit a.ex: 1 replacement")
+    assert out =~ "edit a.ex: 1 replacement"
     assert File.read!(Path.join(ctx.dir, "lib/a.ex")) =~ "def one, do: 11"
     assert Menard.Door.served() == 1
   end
@@ -140,7 +140,7 @@ defmodule Menard.DoorTest do
     File.write!(Path.join(ctx.tmp, "menard-door-#{System.pid()}"), "#{port}\n#{@root}\n")
 
     assert {out, 0} = edit(ctx.dir, ctx.env)
-    assert out =~ ~r/^\{"did":"edit a.ex: 1 replacement"/
+    assert out =~ ~r/^edit a.ex: 1 replacement\n/
     assert File.read!(Path.join(ctx.dir, "lib/a.ex")) =~ "def one, do: 11"
   end
 
@@ -349,7 +349,7 @@ defmodule Menard.DoorTest do
 
     task = Task.async(fn -> edit(ctx.dir, ctx.env) end)
     assert {out, 0} = Task.await(task, 120_000)
-    assert out =~ ~r/^\{"did":"edit a.ex: 1 replacement"/
+    assert out =~ ~r/^edit a.ex: 1 replacement\n/
     :gen_tcp.close(listen)
   end
 
@@ -421,7 +421,7 @@ defmodule Menard.DoorTest do
     env = List.keystore(ctx.env, "CLAUDE_CODE_SESSION_ID", 0, {"CLAUDE_CODE_SESSION_ID", "s-door-test"})
 
     assert {out, 0} = edit(ctx.dir, env)
-    assert out =~ ~s("did":"edit a.ex: 1 replacement")
+    assert out =~ "edit a.ex: 1 replacement"
     assert Menard.Door.served() == 1
   end
 
@@ -436,7 +436,7 @@ defmodule Menard.DoorTest do
     env = [{"PATH", stub <> ":" <> System.get_env("PATH")} | ctx.env]
 
     assert {out, 0} = edit(ctx.dir, env)
-    assert out =~ ~r/^\{"did":"edit a.ex: 1 replacement"/
+    assert out =~ ~r/^edit a.ex: 1 replacement\n/
     assert Menard.Door.served() == 0
   end
 
@@ -447,7 +447,7 @@ defmodule Menard.DoorTest do
     File.write!(file, "#{port}\n/elsewhere/menard\n")
 
     assert {out, 0} = edit(ctx.dir, ctx.env)
-    assert out =~ ~r/^\{"did":"edit a.ex: 1 replacement"/
+    assert out =~ ~r/^edit a.ex: 1 replacement\n/
     assert Menard.Door.served() == 0
   end
 
