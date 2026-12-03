@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A `run` verb (`test`, `compile`, `build`) in a babylon ticket's worktree that is still going
+  after 100 seconds answers `queued` and finishes detached, its result typed into the session's pane
+  by babylon, so the caller's shell tool does not give up on it and nobody polls with `sleep`. The
+  hook also refuses a `sleep` or loop on the harness's background-task output, and a Monitor of one.
 - `run build` builds a repo's real binary (its `build` mise task, else `zig build`), with the
   process-group handling and failures of the other run verbs; the hook's refusal of `mise run build`
   and bare `zig build` names it.

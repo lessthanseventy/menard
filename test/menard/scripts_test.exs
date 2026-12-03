@@ -15,7 +15,8 @@ defmodule Menard.ScriptsTest do
           "until grep -q '\"ok\"' /tmp/menard-run/x.log; do sleep 5; done",
           "while ! test -s /tmp/menard-run/a.result.json; do sleep 2; done; cat /tmp/menard-run/a.result.json",
           "sleep 150; ls /tmp/menard-run",
-          "sleep 100 && cat /tmp/menard-run/x.log"
+          "sleep 100 && cat /tmp/menard-run/x.log",
+          "sleep 120; cat /tmp/claude-1000/-home-a-p/abc/tasks/bx12.output"
         ] do
       why = Scripts.refused(command, @menard)
       assert why =~ "end your turn", command
@@ -26,6 +27,7 @@ defmodule Menard.ScriptsTest do
           ~s(git commit -m "hook: refuse a sleep 5 while polling /tmp/menard-run"),
           "ls /tmp/menard-run",
           "cat /tmp/menard-run/x.log",
+          "cat /tmp/claude-1000/-home-a-p/abc/tasks/bx12.output",
           "until ! pgrep -f beam >/dev/null; do sleep 2; done",
           "sleep 2"
         ] do

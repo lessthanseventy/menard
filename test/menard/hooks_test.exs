@@ -57,6 +57,28 @@ defmodule Menard.HooksTest do
   end
 
   @tag :tmp_dir
+  test "a Monitor that waits on a run's files is refused: the result comes to the pane", %{tmp_dir: dir} do
+    monitor = fn command ->
+      Menard.Hook.run(
+        %{
+          "hook_event_name" => "PreToolUse",
+          "tool_name" => "Monitor",
+          "session_id" => "m",
+          "tool_use_id" => "c",
+          "cwd" => dir,
+          "tool_input" => %{"command" => command},
+          "tool_response" => %{}
+        },
+        state_dir: dir
+      )
+    end
+
+    assert {:deny, text} = monitor.("until grep -q ok /tmp/claude-1/x/tasks/b1.output; do sleep 2; done")
+    assert text =~ "end your turn"
+    assert monitor.("tail -f /var/log/syslog") == :quiet
+  end
+
+  @tag :tmp_dir
   test "a shell script a shell command wrote is checked as a write tool's is", %{tmp_dir: dir} do
     file = Path.join(dir, "a.sh")
 

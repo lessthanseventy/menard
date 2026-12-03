@@ -228,6 +228,13 @@ defmodule Menard.Hook do
     end
   end
 
+  defp tool(%{tool: "Monitor", event: "PreToolUse"} = hook) do
+    case Scripts.waiting(hook.input["command"] || "") do
+      nil -> :quiet
+      why -> {:deny, Session.told(hook, why)}
+    end
+  end
+
   defp tool(%{tool: "Bash", event: "PreToolUse"} = hook) do
     command = hook.input["command"] || ""
     bare = Scripts.unfiltered(command)

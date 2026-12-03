@@ -59,7 +59,10 @@ defmodule Menard.Verbs.Run do
       since a unit last finished, `running_unit` (the open mix task) with `running_for_s`, and the
       `tests` and `tests_failed` so far.
       `wait: true` (`--wait`) runs them here and answers when done, as does any run outside a
-      ticket's worktree.
+      ticket's worktree. Any other run from the shell in a ticket's worktree (`test`, `compile`,
+      `build`) answers as it ends, or, still running after 100 seconds (the shell tool gives up at
+      120), `{queued, run, result, notify}` and goes on detached: babylon types the result into
+      your pane, so end your turn; `result` is the file the answer lands in.
 
       While you work, `test` with the test files of what you changed: seconds, and their failures
       alone. `check` once, when the change is done: it is the whole suite and more (a session that
@@ -134,6 +137,8 @@ defmodule Menard.Verbs.Run do
          {:ok, dir, said} <- at(dir, verb, p[:committed]) do
       opts = if ms = p[:timeout], do: [timeout: ms], else: []
       opts = if id = p[:run_id], do: [run_id: id, ticket: Queue.ticket(dir)] ++ opts, else: opts
+      timer = if p[:wait], do: nil, else: Queue.timer(dir)
+
       # `run`: the runner a test gives in the host mix's place, as `then`'s credo takes it
       result =
         cond do
@@ -142,8 +147,9 @@ defmodule Menard.Verbs.Run do
           true -> Menard.Run.result(dir, verb, args, opts)
         end
 
-      reply = Menard.Run.lean(result)
-      {:ok, reply |> Map.merge(said) |> Map.merge(where(dir))}
+      reply = result |> Menard.Run.lean() |> Map.merge(said) |> Map.merge(where(dir))
+      Queue.settle(timer, reply)
+      {:ok, reply}
     end
   end
 

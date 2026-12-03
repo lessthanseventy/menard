@@ -432,6 +432,34 @@ if [[ "$verb" == "mcp" ]]; then
   exec ${run[@]+"${run[@]}"} elixir "${pa[@]}" -e "$script" -- "$verb" "$@"
 fi
 
+# A `run` in a babylon ticket's worktree that outlasts the caller's shell tool (two minutes) is
+# answered `queued` once the VM has handed it over (Menard.Run.Queue.timer/1), and the VM goes on
+# alone, detached, and has its result typed into the session's pane. Until then it is waited on here,
+# as ever; its output waits in a directory, and what the caller sees is the same once it is done.
+if [[ "$verb" == run && -n "${TMUX_PANE:-}" && -z "${MENARD_HANDOFF:-}" && " $* " != *" --wait "* ]] &&
+  command -v babylon >/dev/null && command -v setsid >/dev/null &&
+  [[ "$(git -C "$MENARD_CWD" rev-parse --abbrev-ref HEAD 2>/dev/null)" =~ ^t[0-9]+- ]]; then
+  hdir=$(mktemp -d 2>/dev/null) || hdir=
+  if [[ -n "$hdir" ]]; then
+    MENARD_HANDOFF="$hdir" MENARD_NOTICE="$hdir/notice" setsid ${run[@]+"${run[@]}"} elixir "${pa[@]}" -e "$script" -- "$verb" "$@" \
+      >"$hdir/out" 2>"$hdir/err" </dev/null &
+    child=$!
+    # the caller stopping this launcher stops the run, as it does where the run is not detached
+    trap 'kill -TERM -- -"$child" 2>/dev/null; rm -rf "$hdir"; exit 143' TERM INT
+    while kill -0 "$child" 2>/dev/null && [[ ! -s "$hdir/handoff" ]]; do sleep 0.2; done
+    if [[ -s "$hdir/handoff" ]]; then
+      trap - TERM INT
+      cat "$hdir/handoff"
+      exit 0
+    fi
+    wait "$child" && status=0 || status=$?
+    cat "$hdir/out" || true
+    cat "$hdir/err" >&2 || true
+    rm -rf "$hdir"
+    exit "$status"
+  fi
+fi
+
 # Only STDERR is captured, to read what went wrong: capturing stdout would buffer it until exit,
 # which is fatal to anything that streams. `&& status=0 || status=$?` keeps the call in a
 # condition: under `set -e` a failing verb would abort the script before the lines below.

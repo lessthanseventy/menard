@@ -12,6 +12,8 @@ defmodule Menard.Run.Queue do
   @long %{"check" => {"test", 900}, "e2e" => {"e2e", 1800}, "flaky" => {"test", 1800}}
   # the child's own deadline kills what the run started; this outer one only catches a stuck child
   @backstop 60
+  # how long a launcher waits on a run before handing it over, in ms
+  @early 100_000
 
   # runs as `sh -c SCRIPT sh LOG RESULT TICKET RUN CMD…`; the shell's own stdio goes to the log
   # first, so the caller's pipe is not held open
@@ -150,9 +152,93 @@ defmodule Menard.Run.Queue do
     end
   end
 
+  @doc """
+  The timer of a run the launcher may hand over (`MENARD_HANDOFF` names the directory it waits in,
+  see `bin/menard`): a process that, when the run is still going after `MENARD_HANDOFF_AFTER` ms
+  (default #{@early}), registers it with babylon and tells the launcher by writing `handoff` there,
+  so the caller is answered `queued` while the run goes on. `nil` where there is nothing to hand
+  over to: no launcher waiting, or not a ticket's worktree.
+  """
+  @spec timer(String.t()) :: pid() | nil
+  def timer(dir) do
+    with hdir when is_binary(hdir) <- System.get_env("MENARD_HANDOFF"),
+         ticket when ticket != nil <- ticket(dir) do
+      after_ms = String.to_integer(System.get_env("MENARD_HANDOFF_AFTER") || Integer.to_string(@early))
+      spawn_link(fn -> wait_out(hdir, ticket, after_ms) end)
+    else
+      _ -> nil
+    end
+  end
+
+  @doc """
+  The run is over, with `reply`: stops `timer`, and where it handed the run over, closes the run
+  with `reply` at babylon, which types it into the session's pane.
+  """
+  @spec settle(pid() | nil, map()) :: :ok
+  def settle(nil, _reply), do: :ok
+
+  def settle(timer, reply) do
+    send(timer, {:stop, self()})
+
+    receive do
+      {:timer, nil} ->
+        :ok
+
+      {:timer, %{ticket: ticket, run: run}} ->
+        System.cmd("babylon", ["run-queue", "done", Integer.to_string(ticket), run, JSON.encode!(reply)],
+          env: [{"TMUX_PANE", pane()}],
+          stderr_to_stdout: true
+        )
+
+        :ok
+    end
+  end
+
   @doc false
   @spec script() :: String.t()
   def script, do: @script
+
+  defp wait_out(hdir, ticket, after_ms) do
+    receive do
+      {:stop, from} -> send(from, {:timer, nil})
+    after
+      after_ms ->
+        handed =
+          case register(ticket, "test") do
+            {:ok, run} ->
+              reply = %{
+                queued: true,
+                run: String.to_integer(run),
+                result: Path.join(hdir, "out"),
+                notify: "babylon will type the result into this pane; end your turn"
+              }
+
+              File.write!(Path.join(hdir, "handoff.tmp"), JSON.encode!(reply) <> "\n")
+              File.rename!(Path.join(hdir, "handoff.tmp"), Path.join(hdir, "handoff"))
+              %{ticket: ticket, run: run}
+
+            :error ->
+              nil
+          end
+
+        receive do
+          {:stop, from} -> send(from, {:timer, handed})
+        end
+    end
+  end
+
+  defp register(ticket, kind) do
+    with {out, 0} <-
+           System.cmd("babylon", ["run-queue", Integer.to_string(ticket), "--kind", kind],
+             env: [{"TMUX_PANE", pane()}],
+             stderr_to_stdout: true
+           ),
+         [_, run] <- Regex.run(~r/^run #(\d+)/, out) do
+      {:ok, run}
+    else
+      _ -> :error
+    end
+  end
 
   # a `test --flaky` repeats files many times: a long run like `check`
   defp kind_of("test", args), do: if("--flaky" in args, do: "flaky", else: "test")

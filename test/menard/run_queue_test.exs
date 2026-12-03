@@ -85,6 +85,13 @@ defmodule Menard.RunQueueTest do
     assert File.read!(calls) =~ "gave no result"
   end
 
+  defp await_match(file, regex) do
+    Enum.find_value(1..300, fn _ ->
+      # flake-ok: a poll bounded at 30 s, on a file another VM writes
+      (File.exists?(file) and File.read!(file) =~ regex) || (Process.sleep(100) && nil)
+    end) || flunk("#{file} never matched #{inspect(regex)}")
+  end
+
   defp await(file) do
     Enum.find_value(1..1_200, fn _ ->
       case File.read(file) do
@@ -150,6 +157,91 @@ defmodule Menard.RunQueueTest do
     File.cp!(Path.join(wt, ".mise/tasks/e2e"), Path.join(repo, ".mise/tasks/e2e"))
     assert {:ok, %{ok: true} = outside} = Verbs.Run.run(%{verb: "e2e", args: [], dir: repo})
     refute Map.has_key?(outside, :queued)
+    refute File.exists?(calls)
+  end
+
+  describe "a run the launcher waits on" do
+    setup %{tmp_dir: dir} do
+      hdir = Path.join(dir, "handoff")
+      File.mkdir_p!(hdir)
+      System.put_env("MENARD_HANDOFF", hdir)
+      System.put_env("MENARD_HANDOFF_AFTER", "400")
+
+      on_exit(fn ->
+        System.delete_env("MENARD_HANDOFF")
+        System.delete_env("MENARD_HANDOFF_AFTER")
+      end)
+
+      %{hdir: hdir}
+    end
+
+    defp build_task(wt, body) do
+      path = Path.join(wt, ".mise/tasks/build")
+      File.write!(path, "#!/bin/sh\n#{body}\n")
+      File.chmod!(path, 0o755)
+    end
+
+    test "one still running after the wait is registered, handed over, and its result typed by babylon",
+         %{wt: wt, calls: calls, hdir: hdir} do
+      build_task(wt, "sleep 2; echo built")
+
+      assert {:ok, %{ok: true}} = Verbs.Run.run(%{verb: "build", args: [], dir: wt})
+
+      assert %{"queued" => true, "run" => 5, "result" => result} =
+               hdir |> Path.join("handoff") |> File.read!() |> JSON.decode!()
+
+      assert result == Path.join(hdir, "out")
+      assert File.read!(calls) =~ ~r/run-queue 77 --kind test\nrun-queue done 77 5 \{.*"ok":true/
+    end
+
+    test "one that ends within the wait is neither registered nor handed over",
+         %{wt: wt, calls: calls, hdir: hdir} do
+      build_task(wt, "echo built")
+
+      assert {:ok, %{ok: true}} = Verbs.Run.run(%{verb: "build", args: [], dir: wt})
+      refute File.exists?(Path.join(hdir, "handoff"))
+      refute File.exists?(calls)
+    end
+  end
+
+  test "the launcher answers queued once the run is handed over, and babylon is given its result",
+       %{wt: wt, calls: calls} do
+    build_task(wt, "sleep 5; echo built")
+    System.put_env("MENARD_HANDOFF_AFTER", "500")
+    on_exit(fn -> System.delete_env("MENARD_HANDOFF_AFTER") end)
+    bin = Path.expand("bin/menard")
+
+    {us, {out, status}} =
+      :timer.tc(fn ->
+        System.cmd(bin, ["--frozen", "run", "build"],
+          cd: wt,
+          env: [{"MIX_ENV", "dev"}, {"MENARD_CWD", wt}],
+          stderr_to_stdout: true
+        )
+      end)
+
+    assert status == 0, out
+    assert %{"queued" => true, "run" => 5, "result" => result} = out |> String.trim() |> JSON.decode!()
+    assert us < 4_000_000
+    assert await(calls) =~ "run-queue 77 --kind test"
+    assert %{"ok" => true} = result |> await() |> String.trim() |> JSON.decode!()
+    assert await_match(calls, ~r/run-queue done 77 5 \{.*"ok":true/)
+  end
+
+  test "a run that ends before the handover is answered as it always was", %{wt: wt, calls: calls} do
+    build_task(wt, "echo built")
+    System.put_env("MENARD_HANDOFF_AFTER", "20000")
+    on_exit(fn -> System.delete_env("MENARD_HANDOFF_AFTER") end)
+
+    {out, status} =
+      System.cmd(Path.expand("bin/menard"), ["--frozen", "run", "build"],
+        cd: wt,
+        env: [{"MIX_ENV", "dev"}, {"MENARD_CWD", wt}],
+        stderr_to_stdout: true
+      )
+
+    assert status == 0, out
+    assert %{"ok" => true} = out |> String.trim() |> JSON.decode!()
     refute File.exists?(calls)
   end
 
