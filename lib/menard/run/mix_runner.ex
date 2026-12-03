@@ -78,15 +78,16 @@ defmodule Menard.Run.MixRunner do
   # from the prose, a `left:` that did not fit one line came back as its first line. The prose
   # still says what no formatter sees (a test file that does not compile, mix refusing an option).
   @doc "Runs `mix test` with `args` and answers its failures as data, read from the formatter's file `held`."
-  @spec tested(map(), [String.t()], String.t()) :: map()
-  def tested(run, args, held) do
+  @spec tested(map(), [String.t()], String.t(), keyword()) :: map()
+  def tested(run, args, held, extra \\ []) do
     formatters = ["--formatter", "Menard.ExUnitFormatter", "--formatter", "ExUnit.CLIFormatter"]
 
-    host = [
-      require: Application.app_dir(:menard, "priv/ex_unit_formatter.exs"),
-      env: [{"MENARD_EXUNIT_OUT", held}],
-      slot: true
-    ]
+    host =
+      [
+        require: Application.app_dir(:menard, "priv/ex_unit_formatter.exs"),
+        env: [{"MENARD_EXUNIT_OUT", held}],
+        slot: true
+      ] ++ extra
 
     {out, status, fetched} = mix_fetching(run, ["test" | formatters ++ args], host)
 

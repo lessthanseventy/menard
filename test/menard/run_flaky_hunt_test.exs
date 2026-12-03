@@ -5,6 +5,7 @@ defmodule Menard.RunFlakyHuntTest do
 
   alias Menard.Run
   alias Menard.Run.Flaky
+  alias Menard.Run.Slot
   alias Menard.Test.Host
 
   @moduletag timeout: 300_000
@@ -57,7 +58,7 @@ defmodule Menard.RunFlakyHuntTest do
              Run.lean(Run.result(dir, "test", ["--seed", Integer.to_string(seed), "test/third_test.exs"]))
   end
 
-  test "a steady test is every run of every run", %{tmp_dir: dir} do
+  test "a steady test passes every run, the loaded one too", %{tmp_dir: dir} do
     project(dir)
 
     File.write!(
@@ -83,6 +84,66 @@ defmodule Menard.RunFlakyHuntTest do
 
     assert message =~ "src.zig"
     assert message =~ "zig"
+  end
+
+  test "a command under load has its busy loops beside it, and they are gone when it ends" do
+    # $PPID is the shell that wraps the command: its children are the two loops (pgrep leaves itself out)
+    [exe | args] = Slot.loaded(["sh", "-c", "pgrep -P $PPID"], 2)
+    {out, 0} = System.cmd(exe, args)
+    pids = String.split(out)
+    assert length(pids) == 2
+
+    Enum.reduce_while(1..50, pids, fn _, _ ->
+      alive = Enum.filter(pids, &File.exists?("/proc/#{&1}"))
+      if alive == [], do: {:halt, []}, else: Process.sleep(100) && {:cont, alive}
+    end)
+    |> then(&assert(&1 == [], "busy loops left running"))
+
+    assert Slot.loaded(["true"], 0) == ["true"]
+  end
+
+  test "--runs takes a number of one or more", %{tmp_dir: dir} do
+    project(dir)
+
+    for bad <- ["x", "0"] do
+      assert %{ok: false, failures: [%{message: "--runs takes" <> _}]} =
+               Run.lean(Run.result(dir, "test", ["--flaky", "--runs", bad, "test/a_test.exs"]))
+    end
+  end
+
+  test "--changed repeats the test files this branch changed against main", %{tmp_dir: dir} do
+    project(dir)
+
+    git = fn args ->
+      {_, 0} = System.cmd("git", ["-c", "user.name=t", "-c", "user.email=t@t" | args], cd: dir)
+    end
+
+    git.(["init", "-q", "-b", "main"])
+
+    File.write!(
+      Path.join(dir, "test/old_test.exs"),
+      "defmodule OldTest do\n  use ExUnit.Case\n  test \"old\", do: :ok\nend\n"
+    )
+
+    git.(["add", "-A"])
+    git.(["commit", "-qm", "base"])
+    git.(["checkout", "-qb", "branch"])
+
+    File.write!(
+      Path.join(dir, "test/new_test.exs"),
+      "defmodule NewTest do\n  use ExUnit.Case\n  test \"new\", do: :ok\nend\n"
+    )
+
+    git.(["add", "-A"])
+    git.(["commit", "-qm", "new"])
+
+    assert %{ok: true, runs: 2, results: [%{name: "new", runs: 2, passes: 2}]} =
+             Run.lean(Run.result(dir, "test", ["--flaky", "--changed", "--runs", "2"]))
+
+    git.(["checkout", "-q", "main"])
+
+    assert %{ok: false, failures: [%{message: "--changed: no test file changed" <> _}]} =
+             Run.lean(Run.result(dir, "test", ["--flaky", "--changed"]))
   end
 
   test "a hunt names no files: refused, not green", %{tmp_dir: dir} do

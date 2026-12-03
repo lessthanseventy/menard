@@ -10,7 +10,6 @@ defmodule Menard.Run.Flaky do
   alias Menard.Run.Progress
 
   @runs 20
-  @busy 2
 
   @doc "Whether `args` ask for a flaky hunt."
   @spec flaky?([String.t()]) :: boolean()
@@ -152,7 +151,8 @@ defmodule Menard.Run.Flaky do
   defp once(run, plan, files) do
     held = "#{run.log}.flaky#{plan.i}.exunit"
     args = ["--seed", Integer.to_string(plan.seed), "--slowest", "1000000" | files]
-    loaded(plan.load, fn -> MixRunner.tested(run, args, held) end)
+    load = if plan.load, do: max(System.schedulers_online() - 1, 1), else: 0
+    MixRunner.tested(run, args, held, load: load)
   end
 
   # a red run that ran no test (a file that does not compile) is that, not a flake
@@ -217,24 +217,4 @@ defmodule Menard.Run.Flaky do
   end
 
   defp say(_run, _plan, _runs, _acc), do: :ok
-
-  # busy loops on the cores for as long as `fun` runs; each ends when this VM does, and is killed after
-  defp loaded(false, fun), do: fun.()
-
-  defp loaded(true, fun) do
-    sh = System.find_executable("sh")
-
-    ports =
-      for _ <- 1..@busy do
-        Port.open({:spawn_executable, sh}, args: ["-c", "while kill -0 $PPID 2>/dev/null; do :; done"])
-      end
-
-    try do
-      fun.()
-    after
-      for port <- ports, {:os_pid, pid} <- [Port.info(port, :os_pid)] do
-        System.cmd("kill", [Integer.to_string(pid)])
-      end
-    end
-  end
 end

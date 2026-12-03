@@ -211,7 +211,8 @@ defmodule Menard do
   `[exe | args]` run in `dir` on the host's toolchain, as `host_mix/3` runs its mix: `elixir` for
   the formatter, which must not evaluate the host's `mix.exs`. `timeout:` is its deadline in ms;
   past it the process is killed and the status is 124 (137 when it would not stop); `label:` names
-  it in the line that says so. `slot: true` starts it behind the machine's job pool (`Menard.Run.Slot`).
+  it in the line that says so. `slot: true` starts it behind the machine's job pool (`Menard.Run.Slot`);
+  `load: N` runs N busy loops beside it for as long as it runs, started once the slot is held.
   """
   @spec host_cmd(String.t(), [String.t(), ...], keyword()) :: {String.t(), non_neg_integer()}
   def host_cmd(dir, [exe | args], opts \\ []) do
@@ -219,6 +220,7 @@ defmodule Menard do
     {label, opts} = Keyword.pop(opts, :label, exe)
     {slot?, opts} = Keyword.pop(opts, :slot, false)
     {watch, opts} = Keyword.pop(opts, :watch)
+    {load, opts} = Keyword.pop(opts, :load, 0)
     opts = Keyword.merge([cd: dir, stderr_to_stdout: true], opts)
     # MENARD_NOTICE names this VM's fd 3 (bin/menard): in the host's VM fd 3 is another file
     run_env = [{"MENARD_RUN", "1"}, {"MENARD_NOTICE", nil}]
@@ -229,11 +231,11 @@ defmodule Menard do
         {"menard: #{why}\n", 1}
 
       {argv, note} when slot? ->
-        {out, status} = run_host(Slot.wrap(argv), opts, timeout, label, note, watch)
+        {out, status} = run_host(Slot.wrap(Slot.loaded(argv, load)), opts, timeout, label, note, watch)
         {Slot.strip(out), status}
 
       {argv, note} ->
-        run_host(argv, opts, timeout, label, note, watch)
+        run_host(Slot.loaded(argv, load), opts, timeout, label, note, watch)
     end
   end
 

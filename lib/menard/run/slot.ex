@@ -10,6 +10,16 @@ defmodule Menard.Run.Slot do
   @got ~r/^job-slot: got slot \d+ after (\d+)s\n/m
   @said ~r/^job-slot: all \d+ slots busy, waiting\n/m
 
+  # the loops are children of the one shell that runs the command, so they start after the slot is
+  # held (the slot wraps this) and are killed with the command's end
+  @load ~S"""
+  n=$1; shift
+  while [ "$n" -gt 0 ]; do (while :; do :; done) & n=$((n - 1)); done
+  "$@"; code=$?
+  kill $(jobs -p) 2>/dev/null
+  exit $code
+  """
+
   @doc """
   `argv` behind `job-slot` when it is on PATH, else as given. `MENARD_NO_SLOT` set keeps a run out of
   the pool: the suite's own runs would otherwise wait in the queue with the machine's other sessions.
@@ -23,6 +33,11 @@ defmodule Menard.Run.Slot do
       _ -> argv
     end
   end
+
+  @doc "`argv` run beside `n` busy loops for as long as it runs; as given for none."
+  @spec loaded([String.t(), ...], non_neg_integer()) :: [String.t(), ...]
+  def loaded(argv, 0), do: argv
+  def loaded(argv, n), do: ["sh", "-c", @load, "sh", Integer.to_string(n) | argv]
 
   @doc "`out` without the pool's lines; the seconds it waited are added to this process's `waited_s`."
   @spec strip(String.t()) :: String.t()
