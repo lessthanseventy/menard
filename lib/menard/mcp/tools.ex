@@ -265,8 +265,10 @@ if Code.ensure_loaded?(Anubis.Server) do
       if new = superseded(), do: take_up(new)
     end
 
-    # A module unchanged stays as loaded, from the old install, which is still there: a reload
-    # of one a process is running would kill that process on the next.
+    # A module unchanged stays as loaded, from the install it was first loaded from, which is still
+    # there: a reload of one a process is running would kill that process on the next. One loaded
+    # from any earlier install, not only the one just left, is compared with the new one's beam:
+    # else a module unchanged by one update and changed by the next stays old beside new callers.
     defp take_up(new) do
       old = root()
       build = Path.relative_to(Path.expand("../..", Application.app_dir(:menard)), old)
@@ -285,10 +287,11 @@ if Code.ensure_loaded?(Anubis.Server) do
     defp moved(old, new, ebins) do
       others = Enum.reject(:code.get_path(), &String.starts_with?(List.to_string(&1), old <> "/"))
       true = :code.set_path(Enum.map(ebins, &String.to_charlist/1) ++ others)
+      installs = Path.dirname(old) <> "/"
 
       for {module, file} <- :code.all_loaded(),
           is_list(file),
-          String.starts_with?(List.to_string(file), old <> "/"),
+          String.starts_with?(List.to_string(file), installs),
           beam = :code.where_is_file(~c"#{module}.beam"),
           is_list(beam),
           {:ok, {_, md5}} <- [:beam_lib.md5(beam)],

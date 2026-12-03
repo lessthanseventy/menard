@@ -155,6 +155,45 @@ defmodule Menard.MCPReplacedTest do
     {port, stderr}
   end
 
+  # A module unchanged by the first update stays loaded from the first install; the second update
+  # must still replace it, or the server answers from one module of the second install and one of
+  # the first.
+  test "a server updated twice runs the second install, not a module left from the first", %{
+    tmp_dir: dir
+  } do
+    plugin = Path.join(dir, "cache/menard")
+    File.mkdir_p!(plugin)
+    first = Path.join(plugin, "1.0.0")
+    File.rename!(checkout_copy!(dir), first)
+    second = Path.join(plugin, "2.0.0")
+    {_, 0} = System.cmd("cp", ["-a", first, second])
+    third = Path.join(plugin, "3.0.0")
+    {_, 0} = System.cmd("cp", ["-a", second, third])
+    mcp = Path.join(third, "lib/menard/mcp.ex")
+    File.write!(mcp, String.replace(File.read!(mcp), "\\n\#{tool} takes: ", "\\n\#{tool} (3.0.0) takes: "))
+    mix = Path.join(third, "mix.exs")
+    File.write!(mix, Regex.replace(~r/@version "[^"]*"/, File.read!(mix), ~s(@version "3.0.0")))
+
+    config = Path.join(dir, "config")
+    installed!(config, first)
+    project = Path.join(dir, "project")
+    File.mkdir_p!(project)
+    File.write!(Path.join(project, "a.ex"), "defmodule A do\n  def one, do: 1\nend\n")
+    {port, stderr} = start!(dir, first, project, config)
+    tell(port, call(2, "outline", %{file: "a.ex"}), stderr)
+    assert answer(port, 2) =~ "def one"
+
+    installed!(config, second)
+    tell(port, call(3, "outline", %{file: "a.ex"}), stderr)
+    assert answer(port, 3) =~ "def one"
+
+    installed!(config, third)
+    tell(port, call(4, "outline", %{file: "a.ex"}), stderr)
+    assert answer(port, 4) =~ "def one"
+    tell(port, call(5, "outline", %{nope: 1}), stderr)
+    assert answer(port, 5) =~ "outline (3.0.0) takes: "
+  end
+
   test "an update whose build fails is tried once, not on every call", %{tmp_dir: dir} do
     plugin = Path.join(dir, "cache/menard")
     File.mkdir_p!(plugin)
