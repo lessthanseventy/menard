@@ -278,6 +278,22 @@ defmodule Menard.RunZigTest do
                Menard.Run.result(zig, "test", ["src/b.zig:1"])
     end
 
+    test "run test --flaky FILE repeats the file's tests and names one that fails", %{zig: zig} do
+      File.write!(Path.join(zig, "src/a.zig"), ~s|test "a one" {}\ntest "a two" {}\n|)
+      File.write!(Path.join(zig, "src/b.zig"), ~s|test "b fails" {\n    return error.Nope;\n}\n|)
+
+      assert %{ok: true, runs: 2, results: [%{runs: 2, passes: 2}], failures: []} =
+               Menard.Run.result(zig, "test", ["--flaky", "--runs", "2", "src/a.zig"])
+
+      assert %{
+               ok: false,
+               failures: [%{kind: "flaky", name: "b.test.b fails", at: "src/b.zig:2", message: message}]
+             } =
+               Menard.Run.result(zig, "test", ["--flaky", "--runs", "2", "src/b.zig"])
+
+      assert message =~ "failed 2 of 2 runs"
+    end
+
     test "--test-filter, where build.zig declares no such option, is refused before any build", %{zig: zig} do
       assert %{ok: false, failures: [%{kind: "build", message: message}]} =
                Menard.Run.result(zig, "test", ["--test-filter", "menard"])

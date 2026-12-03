@@ -78,13 +78,13 @@ defmodule Menard.RunFlakyHuntTest do
 
   test "a file of a language it cannot repeat is refused by name", %{tmp_dir: dir} do
     project(dir)
-    File.write!(Path.join(dir, "src.zig"), "")
+    File.write!(Path.join(dir, "run.sh"), "")
 
     assert %{ok: false, failures: [%{message: message}]} =
-             Run.lean(Run.result(dir, "test", ["--flaky", "src.zig"]))
+             Run.lean(Run.result(dir, "test", ["--flaky", "run.sh"]))
 
-    assert message =~ "src.zig"
-    assert message =~ "zig"
+    assert message =~ "run.sh"
+    assert message =~ "shell"
   end
 
   test "a command under load has its busy loops beside it, and they are gone when it ends" do

@@ -9,6 +9,7 @@ defmodule Menard.Run.Flaky do
   alias Menard.Run.Output
   alias Menard.Run.Progress
   alias Menard.Run.Slot
+  alias Menard.Run.Zig
 
   @runs 20
 
@@ -25,7 +26,12 @@ defmodule Menard.Run.Flaky do
   def run(run, args) do
     with {:ok, runs, files} <- parse(run.dir, args),
          :ok <- supported(files) do
-      hunt(run, files, runs)
+      {zig, exs} = Enum.split_with(files, &(&1 |> strip_line() |> String.ends_with?(".zig")))
+
+      merge(
+        if(exs == [], do: nil, else: hunt(run, exs, runs)),
+        if(zig == [], do: nil, else: hunt_zig(run, zig, runs))
+      )
     else
       {:error, message} -> %{ok: false, exit: 1, failures: [%{kind: "error", message: message}]}
     end
@@ -88,14 +94,95 @@ defmodule Menard.Run.Flaky do
     |> Enum.filter(&(String.ends_with?(&1, "_test.exs") and File.regular?(Path.join(dir, &1))))
   end
 
+  defp merge(reply, nil), do: reply
+  defp merge(nil, reply), do: reply
+
+  defp merge(a, b) do
+    if Map.has_key?(a, :results) and Map.has_key?(b, :results) do
+      %{a | ok: a.ok and b.ok, results: a.results ++ b.results, failures: a.failures ++ b.failures}
+    else
+      Enum.find([a, b], &(not &1.ok)) || a
+    end
+  end
+
+  # Zig tests run in a fixed order, so the runs differ only in what the machine does: each run is
+  # the files' tests as `run test` runs them, and a test that fails in any run is named with its misses.
+  defp hunt_zig(run, files, runs) do
+    replies =
+      Enum.reduce_while(0..(runs - 1), [], fn i, acc ->
+        reply = Zig.test_files(run, files, [])
+        plan = %{i: i, seed: nil, order: "alone", load: false}
+
+        cond do
+          Map.get(reply, :cached) ->
+            {:halt, {:cached, reply}}
+
+          zig_unrun?(reply) ->
+            {:halt, {:unrun, reply}}
+
+          true ->
+            say(run, plan, runs, missed_so_far([reply | acc]))
+            {:cont, [reply | acc]}
+        end
+      end)
+
+    case replies do
+      {:unrun, reply} ->
+        reply
+
+      {:cached, _} ->
+        %{
+          ok: false,
+          exit: 1,
+          failures: [
+            %{
+              kind: "error",
+              message: "zig reused a cached pass, so repeating #{Enum.join(files, ", ")} runs no test"
+            }
+          ]
+        }
+
+      replies ->
+        misses = zig_misses(replies)
+
+        %{
+          ok: misses == %{},
+          runs: runs,
+          results: [
+            %{name: Enum.join(files, ", "), runs: runs, passes: runs - Enum.count(replies, &(not &1.ok))}
+          ],
+          failures:
+            for {name, {at, n, message}} <- Enum.sort(misses) do
+              %{kind: "flaky", name: name, at: at, message: "failed #{n} of #{runs} runs: #{message}"}
+            end
+        }
+    end
+  end
+
+  defp missed_so_far(replies), do: Map.new(zig_misses(replies), fn {k, _} -> {k, %{miss: true}} end)
+
+  # a build that did not get to run a test is that, not a flake
+  defp zig_unrun?(%{failures: [_ | _] = failures}),
+    do: Enum.all?(failures, &(&1.kind in ["compile", "build", "lock"]))
+
+  defp zig_unrun?(_reply), do: false
+
+  defp zig_misses(replies) do
+    for reply <- replies, f <- reply.failures, reduce: %{} do
+      acc ->
+        name = f[:name] || f[:message]
+        Map.update(acc, name, {f[:at], 1, f[:message]}, fn {at, n, message} -> {at, n + 1, message} end)
+    end
+  end
+
   defp supported(files) do
-    case Enum.reject(files, &(&1 |> strip_line() |> String.ends_with?("_test.exs"))) do
+    case Enum.reject(files, &(&1 |> strip_line() |> String.ends_with?(["_test.exs", ".zig"]))) do
       [] ->
         :ok
 
       [file | _] = other ->
         {:error,
-         "cannot repeat #{Enum.join(other, ", ")}: #{language(file)}; --flaky repeats ExUnit test files (_test.exs) only"}
+         "cannot repeat #{Enum.join(other, ", ")}: #{language(file)}; --flaky repeats ExUnit test files (_test.exs) and Zig files only"}
     end
   end
 
@@ -103,7 +190,6 @@ defmodule Menard.Run.Flaky do
 
   defp language(file) do
     case file |> strip_line() |> Path.extname() do
-      ".zig" -> "zig tests are not repeated yet"
       ".zsh" -> "the zsh e2e is not repeated yet"
       ".sh" -> "shell tests are not repeated yet"
       "" -> "a file with no extension is no language it can repeat"
