@@ -136,6 +136,30 @@ defmodule Menard.RunProgressTest do
     assert %{state: "done"} = Progress.status(95)
   end
 
+  test "a compile's first error is a line that says `error:` or `warning:`, indented or not", %{notice: notice} do
+    cases = [
+      # prose that merely starts with the word is not one: a bare word, a module path, a dash
+      ["error", "error.foo", "warning - not a diagnostic", "errors: 3"],
+      ["  warning: indented, as Elixir prints it"],
+      ["error: a mix compile error"],
+      ["** (CompileError) boom"],
+      ["src/main.zig:3:5: error: expected ';'"]
+    ]
+
+    for {text, id} <- Enum.with_index(cases, 96) do
+      pid = Progress.start(run_id: id, phases: true)
+      Progress.lines(pid, text)
+      Progress.finish(pid, false)
+    end
+
+    assert for(%{"error" => error} <- lines(notice), do: error) == [
+             "  warning: indented, as Elixir prints it",
+             "error: a mix compile error",
+             "** (CompileError) boom",
+             "src/main.zig:3:5: error: expected ';'"
+           ]
+  end
+
   test "a check writes a line per alias stage in order, the failing stage last", %{dir: dir, notice: notice} do
     File.write!(Path.join(dir, "mix.exs"), """
     defmodule Staged.MixProject do

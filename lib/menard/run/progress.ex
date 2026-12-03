@@ -146,7 +146,7 @@ defmodule Menard.Run.Progress do
       phase = compile_phase(text) ->
         phased(state, phase)
 
-      not state.errored and text =~ ~r/^(?:error|warning)\b|^\*\* \(|^\S+\.zig:\d+:\d+: error:/ ->
+      not state.errored and text =~ ~r/^\s*(?:error|warning):|^\*\* \(|^\S+\.zig:\d+:\d+: error:/ ->
         errored(state, text)
 
       true ->
