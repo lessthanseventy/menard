@@ -17,6 +17,7 @@ defmodule Menard.RunQueueTest do
     File.write!(fake, """
     #!/bin/sh
     echo "$@" >>#{calls}
+    if [ -f #{dir}/green ]; then echo "already green on abc1234"; exit 0; fi
     [ "$2" = done ] || [ "$1 $2" = "run-queue done" ] || echo "run #5 running: e2e, at most 1800s"
     """)
 
@@ -108,6 +109,25 @@ defmodule Menard.RunQueueTest do
     assert await(calls) =~ "run-queue 77 --kind e2e"
     Process.sleep(500)
     assert File.read!(calls) =~ ~r/run-queue done 77 5 \{.*"ok":true/
+  end
+
+  test "the run is registered with what it runs, and the queued child carries its run id",
+       %{wt: wt, calls: calls, tmp_dir: dir} do
+    seen = Path.join(dir, "seen")
+    e2e_task(wt, "echo \"$BABYLON_RUN\" >#{seen}; echo stepped")
+
+    assert {:ok, %{queued: true}} = Verbs.Run.run(%{verb: "e2e", args: ["--only", "x"], dir: wt})
+    assert String.trim(await(seen)) == "5"
+    assert await(calls) =~ "run-queue 77 --kind e2e --what e2e --only x"
+  end
+
+  test "an already green answer from babylon is the reply, and the verb does not run in the caller",
+       %{wt: wt, tmp_dir: dir} do
+    File.write!(Path.join(dir, "green"), "")
+    e2e_task(wt, "exit 1")
+
+    assert {:ok, %{ok: true, queued: false, green: "already green on abc1234"}} =
+             Verbs.Run.run(%{verb: "e2e", args: [], dir: wt})
   end
 
   test "a setsid that fails closes the registered run as failed and runs the verb in the caller",

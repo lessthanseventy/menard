@@ -67,11 +67,20 @@ defmodule Menard.Run.Queue do
     with true <- File.regular?(Menard.bin()),
          setsid when setsid != nil <- System.find_executable("setsid"),
          {out, 0} <-
-           System.cmd("babylon", ["run-queue", Integer.to_string(ticket), "--kind", kind],
+           System.cmd(
+             "babylon",
+             [
+               "run-queue",
+               Integer.to_string(ticket),
+               "--kind",
+               kind,
+               "--what",
+               Enum.join([verb | args], " ")
+             ],
              env: env,
              stderr_to_stdout: true
            ),
-         [_, run] <- Regex.run(~r/^run #(\d+)/, out) do
+         {:queued, run} <- answer(out) do
       log = Run.log_path(dir, ["queued", verb | args])
       result = log <> ".result.json"
 
@@ -98,7 +107,7 @@ defmodule Menard.Run.Queue do
       case System.cmd(
              setsid,
              ["-f", "sh", "-c", @script, "sh", log, result, Integer.to_string(ticket), run] ++ guard ++ child,
-             env: env,
+             env: [{"BABYLON_RUN", run} | env],
              stderr_to_stdout: true
            ) do
         {_, 0} ->
@@ -134,6 +143,7 @@ defmodule Menard.Run.Queue do
           :sync
       end
     else
+      {:green, line} -> {:ok, %{ok: true, queued: false, green: line}}
       _ -> :sync
     end
   end
@@ -147,4 +157,13 @@ defmodule Menard.Run.Queue do
   defp kind_of(verb, _args), do: verb
 
   defp pane, do: Menard.session_env("TMUX_PANE")
+
+  # babylon answers `already green on SHA` for a run it will not repeat, else `run #N …`
+  defp answer(out) do
+    case {Regex.run(~r/^already green on .*$/m, out), Regex.run(~r/^run #(\d+)/, out)} do
+      {[line], _} -> {:green, line}
+      {nil, [_, run]} -> {:queued, run}
+      _ -> :error
+    end
+  end
 end

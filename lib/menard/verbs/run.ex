@@ -45,6 +45,8 @@ defmodule Menard.Verbs.Run do
 
       In a babylon ticket's worktree, `check` and `e2e` answer at once `{queued, run, log, result,
       notify}` and run on detached: babylon types their result into your pane, so end your turn.
+      When babylon already has a green run of the same verb and args at this commit it answers
+      `{ok: true, queued: false, green: "already green on SHA"}` and runs nothing.
       A long run says each unit as it finishes (an e2e step, a mix task of `check`) as a line
       `{progress, unit, result, done, elapsed_s}` in its log, and the first failure of a
       queued run reaches babylon at once, as the failing step's name (its screen is in the run's
