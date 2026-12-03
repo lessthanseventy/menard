@@ -446,9 +446,26 @@ if [[ "$verb" == run && -n "${TMUX_PANE:-}" && -z "${MENARD_HANDOFF:-}" && " $* 
     child=$!
     # the caller stopping this launcher stops the run, as it does where the run is not detached
     trap 'kill -TERM -- -"$child" 2>/dev/null; rm -rf "$hdir"; exit 143' TERM INT
-    while kill -0 "$child" 2>/dev/null && [[ ! -s "$hdir/handoff" ]]; do sleep 0.2; done
+    # what the verb says while it runs (a lock wait, progress) goes on to the caller's stderr
+    seen=0
+    forward() {
+      local size
+      size=$(stat -c %s "$hdir/notice" 2>/dev/null) || return 0
+      if ((size > seen)); then
+        tail -c +$((seen + 1)) "$hdir/notice" >&2 || true
+        seen=$size
+      fi
+    }
+    while kill -0 "$child" 2>/dev/null && [[ ! -s "$hdir/handoff" ]]; do
+      forward
+      sleep 0.2
+    done
+    forward
     if [[ -s "$hdir/handoff" ]]; then
       trap - TERM INT
+      # `out` stays for babylon to read the result from, and the OS's tmp cleaning takes it; the
+      # rest is read by no one once the caller is gone
+      rm -f "$hdir/notice" "$hdir/err"
       cat "$hdir/handoff"
       exit 0
     fi

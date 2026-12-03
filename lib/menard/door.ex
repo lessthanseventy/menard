@@ -349,6 +349,7 @@ defmodule Menard.Door do
   # run at babylon with what it says; the caller's shell tool would have given up on it. The verb's
   # process is watched by one of its own, so the answer is decided in one place: `done` or `handed`.
   defp run_within(request, %{timeout: timeout, early: early}) do
+    early = if "--wait" in request.args, do: timeout, else: early
     ref = make_ref()
     me = self()
     watcher = spawn(fn -> watch(request, timeout, early, me, ref) end)

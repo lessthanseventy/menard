@@ -85,6 +85,17 @@ defmodule Menard.DoorHandoffTest do
     assert File.read!(calls) =~ ~r/^show 88\nrun-queue 88 --kind test\n/
   end
 
+  test "a verb given --wait in a ticket worktree is answered when it ends", %{
+    wt: wt,
+    calls: calls,
+    port: port,
+    token: token
+  } do
+    assert {:ok, reply} = ask(port, [token, wt, "slowjson", "1", "--wait", "0"])
+    assert [~s({"ok":true,"did":"slow"}\n), "", "0\n"] = String.split(reply, <<0>>)
+    refute File.exists?(calls)
+  end
+
   test "a verb outside a ticket worktree is answered when it ends", %{
     repo: repo,
     calls: calls,
