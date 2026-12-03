@@ -38,6 +38,33 @@ defmodule Menard.RunOutputHonestTest do
     assert [%{at: "test/spec/it_spec.exs:7"}] = Output.parse_test(out, 2).failures
   end
 
+  test "log lines after a failure's stacktrace are not its message, and left/right keep every line" do
+    out = """
+      1) test match (MyTest)
+         test/my_test.exs:133
+         match (=) failed
+         code:  assert [a] = x
+         left:  [a]
+         right: [
+                  1,
+                  2
+                ]
+         stacktrace:
+           test/my_test.exs:133: (test)
+
+    09:00:00.000 [error] GenServer #PID<0.1.0> terminating
+    ** (EXIT) no process: the process is not alive
+        (elixir 1.18) lib/gen_server.ex:1: GenServer.call/3
+
+    Finished in 0.1 seconds
+    1 test, 1 failure
+    """
+
+    assert [%{message: message, left: "[a]", right: right}] = Output.parse_test(out, 2).failures
+    assert message == "match (=) failed"
+    assert right == "[\n  1,\n  2\n]"
+  end
+
   test "a setup_all's location is its test file, not the project frame it raised in" do
     out = """
       1) MyTest: failure on setup_all callback, all tests have been invalidated

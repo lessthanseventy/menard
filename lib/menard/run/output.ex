@@ -352,6 +352,8 @@ defmodule Menard.Run.Output do
         }
 
       [_, name, module, _, body] ->
+        body = own_lines(body)
+
         %{
           kind: "test",
           message: error_of(body) || headline(body),
@@ -359,11 +361,41 @@ defmodule Menard.Run.Output do
           name: name,
           module: module,
           code: first(~r/^\s*code:\s+(.+)$/m, body),
-          left: first(~r/^\s*left:\s+(.+)$/m, body),
-          right: first(~r/^\s*right:\s+(.+)$/m, body)
+          left: value(body, "left"),
+          right: value(body, "right")
         }
     end)
     |> Enum.map(fn failure -> failure |> Enum.reject(fn {_k, v} -> is_nil(v) end) |> Map.new() end)
+  end
+
+  # ExUnit indents every line of a block; a line at column 0 is a log line printed after it
+  defp own_lines(body) do
+    body
+    |> String.split("\n")
+    |> Enum.take_while(&(&1 == "" or String.match?(&1, ~r/^\s/)))
+    |> Enum.join("\n")
+  end
+
+  # `label:` and the lines under it, deeper than the label, up to the next label: a multi-line
+  # value is whole
+  defp value(body, label) do
+    lines = String.split(body, "\n")
+
+    case Enum.drop_while(lines, &(not Regex.match?(~r/^\s*#{label}:\s/, &1))) do
+      [] ->
+        nil
+
+      [head | rest] ->
+        indent = head |> String.length() |> Kernel.-(String.length(String.trim_leading(head)))
+        [_, first] = Regex.run(~r/^\s*#{label}:\s+(.*)$/, head)
+
+        more =
+          rest
+          |> Enum.take_while(&(&1 != "" and not Regex.match?(~r/^\s{#{indent}}\S/, &1)))
+          |> Enum.map(&String.replace_prefix(&1, String.duplicate(" ", indent + 7), ""))
+
+        Enum.join([first | more], "\n")
+    end
   end
 
   # An assertion's reason: ExUnit's lines under the location up to its code, "Assertion with ==
