@@ -95,21 +95,40 @@ defmodule Menard.Run.Queue do
           timeout -> [timeout, "-k", "10", Integer.to_string(seconds + @backstop)]
         end
 
-      {_, 0} =
-        System.cmd(
-          setsid,
-          ["-f", "sh", "-c", @script, "sh", log, result, Integer.to_string(ticket), run] ++ guard ++ child,
-          env: env
-        )
+      case System.cmd(
+             setsid,
+             ["-f", "sh", "-c", @script, "sh", log, result, Integer.to_string(ticket), run] ++ guard ++ child,
+             env: env,
+             stderr_to_stdout: true
+           ) do
+        {_, 0} ->
+          {:ok,
+           %{
+             queued: true,
+             run: String.to_integer(run),
+             log: log,
+             result: result,
+             notify: "babylon will type the result into this pane; end your turn"
+           }}
 
-      {:ok,
-       %{
-         queued: true,
-         run: String.to_integer(run),
-         log: log,
-         result: result,
-         notify: "babylon will type the result into this pane; end your turn"
-       }}
+        {out, code} ->
+          # the run is registered: close it, or it stays open for babylon
+          failure =
+            Jason.encode!(%{
+              ok: false,
+              v: 1,
+              failures: [
+                %{kind: "error", message: "setsid exited #{code} and started nothing: #{String.trim(out)}"}
+              ]
+            })
+
+          System.cmd("babylon", ["run-queue", "done", Integer.to_string(ticket), run, failure],
+            env: env,
+            stderr_to_stdout: true
+          )
+
+          :sync
+      end
     else
       _ -> :sync
     end

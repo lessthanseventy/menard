@@ -110,6 +110,17 @@ defmodule Menard.RunQueueTest do
     assert File.read!(calls) =~ ~r/run-queue done 77 5 \{.*"ok":true/
   end
 
+  test "a setsid that fails closes the registered run as failed and runs the verb in the caller",
+       %{wt: wt, calls: calls, tmp_dir: dir} do
+    File.write!(Path.join([dir, "bin", "setsid"]), "#!/bin/sh\nexit 1\n")
+    File.chmod!(Path.join([dir, "bin", "setsid"]), 0o755)
+    e2e_task(wt, "echo stepped")
+
+    assert {:ok, reply} = Verbs.Run.run(%{verb: "e2e", args: [], dir: wt})
+    refute Map.has_key?(reply, :queued)
+    assert File.read!(calls) =~ ~r/run-queue done 77 5 \{.*"ok":false.*setsid exited 1/
+  end
+
   test "--wait, and a run outside a ticket worktree, answer when done", %{wt: wt, repo: repo, calls: calls} do
     e2e_task(wt, "echo stepped")
     assert {:ok, %{ok: true} = reply} = Verbs.Run.run(%{verb: "e2e", args: [], dir: wt, wait: true})
