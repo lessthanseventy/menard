@@ -433,6 +433,14 @@ defmodule Menard.RunZigTest do
                Menard.Run.result(zig, "test", ["src/reach.zig", "-O", "ReleaseFast"])
 
       assert flags =~ "takes none of -O ReleaseFast"
+
+      # roots build.zig's text does not tell: refused as unknown, not as "not included"
+      File.write!(build, String.replace(File.read!(build), ~s|b.step("test"|, ~s|b.step("tests"|))
+
+      assert %{ok: false, failures: [%{message: unknown}]} =
+               Menard.Run.result(zig, "test", ["src/reach.zig"])
+
+      assert unknown =~ "does not say which files the test step's tests are rooted at"
     end
 
     test "a .zon import is a path, so the file runs alone", %{zig: zig} do

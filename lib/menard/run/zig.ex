@@ -83,7 +83,8 @@ defmodule Menard.Run.Zig do
   `test` on named `.zig` files: `zig test FILE` for each (a `:LINE` suffix dropped), the rest of
   `args` passed on, and the counts and failures summed into one reply. A file that imports a
   module the build defines (itself or through a file it imports) can't be `zig test`ed: where
-  `build.zig` takes a test filter and a `test` block of another file imports it, its tests run
+  `build.zig` takes a test filter and a walk from the roots of the test step's `addTest`s, through
+  imports in `test` blocks, reaches it, its tests run
   through the build's test step, filtered to the names of its `test "…"` and `test name` blocks
   (a filter matches by substring, so another file's test of a like name runs too, and `tests` is
   the build's count; a pass zig cached says `cached: true` with no count). Anywhere else the reply
@@ -647,9 +648,15 @@ defmodule Menard.Run.Zig do
              "so it can't be run alone: run the whole suite (`run test` with no file)"
          ), []}
 
+      Roots.of(File.read!(Path.join(dir, "build.zig"))) == :error ->
+        {refused(
+           "#{file} imports the build's modules, and build.zig's text does not say which files the test step's tests are rooted at, " <>
+             "so it can't be run alone: run the whole suite (`run test` with no file)"
+         ), []}
+
       not test_reached?(dir, file) ->
         {refused(
-           "the build's tests do not include #{file}: no `test` block reached from a root_source_file in build.zig imports it. " <>
+           "the build's tests do not include #{file}: no `test` block reached from the test step's roots in build.zig imports it. " <>
              "Import it from a test block the build's test step compiles, or run the whole suite (`run test` with no file)"
          ), []}
 
@@ -666,7 +673,7 @@ defmodule Menard.Run.Zig do
     end
   end
 
-  # A file's tests are in the build's test step only when a root_source_file named in build.zig is it,
+  # A file's tests are in the build's test step only when a root of the test step's tests is it,
   # or a `test` block reaches it through imports from test blocks alone: an import from runtime code
   # puts none of its tests under a filter. Paths are full, so a same-named file elsewhere is another.
   defp test_reached?(dir, file) do
