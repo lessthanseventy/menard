@@ -18,6 +18,7 @@ defmodule Menard.Run do
   alias Menard.Run.Output
   alias Menard.Run.Progress
   alias Menard.Run.Slot
+  alias Menard.Run.Stages
   alias Menard.Run.Tasks
 
   @keep 40
@@ -163,6 +164,7 @@ defmodule Menard.Run do
         slot: true
       )
 
+    timings = Stages.read(out)
     {out, failed_step} = untrace(out)
 
     reply =
@@ -187,6 +189,7 @@ defmodule Menard.Run do
     reply = run |> Flakes.check_flakes(reply, failed_step) |> Judge.remember(dir)
     if reply.ok, do: warm_stale(run)
 
+    reply = if timings.stages == [], do: reply, else: Map.merge(reply, timings)
     if formatted == [], do: reply, else: Map.put(reply, :formatted, formatted)
   end
 

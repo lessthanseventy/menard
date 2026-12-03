@@ -143,14 +143,15 @@ defmodule Menard.RunCheckTest do
     end
     """)
 
-    assert dir |> Menard.Run.result("check", []) |> Run.lean() |> Map.drop([:waited_s, :log]) == %{
-             ok: true,
-             failures: [],
-             v: 1,
-             tests: 1,
-             failed: 0,
-             skipped: 1
-           }
+    assert dir |> Menard.Run.result("check", []) |> Run.lean() |> Map.drop([:waited_s, :log, :stages, :suite]) ==
+             %{
+               ok: true,
+               failures: [],
+               v: 1,
+               tests: 1,
+               failed: 0,
+               skipped: 1
+             }
   end
 
   @tag :tmp_dir
