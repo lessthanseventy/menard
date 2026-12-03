@@ -27,3 +27,8 @@ takes every 4th edit, offset by the run's seed. The wall-clock saving (about 115
 than the module's (164 s) because the rest of the suite runs beside it and the machine was loaded.
 What is left is many 40-60 s modules that boot real servers; none stands out from the others, and
 they are open for a ticket of their own.
+
+2026-12-03: every 4th edit still gave a big file hundreds (move.ex's move-and-back alone 27 s), and
+the cost of an edit grows with its file. A run now takes at most 8 edits of each check per file,
+spread over it and offset by the seed, and a file's six checks are one test. identity_test alone,
+seed 2, same machine: 661 tests, 155 s summed, before; 111 tests, 76 s summed, after.

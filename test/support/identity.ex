@@ -342,14 +342,19 @@ defmodule Menard.Test.Identity do
   # Every edit made, in parallel: each parses the whole source (clause.ex's stmt check is 573 of
   # them: 44 s at load 21, one after another). The outcome stays in this process, whose cache of
   # the source's own format is the slow part a task of its own would remake per edit.
+  # `at_most:` spreads that many edits evenly over the file, starting at `seed:` mod the stride,
+  # so runs with different seeds cover every edit between them.
   defp outs(source, check, opts) do
-    every = Keyword.get(opts, :every, 1)
+    edits = edits(source, check)
+    stride = stride(length(edits), Keyword.get(opts, :at_most))
 
-    source
-    |> edits(check)
-    |> Enum.drop(Keyword.get(opts, :offset, 0))
-    |> Enum.take_every(every)
+    edits
+    |> Enum.drop(rem(Keyword.get(opts, :seed, 0), stride))
+    |> Enum.take_every(stride)
     |> Task.async_stream(fn {label, edit} -> {label, edit.()} end, ordered: true, timeout: :infinity)
     |> Enum.map(fn {:ok, made} -> made end)
   end
+
+  defp stride(_count, nil), do: 1
+  defp stride(count, at_most), do: max(1, div(count + at_most - 1, at_most))
 end
