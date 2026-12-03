@@ -328,12 +328,14 @@ defmodule Menard.Verbs do
   defp by_project(files, root),
     do: files |> Enum.group_by(&project_of(Path.dirname(&1), root)) |> Enum.to_list()
 
-  # a run refused (its directory out of reach) is said in the reply, the write it follows kept
+  # a run refused (its directory out of reach) or crashed is said in the reply, the write it follows kept
   defp ran(params) do
     case Run.run(params) do
       {:ok, run} -> run
       {:error, why} -> %{ok: false, failures: [%{kind: "error", message: why}]}
     end
+  rescue
+    error -> %{ok: false, failures: [%{kind: "error", message: Exception.format_banner(:error, error)}]}
   end
 
   # where named test files run: the project above them (`Run` picks it), or a sibling checkout's own

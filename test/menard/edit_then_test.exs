@@ -47,6 +47,22 @@ defmodule Menard.EditThenTest do
     assert read(dir, "lib/b.ex") =~ "A.nope()"
   end
 
+  test "then: a run that crashes is an answer in the reply, the edits written and said", %{tmp_dir: dir} do
+    boom = fn _dir, "compile", [] ->
+      raise UndefinedFunctionError, module: Menard, function: :nope, arity: 0
+    end
+
+    assert {:ok, %{run: %{ok: false, failures: [%{message: message}]}} = reply} =
+             edit(dir, [%{file: "lib/a.ex", old: "def two, do: 2", new: "def two, do: 22"}], %{
+               then: "compile",
+               run: boom
+             })
+
+    assert message =~ "Menard.nope/0"
+    assert reply.did =~ "edit a.ex: 1 replacement"
+    assert read(dir, "lib/a.ex") =~ "def two, do: 22"
+  end
+
   test "then: test, for a file with no test of its own, runs the tests that name its module", %{
     tmp_dir: dir
   } do
