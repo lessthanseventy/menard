@@ -7,6 +7,7 @@ defmodule Menard.Verbs.Run do
   """
 
   alias Menard.Run.Committed
+  alias Menard.Run.Queue
 
   import Menard.Verbs
 
@@ -37,6 +38,11 @@ defmodule Menard.Verbs.Run do
       refuses at once and says so. `--only REGEX` (in `args`) sets `E2E_ONLY` for the task, to run
       only its matching steps; no other variable of the caller's reaches it.
 
+      In a babylon ticket's worktree, `check` and `e2e` answer at once `{queued, run, log, result,
+      notify}` and run on detached: babylon types their result into your pane, so end your turn.
+      `wait: true` (`--wait`) runs them here and answers when done, as does any run outside a
+      ticket's worktree.
+
       While you work, `test` with the test files of what you changed: seconds, and their failures
       alone. `check` once, when the change is done: it is the whole suite and more (a session that
       ran it after every edit spent twice the suite runs of one that did not).
@@ -62,7 +68,8 @@ defmodule Menard.Verbs.Run do
         {:verb, :enum, [values: ["check", "test", "format", "compile", "credo", "e2e"], required: true]},
         {:args, {:list, :string}, []},
         {:dir, :string, []},
-        {:committed, :boolean, []}
+        {:committed, :boolean, []},
+        {:wait, :boolean, []}
       ]
     }
   end
@@ -74,7 +81,13 @@ defmodule Menard.Verbs.Run do
          {:ok, dir, said} <- at(dir, verb, p[:committed]) do
       opts = if ms = p[:timeout], do: [timeout: ms], else: []
       # `run`: the runner a test gives in the host mix's place, as `then`'s credo takes it
-      result = if run = p[:run], do: run.(dir, verb, args), else: Menard.Run.result(dir, verb, args, opts)
+      result =
+        cond do
+          run = p[:run] -> run.(dir, verb, args)
+          queued = queued(p, dir, verb, args) -> queued
+          true -> Menard.Run.result(dir, verb, args, opts)
+        end
+
       reply = Menard.Run.lean(result)
       {:ok, reply |> Map.merge(said) |> Map.merge(where(dir))}
     end
@@ -105,6 +118,20 @@ defmodule Menard.Verbs.Run do
   end
 
   defp project(_verb, _dir, base, args), do: {:ok, base, args}
+
+  # a long run in a ticket's worktree is handed to babylon and answers at once; `wait` keeps it here
+  defp queued(%{wait: true}, _dir, _verb, _args), do: nil
+  defp queued(%{committed: true}, _dir, _verb, _args), do: nil
+
+  defp queued(_p, dir, verb, args) do
+    with true <- Queue.long?(verb),
+         ticket when ticket != nil <- Queue.ticket(dir),
+         {:ok, reply} <- Queue.start(dir, verb, args, ticket) do
+      reply
+    else
+      _ -> nil
+    end
+  end
 
   defp bare(path), do: Regex.replace(~r/(:\d+)+$/, path, "")
 

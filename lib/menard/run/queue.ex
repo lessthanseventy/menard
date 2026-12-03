@@ -1,0 +1,115 @@
+defmodule Menard.Run.Queue do
+  @moduledoc """
+  A long run (`check`, `e2e`) inside a babylon ticket's worktree does not hold its caller: it is
+  registered with babylon (`babylon run-queue N`), answered at once as `queued`, and runs on as a
+  detached child of the same verb with `--wait`, under its own lock and a deadline. Its one-line
+  result goes beside its log and to babylon, which types it into the session's pane.
+  """
+
+  alias Menard.Run
+
+  # verb => {babylon's kind, the child's deadline in seconds}
+  @long %{"check" => {"test", 900}, "e2e" => {"e2e", 1800}}
+  # the child's own deadline kills what the run started; this outer one only catches a stuck child
+  @backstop 60
+
+  # runs as `sh -c SCRIPT sh LOG RESULT TICKET RUN CMD…`; the shell's own stdio goes to the log
+  # first, so the caller's pipe is not held open
+  @script ~S"""
+  log=$1 result=$2 ticket=$3 run=$4; shift 4
+  exec </dev/null >"$log" 2>&1
+  "$@"; code=$?
+  grep '^{' "$log" | tail -n 1 >"$result"
+  if [ ! -s "$result" ]; then
+    printf '{"ok":false,"v":1,"failures":[{"kind":"error","message":"the run ended with exit %s and gave no result; its output is %s"}]}\n' "$code" "$log" >"$result"
+  fi
+  babylon run-queue done "$ticket" "$run" "$(cat "$result")"
+  """
+
+  @doc "The verbs that are long enough to queue."
+  @spec long?(String.t()) :: boolean()
+  def long?(verb), do: is_map_key(@long, verb)
+
+  @doc """
+  The babylon ticket whose worktree `dir` is: a linked git worktree on a `tN-…` branch, with
+  babylon on PATH and the session's tmux pane known. `nil` anywhere else.
+  """
+  @spec ticket(String.t()) :: pos_integer() | nil
+  def ticket(dir) do
+    with true <- System.find_executable("babylon") != nil and pane() != nil,
+         {out, 0} <-
+           System.cmd(
+             "git",
+             ["-C", dir, "rev-parse", "--git-dir", "--git-common-dir", "--abbrev-ref", "HEAD"],
+             stderr_to_stdout: true
+           ),
+         [git, common, branch] <- String.split(out, "\n", trim: true),
+         true <- Path.expand(git, dir) != Path.expand(common, dir),
+         [_, n] <- Regex.run(~r/^t(\d+)-/, branch) do
+      String.to_integer(n)
+    else
+      _ -> nil
+    end
+  end
+
+  @doc """
+  `verb` registered with babylon for `ticket` and started detached in `dir`: `{:ok, reply}` with
+  `queued`, `run`, `log` and `notify`; `seconds:` replaces the verb's deadline. `:sync` when it could not be queued (babylon refused, no
+  `setsid`): the caller runs it as it always did.
+  """
+  @spec start(String.t(), String.t(), [String.t()], pos_integer(), keyword()) :: {:ok, map()} | :sync
+  def start(dir, verb, args, ticket, opts \\ []) do
+    {kind, long} = Map.fetch!(@long, verb)
+    seconds = opts[:seconds] || long
+    env = [{"TMUX_PANE", pane()}]
+
+    with setsid when setsid != nil <- System.find_executable("setsid"),
+         {out, 0} <-
+           System.cmd("babylon", ["run-queue", Integer.to_string(ticket), "--kind", kind],
+             env: env,
+             stderr_to_stdout: true
+           ),
+         [_, run] <- Regex.run(~r/^run #(\d+)/, out) do
+      log = Run.log_path(dir, ["queued", verb | args])
+      result = log <> ".result.json"
+
+      child =
+        [
+          Menard.bin(),
+          "run",
+          "--in",
+          dir,
+          "--wait",
+          "--deadline",
+          Integer.to_string(seconds * 1000),
+          verb | args
+        ]
+
+      guard =
+        case System.find_executable("timeout") do
+          nil -> []
+          timeout -> [timeout, "-k", "10", Integer.to_string(seconds + @backstop)]
+        end
+
+      {_, 0} =
+        System.cmd(
+          setsid,
+          ["-f", "sh", "-c", @script, "sh", log, result, Integer.to_string(ticket), run] ++ guard ++ child,
+          env: env
+        )
+
+      {:ok,
+       %{
+         queued: true,
+         run: String.to_integer(run),
+         log: log,
+         result: result,
+         notify: "babylon will type the result into this pane; end your turn"
+       }}
+    else
+      _ -> :sync
+    end
+  end
+
+  defp pane, do: Menard.session_env("TMUX_PANE")
+end

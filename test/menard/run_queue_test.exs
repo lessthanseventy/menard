@@ -1,0 +1,114 @@
+defmodule Menard.RunQueueTest do
+  # PATH and TMUX_PANE are the VM's, and each queued run boots a menard VM: not async
+  use ExUnit.Case, async: false
+
+  alias Menard.Run.Queue
+  alias Menard.Verbs
+
+  @moduletag :tmp_dir
+  @moduletag timeout: 180_000
+
+  setup %{tmp_dir: dir} do
+    bin = Path.join(dir, "bin")
+    File.mkdir_p!(bin)
+    calls = Path.join(dir, "babylon.calls")
+    fake = Path.join(bin, "babylon")
+
+    File.write!(fake, """
+    #!/bin/sh
+    echo "$@" >>#{calls}
+    [ "$2" = done ] || [ "$1 $2" = "run-queue done" ] || echo "run #5 running: e2e, at most 1800s"
+    """)
+
+    File.chmod!(fake, 0o755)
+
+    {path, pane} = {System.get_env("PATH"), System.get_env("TMUX_PANE")}
+    System.put_env("PATH", bin <> ":" <> path)
+    System.put_env("TMUX_PANE", "%99")
+
+    on_exit(fn ->
+      System.put_env("PATH", path)
+      if pane, do: System.put_env("TMUX_PANE", pane), else: System.delete_env("TMUX_PANE")
+    end)
+
+    repo = Path.join(dir, "repo")
+    wt = Path.join(dir, "wt")
+    File.mkdir_p!(repo)
+    git(repo, ["init", "-q", "-b", "main"])
+    git(repo, ["commit", "-q", "--allow-empty", "-m", "first"])
+    git(repo, ["worktree", "add", "-q", "-b", "t77-queued", wt])
+    File.mkdir_p!(Path.join(wt, ".mise/tasks"))
+
+    %{wt: wt, repo: repo, calls: calls}
+  end
+
+  defp git(dir, args) do
+    {_, 0} =
+      System.cmd("git", ["-c", "user.name=t", "-c", "user.email=t@t" | args], cd: dir, stderr_to_stdout: true)
+  end
+
+  defp e2e_task(wt, body) do
+    path = Path.join(wt, ".mise/tasks/e2e")
+    File.write!(path, "#!/bin/sh\n#{body}\n")
+    File.chmod!(path, 0o755)
+  end
+
+  defp await(file) do
+    Enum.find_value(1..1_200, fn _ ->
+      case File.read(file) do
+        {:ok, text} when text != "" -> text
+        _ -> Process.sleep(100) && nil
+      end
+    end) || flunk("#{file} never appeared")
+  end
+
+  test "a long run in a ticket worktree answers queued at once, and its result is kept and handed to babylon",
+       %{wt: wt, calls: calls} do
+    e2e_task(wt, "echo stepped")
+
+    {us, {:ok, reply}} = :timer.tc(fn -> Verbs.Run.run(%{verb: "e2e", args: [], dir: wt}) end)
+
+    assert us < 1_000_000
+    assert %{queued: true, run: 5, log: log, result: result, notify: notify} = reply
+    assert notify =~ "babylon"
+    assert log == String.replace_suffix(result, ".result.json", "")
+    assert %{"ok" => true} = result |> await() |> String.trim() |> Jason.decode!()
+
+    assert await(calls) =~ "run-queue 77 --kind e2e"
+    Process.sleep(500)
+    assert File.read!(calls) =~ ~r/run-queue done 77 5 \{.*"ok":true/
+  end
+
+  test "--wait, and a run outside a ticket worktree, answer when done", %{wt: wt, repo: repo, calls: calls} do
+    e2e_task(wt, "echo stepped")
+    assert {:ok, %{ok: true} = reply} = Verbs.Run.run(%{verb: "e2e", args: [], dir: wt, wait: true})
+    refute Map.has_key?(reply, :queued)
+
+    File.mkdir_p!(Path.join(repo, ".mise/tasks"))
+    File.cp!(Path.join(wt, ".mise/tasks/e2e"), Path.join(repo, ".mise/tasks/e2e"))
+    assert {:ok, %{ok: true} = outside} = Verbs.Run.run(%{verb: "e2e", args: [], dir: repo})
+    refute Map.has_key?(outside, :queued)
+    refute File.exists?(calls)
+  end
+
+  test "a short verb is not queued", %{wt: wt, calls: calls} do
+    assert {:ok, reply} = Verbs.Run.run(%{verb: "format", args: [], dir: wt})
+    refute Map.has_key?(reply, :queued)
+    refute File.exists?(calls)
+  end
+
+  test "a run past its deadline ends, with the processes it started", %{wt: wt, tmp_dir: dir} do
+    pidfile = Path.join(dir, "sleeper.pid")
+    e2e_task(wt, "sleep 300 &\necho $! >#{pidfile}\nwait")
+
+    assert {:ok, %{queued: true, result: result}} = Queue.start(wt, "e2e", [], 77, seconds: 4)
+    assert %{"ok" => false} = result |> await() |> String.trim() |> Jason.decode!()
+
+    pid = pidfile |> File.read!() |> String.trim()
+
+    assert Enum.any?(1..50, fn _ ->
+             match?({_, s} when s != 0, System.cmd("kill", ["-0", pid], stderr_to_stdout: true)) or
+               (Process.sleep(100) && false)
+           end)
+  end
+end

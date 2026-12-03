@@ -15,6 +15,10 @@ defmodule Mix.Tasks.Menard.Run do
       mix menard.run check --committed   # check, test or compile on the last commit, in a worktree
                                           # menard keeps: the files can be edited while it runs
 
+  In a babylon ticket's worktree `check` and `e2e` answer at once `{queued, run, log, result, notify}`
+  and run on detached; `--wait` runs them here and answers when done, `--deadline MS` kills a run
+  past it.
+
   Every verb's `failures` is one shape: `{kind, message, at}`, where `kind` is `test`, `error`,
   `warning`, `format`, `credo`, `compile`, `build`, `e2e`, `excluded`, `lock`, `step` or `timeout`,
   `message` says why, and `at` is `file:line` (a file, for `format`),
@@ -39,10 +43,13 @@ defmodule Mix.Tasks.Menard.Run do
     # (`--repeat-until-failure 50`, `--seed 0`, `--only integration`) and passes through untouched.
     {dir, args} = split_in(argv, ".", [])
     {committed, args} = {"--committed" in args, args -- ["--committed"]}
+    {wait, args} = {"--wait" in args, args -- ["--wait"]}
+    {timeout, args} = split_deadline(args, nil, [])
 
     case args do
       [verb | rest] when verb in ~w(check test format compile credo e2e) ->
-        finish(Verbs.Run.run(%{verb: verb, args: rest, dir: dir, committed: committed}))
+        params = %{verb: verb, args: rest, dir: dir, committed: committed, wait: wait}
+        finish(Verbs.Run.run(if(timeout, do: Map.put(params, :timeout, timeout), else: params)))
 
       _ ->
         usage(Verbs.Run.noun().usage)
@@ -53,4 +60,11 @@ defmodule Mix.Tasks.Menard.Run do
   defp split_in(["--in=" <> dir | rest], _dir, acc), do: split_in(rest, dir, acc)
   defp split_in([arg | rest], dir, acc), do: split_in(rest, dir, [arg | acc])
   defp split_in([], dir, acc), do: {dir, Enum.reverse(acc)}
+
+  # `--deadline MS` is menard's too (`mix test` has its own `--timeout`): the run is killed past it
+  defp split_deadline(["--deadline", ms | rest], _ms, acc),
+    do: split_deadline(rest, String.to_integer(ms), acc)
+
+  defp split_deadline([arg | rest], ms, acc), do: split_deadline(rest, ms, [arg | acc])
+  defp split_deadline([], ms, acc), do: {ms, Enum.reverse(acc)}
 end
