@@ -104,6 +104,18 @@ defmodule Menard.HostMixTest do
       assert gone?(pid)
     end
 
+    @tag skip: !System.find_executable("setsid") && "needs setsid"
+    test "even what left its process group, and the run says so", %{tmp_dir: dir} do
+      {out, 0} =
+        Menard.host_cmd(dir, ["sh", "-c", "setsid sh -c 'sleep 300 & echo $!' </dev/null; sleep 1"],
+          timeout: 20_000
+        )
+
+      [pid | _] = String.split(out, "\n", trim: true)
+      assert gone?(pid)
+      assert out =~ "outlived it"
+    end
+
     test "when it times out", %{tmp_dir: dir} do
       {pid, _} = grandchild(dir, "sleep 300 & echo $!; sleep 300", timeout: 1_000)
       assert gone?(pid)

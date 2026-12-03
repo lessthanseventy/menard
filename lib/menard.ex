@@ -326,7 +326,7 @@ defmodule Menard do
   end
 
   @doc false
-  @spec kill_group(String.t()) :: :ok
+  @spec kill_group(String.t()) :: non_neg_integer()
   def kill_group(file) do
     with {:ok, text} <- File.read(file),
          [first | _] <- String.split(text, "\n", parts: 2),
@@ -334,7 +334,26 @@ defmodule Menard do
       System.cmd("kill", ["-KILL", "--", "-#{pid}"], stderr_to_stdout: true)
     end
 
-    :ok
+    kill_tagged(Path.basename(file))
+  end
+
+  # What the command started and then moved out of its group (its own `setsid`, a tmux server) is
+  # in no group `kill_group` knows, but it kept the environment `run_host` tagged the run with.
+  # Returns how many it had to kill.
+  defp kill_tagged(tag) do
+    needle = "MENARD_RUN_TAG=#{tag}\0"
+    me = System.pid()
+
+    strays =
+      for dir <- Path.wildcard("/proc/[0-9]*"),
+          pid = Path.basename(dir),
+          pid != me,
+          {:ok, env} <- [File.read(Path.join(dir, "environ"))],
+          String.contains?(env, needle),
+          do: pid
+
+    if strays != [], do: System.cmd("kill", ["-KILL", "--" | strays], stderr_to_stdout: true)
+    length(strays)
   end
 
   # :formatter is what `mix format` alone changed; :plugins, when the host has any, what they
@@ -612,18 +631,26 @@ defmodule Menard do
     # Told to the lock of the run this process holds, which kills the group if the run is killed.
     # Not covered: a kill before `sh` writes its pid, and a host with no `setsid` (no pid line).
     Lock.track(opts[:cd], file)
+    opts = Keyword.update(opts, :env, [], &[{"MENARD_RUN_TAG", Path.basename(file)} | &1])
 
     watcher = if watch, do: spawn_link(fn -> watching(file, watch, 0, "") end)
 
     try do
       {rest, status} = bounded_cmd(launcher, argv, opts, timeout, label)
       stop_watching(watcher)
-      {note <> read_out(file) <> rest, status}
+      out = note <> read_out(file) <> rest
+      {out <> strays_note(kill_group(file)), status}
     after
       kill_group(file)
       File.rm(file)
     end
   end
+
+  defp strays_note(0), do: ""
+
+  defp strays_note(n),
+    do:
+      "\nmenard: #{n} process(es) the command started outlived it, outside its process group, and were killed\n"
 
   # `watch` is given each complete line the command has written, as it writes them, and answers
   # `:halt` to have the command's process group killed. The pid line the output file starts with is
