@@ -366,7 +366,7 @@ defmodule Menard.EditTest do
 
     retry = "lib/a.ex\n<<<<<<< SEARCH\n  def two, do: 2\n=======\n  def dos, do: 2\n>>>>>>> REPLACE\n"
     out = ExUnit.CaptureIO.capture_io(fn -> Mix.Tasks.Menard.Edit.run(["--retry", "2", retry]) end)
-    assert out =~ ~s("replacements":2)
+    assert out =~ "edit a.ex: 2 replacements"
 
     assert File.read!(Path.join(dir, "lib/a.ex")) ==
              "defmodule A do\n  def uno, do: 1\n  def dos, do: 2\nend\n"

@@ -217,6 +217,31 @@ defmodule Menard.DoorsTest do
     end
   end
 
+  test "a plain successful edit is one line; any news in the reply keeps the whole reply" do
+    plain = %{
+      did: "x",
+      changed: [
+        %{file: "a.ex", version: "sha256:1", stages: []},
+        %{file: "b.ex", version: "sha256:2", stages: []}
+      ],
+      replacements: 3,
+      run: %{ok: true, tests: 14, failed: 0, dir: ".", failures: [], log: "x.log"}
+    }
+
+    assert Menard.CLI.summary(plain) == "edit a.ex, b.ex: 3 replacements; test ok, 14 tests"
+
+    assert Menard.CLI.summary(%{plain | run: %{ok: true, failures: [], tail: "Compiling 2 files (.ex)\n"}}) ==
+             "edit a.ex, b.ex: 3 replacements; run ok"
+
+    assert Menard.CLI.summary(Map.delete(plain, :run)) == "edit a.ex, b.ex: 3 replacements"
+
+    news = put_in(plain, [:changed, Access.at(0), :stages], [%{stage: :formatter, hunks: [%{start: 1}]}])
+    assert Menard.CLI.summary(news) == nil
+    assert Menard.CLI.summary(put_in(plain, [:changed, Access.at(0), :unformatted], "no plugin")) == nil
+    assert Menard.CLI.summary(Map.put(plain, :moved, ["f/1"])) == nil
+    assert Menard.CLI.summary(Map.put(plain, :run, %{ok: false, failures: []})) == nil
+  end
+
   test "a queued run's reply, whose run is a number, is printed once and does not crash the CLI" do
     reply = %{queued: true, run: 2, notify: "babylon will type the result into this pane; end your turn"}
 

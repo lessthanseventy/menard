@@ -45,6 +45,27 @@ defmodule Menard.CLI do
 
   def answer({:error, reason}, _json), do: Mix.raise(reason)
 
+  @doc """
+  A successful write's reply as one line (files, replacements, what its `then` run said), or nil
+  when the reply holds news the line would lose: a stage that rewrote what was sent, a note
+  (`moved`, `lint`, `unformatted`, …), credo's findings, or a run that is not plain green.
+  """
+  @spec summary(map()) :: String.t() | nil
+  def summary(%{changed: [_ | _] = changed, replacements: n} = reply) do
+    runs = List.wrap(reply[:run])
+
+    if Enum.all?(changed, &plain_file?/1) and Enum.all?(runs, &plain_run?/1) and
+         Map.keys(reply) -- [:did, :changed, :replacements, :run] == [] do
+      files = Enum.map_join(changed, ", ", &Path.basename(&1.file))
+      verb = with [_, v] <- Regex.run(~r/then run (\w+)$/, reply.did), do: v
+
+      ["edit #{files}: #{n} replacement#{if n != 1, do: "s"}" | Enum.map(runs, &run_words(&1, verb))]
+      |> Enum.join("; ")
+    end
+  end
+
+  def summary(_reply), do: nil
+
   @doc "`answer/1`, and a failing exit when the reply's `ok` is false — the way `run` and `deps` gate."
   @spec finish(Menard.Verbs.result()) :: map()
   def finish(result) do
@@ -231,4 +252,12 @@ defmodule Menard.CLI do
   defp why_red(%{failures: [%{message: message} | _]}), do: message |> String.split("\n") |> hd()
   defp why_red(%{tail: tail}) when tail != "", do: tail |> String.split("\n", trim: true) |> List.last()
   defp why_red(run), do: "no failure parsed" <> if(run[:log], do: ", its log is #{run.log}", else: "")
+
+  defp plain_file?(entry), do: Map.keys(entry) -- [:file, :version, :stages] == [] and entry.stages == []
+
+  defp plain_run?(%{ok: true} = run), do: not is_map_key(run, :skipped)
+  defp plain_run?(_run), do: false
+
+  defp run_words(%{tests: tests}, verb), do: "#{verb || "test"} ok, #{tests} tests"
+  defp run_words(_run, verb), do: "#{verb || "run"} ok"
 end

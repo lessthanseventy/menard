@@ -40,7 +40,14 @@ defmodule Mix.Tasks.Menard.Edit do
     # `--then test FILE… BLOCKS`: the files before the blocks are the then's, as the MCP door's
     # `then: "test FILE…"` names them. Written so seven times in a week, refused with the bare usage
     # line each time, and the edit sent again without its `--then` at all
-    case options(argv, then: :string, all: :boolean, append: :boolean, retry: :integer, no_format: :boolean) do
+    case options(argv,
+           then: :string,
+           all: :boolean,
+           append: :boolean,
+           retry: :integer,
+           no_format: :boolean,
+           show: :boolean
+         ) do
       {flags, [blocks]} ->
         edit(stdin(blocks, "menard.edit"), flags)
 
@@ -68,12 +75,22 @@ defmodule Mix.Tasks.Menard.Edit do
 
       case Verbs.call(Verbs.Edit, %{edits: edits, then: flags[:then], no_format: flags[:no_format]}) do
         {:error, why} -> finish({:error, kept(edits, why)})
-        reply -> finish(reply)
+        reply -> shown(reply, flags[:show])
       end
     else
       {:error, why} -> usage(why <> "\n       " <> @usage)
     end
   end
+
+  # a plain success is one line; `--show` and any news in the reply give the whole of it
+  defp shown({:ok, reply}, show) when show != true do
+    case Menard.CLI.summary(reply) do
+      nil -> finish({:ok, reply})
+      line -> Mix.shell().info(line) && reply
+    end
+  end
+
+  defp shown(reply, _show), do: finish(reply)
 
   # A refusal names one edit of the batch; the batch is kept, and `--retry N` takes that one again,
   # corrected, with the rest as they were.

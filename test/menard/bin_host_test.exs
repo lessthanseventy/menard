@@ -174,8 +174,7 @@ defmodule Menard.BinHostTest do
         stderr_to_stdout: true
       )
 
-    assert out =~ ~s("did":"edit t.ex: 1 replacement, then run compile")
-    assert out =~ ~s("run":{"ok":true)
+    assert out =~ "edit t.ex: 1 replacement; compile ok"
   end
 
   @tag :tmp_dir
@@ -202,9 +201,7 @@ defmodule Menard.BinHostTest do
         stderr_to_stdout: true
       )
 
-    assert out =~ ~s("did":"edit t.ex: 1 replacement, then run test")
-    assert out =~ ~s("run":{"ok":true)
-    assert out =~ ~s("tests":1)
+    assert out =~ "edit t.ex: 1 replacement; test ok, 1 tests"
   end
 
   @tag :tmp_dir
