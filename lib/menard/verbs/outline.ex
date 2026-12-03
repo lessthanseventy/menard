@@ -25,7 +25,9 @@ defmodule Menard.Verbs.Outline do
       doc: """
       A file as an outline (`file`): modules, defs with arity/kind/head/spec/doc and a component's
       attr/slot lines, line spans, and a
-      test file's `tests` (setup, test, describe with its tests), each with its label and lines. Read
+      test file's `tests` (setup, test, describe with its tests), each with its label and lines. A
+      `.zig` file answers its top-level fns, tests, consts, structs and enums with lines, and
+      `clause get FILE.zig NAME` reads one (a test as `test "its name"`). Read
       before editing: each def's `head` is the address `clause` and `stmt` take. `verb: "map"`: every
       module under a `lib/` of the project, its file and public functions (a dozen each unless `all`),
       the map an agent starts with. `verb: "where"`: for each `FILE:LINE` in `at`, the module and
@@ -84,14 +86,11 @@ defmodule Menard.Verbs.Outline do
     end
   end
 
-  def run(%{verb: verb} = p) when verb in [nil, "file"] do
-    with :ok <- need(p, [:file], "outline"),
-         {:ok, file} <- resolve(p.file, p),
-         {:ok, source} <- read(file),
-         {:ok, modules} <- outline(p.file, source) do
-      {:ok, %{file: file, version: Menard.remember(source), modules: compact(modules)}}
-    end
+  def run(%{verb: verb, file: <<_::binary>> = file} = p) when verb in [nil, "file"] and byte_size(file) > 4 do
+    if binary_part(file, byte_size(file) - 4, 4) == ".zig", do: zig(p), else: run_file(p)
   end
+
+  def run(%{verb: verb} = p) when verb in [nil, "file"], do: run_file(p)
 
   def run(%{verb: verb}),
     do: {:error, "outline has no verb #{inspect(verb)}: one of #{Enum.join(@verbs, ", ")}"}
@@ -114,6 +113,7 @@ defmodule Menard.Verbs.Outline do
   @doc "What the CLI prints without `--json`: a file's outline as its lines, `map` and `where` as the reply."
   @spec text(map(), Menard.Verbs.params()) :: String.t()
   def text(%{modules: _, file: _} = reply, _params), do: text(reply)
+  def text(%{decls: _, file: _} = reply, _params), do: text(reply)
   def text(reply, _params), do: Menard.encode(reply)
 
   @doc "A module of the map as its line: `Shop.Cart  lib/shop/cart.ex  new/0 add/3 (+3 more)`."
@@ -211,6 +211,22 @@ defmodule Menard.Verbs.Outline do
       if Path.extname(name) in [".ex", ".exs"],
         do: {:error, "#{name}: #{reason}"},
         else: {:error, "#{name}: outline reads Elixir (.ex, .exs); grep or Read this one"}
+    end
+  end
+
+  defp zig(p) do
+    with {:ok, file} <- resolve(p.file, p),
+         {:ok, source} <- read(file) do
+      {:ok, %{file: file, version: Menard.remember(source), decls: Menard.ZigOutline.run(source)}}
+    end
+  end
+
+  defp run_file(p) do
+    with :ok <- need(p, [:file], "outline"),
+         {:ok, file} <- resolve(p.file, p),
+         {:ok, source} <- read(file),
+         {:ok, modules} <- outline(p.file, source) do
+      {:ok, %{file: file, version: Menard.remember(source), modules: compact(modules)}}
     end
   end
 end

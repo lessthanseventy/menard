@@ -27,6 +27,10 @@ defmodule Menard.Outline do
   again as large as as these lines.
   """
   @spec text(map()) :: String.t()
+  def text(%{file: file, version: version, decls: decls}) do
+    Enum.join(["#{file}  #{version}" | Enum.map(decls, &decl_line/1)], "\n")
+  end
+
   def text(%{file: file, version: version, modules: modules}) do
     Enum.join(["#{file}  #{version}" | Enum.flat_map(modules, &module_lines(&1, "  "))], "\n")
   end
@@ -155,6 +159,8 @@ defmodule Menard.Outline do
   defp string_first_line(_other), do: nil
 
   defp lines(node), do: Menard.Tree.line_span(node)
+
+  defp decl_line(%{lines: [a, b]} = d), do: "  #{Menard.ZigOutline.label(d)}  L#{a}-#{b}"
 
   defp module_lines(m, indent) do
     {a, b} = span(m[:lines])

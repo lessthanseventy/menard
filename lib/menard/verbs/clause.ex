@@ -116,6 +116,15 @@ defmodule Menard.Verbs.Clause do
   # not given is nil, by design.
   # a name with no arity, as an agent first writes it: the one function of that name in the file;
   # of several, their arities
+  def run(%{verb: "get", file: <<_::binary>> = file, name_arity: <<_::binary>>} = p)
+      when byte_size(file) > 4 and binary_part(file, byte_size(file) - 4, 4) == ".zig" do
+    with {:ok, path} <- resolve(file, p),
+         {:ok, source} <- read(path),
+         {:ok, got} <- Menard.ZigOutline.get(source, p.name_arity) do
+      {:ok, Map.merge(got, %{file: path, version: Menard.remember(source)})}
+    end
+  end
+
   def run(%{name_arity: na, file: file} = p)
       when is_binary(na) and is_binary(file) and not is_map_key(p, :arity_given) do
     with {:ok, p} <- p |> outline_line() |> arity(), do: run(Map.put(p, :arity_given, true))
@@ -130,9 +139,8 @@ defmodule Menard.Verbs.Clause do
 
         with {:ok, path} <- resolve(path, p),
              {:ok, source} <- read(path),
-             {:ok, name_arity} <- Clause.spanning(source, line, Path.basename(path)),
-             {:ok, got} <- Clause.get(source, name_arity, nil, []) do
-          {:ok, Map.merge(got, %{name_arity: name_arity, file: path, version: Menard.remember(source)})}
+             {:ok, got} <- line_get(path, source, line) do
+          {:ok, Map.merge(got, %{file: path, version: Menard.remember(source)})}
         end
 
       nil ->
@@ -443,6 +451,16 @@ defmodule Menard.Verbs.Clause do
   end
 
   # one function, or each of several arities (`go/1,go/2`, a bare name's)
+  defp line_get(path, source, line) do
+    if Path.extname(path) == ".zig" do
+      Menard.ZigOutline.at(source, line)
+    else
+      with {:ok, name_arity} <- Clause.spanning(source, line, Path.basename(path)),
+           {:ok, got} <- Clause.get(source, name_arity, nil, []),
+           do: {:ok, Map.put(got, :name_arity, name_arity)}
+    end
+  end
+
   defp got(source, p) do
     case String.split(p.name_arity, ",") do
       [_one] ->
