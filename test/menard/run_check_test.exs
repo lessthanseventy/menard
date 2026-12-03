@@ -143,7 +143,13 @@ defmodule Menard.RunCheckTest do
     end
     """)
 
-    assert dir |> Menard.Run.result("check", []) |> Run.lean() |> Map.drop([:waited_s, :log, :stages, :suite]) ==
+    reply = dir |> Menard.Run.result("check", []) |> Run.lean()
+    # the one alias step's wall time and ExUnit's own Finished line ride along in the reply
+    assert [%{step: "test", s: s}] = reply.stages
+    assert is_float(s)
+    assert reply.suite =~ ~r/^Finished in /
+
+    assert Map.drop(reply, [:waited_s, :log, :stages, :suite]) ==
              %{
                ok: true,
                failures: [],

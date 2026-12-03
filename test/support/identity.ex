@@ -88,7 +88,8 @@ defmodule Menard.Test.Identity do
          true <- delimiter in ~w(/ | " ' !),
          d = Regex.escape(delimiter),
          [text] <- Regex.run(~r/^~[a-zA-Z]+#{d}(?:\\.|[^\\#{d}])*#{d}[a-zA-Z]*/, line_from(source, line, col)) do
-      col + String.length(text)
+      # Sourceror only ever ends short: a delimiter inside an interpolation stops the regex early
+      max(col + String.length(text), cb)
     else
       _ -> cb
     end
