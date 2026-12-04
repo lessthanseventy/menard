@@ -19,13 +19,16 @@ defmodule Menard.Run.Last do
   end
 
   @doc """
-  Runs `fun`, the run of `verb` with `args` in `dir`, recorded by `start/3`: a run that raises or
-  exits is closed with an error reply before the failure goes on, so it never stays `running`.
+  Runs `fun`, the run of `verb` with `args` in `dir` through to its final reply, recorded by
+  `start/3` and `finish/4`: a run that raises or exits is closed with an error reply before the
+  failure goes on, so it never stays `running`.
   """
   @spec guard(String.t(), String.t(), [String.t()], (-> map())) :: map()
   def guard(dir, verb, args, fun) do
     start(dir, verb, args)
-    fun.()
+    reply = fun.()
+    finish(dir, verb, args, reply)
+    reply
   catch
     kind, reason ->
       message = Exception.format(kind, reason, __STACKTRACE__)

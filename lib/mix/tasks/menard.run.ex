@@ -15,6 +15,8 @@ defmodule Mix.Tasks.Menard.Run do
                                           # --only sets E2E_ONLY, to run the matching steps alone
       mix menard.run status [ID]          # what run ID (a queued run, `--run-id ID`) has done so far, from its progress lines;
                                           # no ID (or one that is no run): this checkout's runs, newest first
+      mix menard.run last [--wait]        # this checkout's last run again, from what menard kept: its reply while the tree is unchanged,
+                                          # `running` (--wait waits, to --deadline MS), or `stale` once the tree changed
       mix menard.run cancel [RUN]         # ends this checkout's running queued run (RUN: that one only), its processes killed: {ok, cancelled}
       mix menard.run check --committed   # check, test or compile on the last commit, in a worktree
                                           # menard keeps: the files can be edited while it runs
@@ -52,7 +54,7 @@ defmodule Mix.Tasks.Menard.Run do
     {run_id, args} = split_run_id(args, nil, [])
 
     case args do
-      [verb | rest] when verb in ~w(check test format compile build credo e2e status cancel) ->
+      [verb | rest] when verb in ~w(check test format compile build credo e2e status last cancel) ->
         params = %{verb: verb, args: rest, dir: dir, committed: committed, wait: wait}
         params = if timeout, do: Map.put(params, :timeout, timeout), else: params
         finish(Verbs.Run.run(if(run_id, do: Map.put(params, :run_id, run_id), else: params)))

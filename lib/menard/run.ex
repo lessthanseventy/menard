@@ -75,16 +75,14 @@ defmodule Menard.Run do
 
     started = System.monotonic_time(:second)
 
-    reply = kept(opts[:last], {dir, verb, args}, fn -> run(run, verb, args) end)
+    kept(opts[:last], {dir, verb, args}, fn ->
+      reply = run(run, verb, args)
+      Again.remember(dir, verb, args, reply)
+      if run.progress, do: Progress.finish(run.progress, reply[:ok] == true)
+      reply = if File.exists?(run.log), do: Map.put(reply, :log, run.log), else: reply
 
-    Again.remember(dir, verb, args, reply)
-    if run.progress, do: Progress.finish(run.progress, reply[:ok] == true)
-    reply = if File.exists?(run.log), do: Map.put(reply, :log, run.log), else: reply
-
-    reply =
       queued_said(Map.merge(reply, Map.merge(Slot.take(), Menard.take_strays()))) |> small_said(run, started)
-
-    kept_reply(opts[:last], {dir, verb, args}, reply)
+    end)
   end
 
   @doc """
@@ -550,11 +548,4 @@ defmodule Menard.Run do
 
   defp kept(true, {dir, verb, args}, fun), do: Last.guard(dir, verb, args, fun)
   defp kept(_last, _call, fun), do: fun.()
-
-  defp kept_reply(true, {dir, verb, args}, reply) do
-    Last.finish(dir, verb, args, reply)
-    reply
-  end
-
-  defp kept_reply(_last, _call, reply), do: reply
 end
