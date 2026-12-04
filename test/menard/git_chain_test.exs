@@ -176,7 +176,9 @@ defmodule Menard.GitChainTest do
     GitRepo.commit(repo, %{"main.txt" => "m\n"}, "main moves")
     old1 = tip(repo, "s1")
 
+    # the chain's own git reads the user's config: a local hooksPath outranks a global one
     hook = Path.join([repo, ".git", "hooks", "pre-rebase"])
+    GitRepo.git!(repo, ["config", "core.hooksPath", Path.dirname(hook)])
     File.mkdir_p!(Path.dirname(hook))
     File.write!(hook, "#!/bin/sh\nexit 1\n")
     File.chmod!(hook, 0o755)
