@@ -45,16 +45,19 @@ defmodule Menard.Run.Queue do
   def running(dir) do
     ticket = worktree_ticket(dir)
 
-    for {_pid, env} <- Menard.env_procs(["#{@dir_key}=#{Path.expand(dir)}"]),
-        run = env["BABYLON_RUN"],
-        uniq: true,
-        do: %{
-          run: String.to_integer(run),
-          ticket: ticket,
-          pane: env["TMUX_PANE"],
-          what: env["#{@what_key}"],
-          result: env["#{@result_key}"]
-        }
+    # one record a run: a process in a pane of a tmux server the run started has its own TMUX_PANE
+    recs =
+      for {_pid, env} <- Menard.env_procs(["#{@dir_key}=#{Path.expand(dir)}"]),
+          run = env["BABYLON_RUN"],
+          do: %{
+            run: String.to_integer(run),
+            ticket: ticket,
+            pane: env["TMUX_PANE"],
+            what: env["#{@what_key}"],
+            result: env["#{@result_key}"]
+          }
+
+    recs |> Enum.uniq_by(& &1.run) |> Enum.sort_by(& &1.run)
   end
 
   @doc """
@@ -65,7 +68,7 @@ defmodule Menard.Run.Queue do
   @spec cancel(String.t(), pos_integer() | nil) :: [map()]
   def cancel(dir, run \\ nil) do
     for rec <- running(dir), run in [nil, rec.run] do
-      Menard.kill_env(["BABYLON_RUN=#{rec.run}", "#{@dir_key}=#{Path.expand(dir)}"])
+      kill_run(dir, rec.run)
 
       json =
         JSON.encode!(%{
@@ -89,7 +92,7 @@ defmodule Menard.Run.Queue do
   @spec replace(String.t(), String.t()) :: [map()]
   def replace(dir, what) do
     for rec <- running(dir), rec.what == what do
-      Menard.kill_env(["BABYLON_RUN=#{rec.run}", "#{@dir_key}=#{Path.expand(dir)}"])
+      kill_run(dir, rec.run)
       rec
     end
   end
@@ -349,6 +352,12 @@ defmodule Menard.Run.Queue do
   # a `test --flaky` repeats files many times: a long run like `check`
   defp kind_of("test", args), do: if("--flaky" in args, do: "flaky", else: "test")
   defp kind_of(verb, _args), do: verb
+
+  # a process the run forks between one scan and its kill escapes it: scan again until none is left
+  defp kill_run(dir, run, passes \\ 5) do
+    killed = Menard.kill_env(["BABYLON_RUN=#{run}", "#{@dir_key}=#{Path.expand(dir)}"])
+    if killed > 0 and passes > 1, do: kill_run(dir, run, passes - 1)
+  end
 
   defp replaced_said(reply, []), do: reply
 
