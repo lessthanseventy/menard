@@ -70,7 +70,8 @@ defmodule Menard.CLI do
   @spec finish(Menard.Verbs.result()) :: map()
   def finish(result) do
     reply = answer(result)
-    if reply[:ok] == false, do: exit({:shutdown, 1})
+    # a reply read back from JSON (`run last`'s stored one) has string keys
+    if reply[:ok] == false or reply["ok"] == false, do: exit({:shutdown, 1})
     reply
   end
 

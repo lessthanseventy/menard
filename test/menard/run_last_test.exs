@@ -99,6 +99,15 @@ defmodule Menard.RunLastTest do
     assert %{"ok" => true, "tests" => 3, "of" => "test a_test.exs"} = out |> String.trim() |> JSON.decode!()
   end
 
+  test "the shell exits 1 on a stored red reply, as on any red run", %{tmp_dir: dir} do
+    Last.start(dir, "test", [])
+    Last.finish(dir, "test", [], %{ok: false, v: 1, failures: []})
+
+    ExUnit.CaptureIO.capture_io(fn ->
+      assert catch_exit(Mix.Tasks.Menard.Run.run(["--in", dir, "last"])) == {:shutdown, 1}
+    end)
+  end
+
   test "nothing run says so", %{tmp_dir: dir} do
     assert %{ok: false, failures: [%{message: "no run has been recorded" <> _}]} = last(dir)
   end
