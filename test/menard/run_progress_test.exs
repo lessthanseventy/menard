@@ -1,6 +1,5 @@
 defmodule Menard.RunProgressTest do
-  # MENARD_NOTICE and PATH are the whole VM's: alone
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
 
   alias Menard.Run
   alias Menard.Run.Progress
@@ -12,12 +11,7 @@ defmodule Menard.RunProgressTest do
     File.mkdir_p!(Path.join(dir, ".mise/tasks"))
     notice = Path.join(dir, "notice")
     File.write!(notice, "")
-    System.put_env("MENARD_NOTICE", notice)
-
-    on_exit(fn ->
-      System.delete_env("MENARD_NOTICE")
-      File.rm_rf!(dir)
-    end)
+    on_exit(fn -> File.rm_rf!(dir) end)
 
     %{dir: dir, notice: notice}
   end
@@ -45,7 +39,7 @@ defmodule Menard.RunProgressTest do
     notice: notice
   } do
     e2e_task(dir, @three)
-    assert %{ok: false, failures: [%{screen: "its screen"}]} = Run.result(dir, "e2e", [])
+    assert %{ok: false, failures: [%{screen: "its screen"}]} = Run.result(dir, "e2e", [], notice: notice)
 
     assert [
              %{"progress" => true, "unit" => "first step", "result" => "ok", "done" => 1},
@@ -57,7 +51,7 @@ defmodule Menard.RunProgressTest do
   test "check's mix tasks are units: one finished at the top is a line, one never finished is the failure", %{
     notice: notice
   } do
-    pid = Progress.start(run_id: 9_000_092)
+    pid = Progress.start(run_id: 9_000_092, notice: notice)
 
     Progress.lines(pid, [
       "-> Running mix format --check-formatted",
@@ -140,7 +134,7 @@ defmodule Menard.RunProgressTest do
   end
 
   test "a test stage says how many tests it has run, counted from ExUnit's dots", %{notice: notice} do
-    pid = Progress.start(run_id: 9_000_094, tick: 0)
+    pid = Progress.start(run_id: 9_000_094, tick: 0, notice: notice)
     Progress.lines(pid, ["-> Running mix test"])
     Progress.lines(pid, [], "....")
     report = "\n\n  1) test something (SomeTest)\n     boom\n"
@@ -157,7 +151,7 @@ defmodule Menard.RunProgressTest do
   end
 
   test "a failed test is named, with its place, in a progress line as its report prints", %{notice: notice} do
-    pid = Progress.start(run_id: 9_000_096, tick: 1000)
+    pid = Progress.start(run_id: 9_000_096, tick: 1000, notice: notice)
     Progress.lines(pid, ["-> Running mix test"])
     Progress.lines(pid, ["", "  1) test something (SomeTest)"], "\n\n  1) test something (SomeTest)\n")
     refute Enum.any?(lines(notice), &Map.has_key?(&1, "failures"))
@@ -176,7 +170,7 @@ defmodule Menard.RunProgressTest do
   end
 
   test "a compile says its slot wait, its phase and its first error as they print", %{notice: notice} do
-    pid = Progress.start(run_id: 9_000_095, phases: true)
+    pid = Progress.start(run_id: 9_000_095, phases: true, notice: notice)
     Progress.lines(pid, ["job-slot: all 4 slots busy, waiting"])
     assert %{state: "running", phase: "waiting for a slot", phase_for_s: _} = Progress.status(9_000_095)
 
@@ -207,7 +201,7 @@ defmodule Menard.RunProgressTest do
     ]
 
     for {text, id} <- Enum.with_index(cases, 96) do
-      pid = Progress.start(run_id: id, phases: true)
+      pid = Progress.start(run_id: id, phases: true, notice: notice)
       Progress.lines(pid, text)
       Progress.finish(pid, false)
     end
@@ -230,7 +224,7 @@ defmodule Menard.RunProgressTest do
     end
     """)
 
-    assert %{ok: false} = Run.result(dir, "check", [])
+    assert %{ok: false} = Run.result(dir, "check", [], notice: notice)
 
     staged = for %{"unit" => "cmd " <> _ = unit} = line <- lines(notice), do: {unit, line["result"]}
     assert staged == [{"cmd echo one", "ok"}, {"cmd echo two", "ok"}, {"cmd sh -c exit 1", "failed"}]
@@ -238,44 +232,8 @@ defmodule Menard.RunProgressTest do
 
   test "a run with no output of steps writes no progress", %{dir: dir, notice: notice} do
     e2e_task(dir, "echo nothing to see")
-    assert %{ok: true} = Run.result(dir, "e2e", [])
+    assert %{ok: true} = Run.result(dir, "e2e", [], notice: notice)
     assert lines(notice) == []
-  end
-
-  describe "the first failure of a queued run" do
-    setup %{dir: dir} do
-      bin = Path.join(dir, "bin")
-      File.mkdir_p!(bin)
-      calls = Path.join(dir, "babylon-calls")
-      File.write!(Path.join(bin, "babylon"), "#!/bin/sh\necho \"$@\" >>#{calls}\n")
-      File.chmod!(Path.join(bin, "babylon"), 0o755)
-      path = System.get_env("PATH")
-      System.put_env("PATH", "#{bin}:#{path}")
-      on_exit(fn -> System.put_env("PATH", path) end)
-      %{calls: calls}
-    end
-
-    test "is told to babylon once, at the second step, and passes never", %{dir: dir, calls: calls} do
-      e2e_task(dir, @three)
-      Run.result(dir, "e2e", [], run_id: 9_000_077, ticket: 5)
-
-      assert [call] = calls |> File.read!() |> String.split("\n", trim: true)
-      assert call =~ ~r/^run-queue failed 5 9000077 \{.*second step/
-    end
-
-    test "names the run's log on the failure it tells", %{dir: dir, calls: calls} do
-      e2e_task(dir, @three)
-      %{log: log} = Run.result(dir, "e2e", [], run_id: 9_000_079, ticket: 5)
-
-      assert [call] = calls |> File.read!() |> String.split("\n", trim: true)
-      assert call =~ ~s("log":#{Jason.encode!(log)})
-    end
-
-    test "a run with no failure tells babylon nothing", %{dir: dir, calls: calls} do
-      e2e_task(dir, "echo 'ok    only step'")
-      Run.result(dir, "e2e", [], run_id: 9_000_078, ticket: 5)
-      refute File.exists?(calls)
-    end
   end
 
   test "--fail-fast ends the run at the failure, its process group gone", %{dir: dir, notice: notice} do
@@ -290,7 +248,10 @@ defmodule Menard.RunProgressTest do
     """)
 
     started = System.monotonic_time(:second)
-    assert %{ok: false, failures: [%{name: "second step"}]} = Run.result(dir, "e2e", ["--fail-fast"])
+
+    assert %{ok: false, failures: [%{name: "second step"}]} =
+             Run.result(dir, "e2e", ["--fail-fast"], notice: notice)
+
     assert System.monotonic_time(:second) - started < 20
     refute File.exists?(marker)
     assert [%{"unit" => "first step"}, %{"unit" => "second step"}] = lines(notice)

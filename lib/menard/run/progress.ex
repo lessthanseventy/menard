@@ -16,7 +16,8 @@ defmodule Menard.Run.Progress do
   the first failure, `log:` is the run's log, named on a failure's line, `fail_fast:` has `lines/3`
   answer `:halt` at it, `tick:` is the seconds between the test counts a test stage says (10),
   `phases:` has a compile say its slot wait, its phase and its first error or warning, `dir:` and
-  `what:` are the checkout and the command, kept for `list/1`.
+  `what:` are the checkout and the command, kept for `list/1`, `notice:` is the file its lines are
+  said to (`MENARD_NOTICE` when not given; none, they are kept in the status file alone).
   """
   @spec start(keyword()) :: pid()
   def start(opts) do
@@ -59,7 +60,8 @@ defmodule Menard.Run.Progress do
           told: false,
           telling: nil,
           ended: false,
-          pid: System.pid()
+          pid: System.pid(),
+          notice: Keyword.get_lazy(opts, :notice, fn -> System.get_env("MENARD_NOTICE") end)
         }
         |> save()
       end)
@@ -258,6 +260,7 @@ defmodule Menard.Run.Progress do
 
   defp phased(state, {phase, waited}) do
     said(
+      state,
       %{
         progress: true,
         unit: "compile",
@@ -279,6 +282,7 @@ defmodule Menard.Run.Progress do
 
   defp errored(state, text) do
     said(
+      state,
       %{
         progress: true,
         unit: "compile",
@@ -362,7 +366,7 @@ defmodule Menard.Run.Progress do
 
   # a plain `test` counts for the stall clock alone: it has never said its count
   defp tell_test(%{always_test: true}), do: :ok
-  defp tell_test(state), do: said(test_line(state))
+  defp tell_test(state), do: said(state, test_line(state))
 
   defp test_line(state) do
     Menard.encode(%{
@@ -407,16 +411,15 @@ defmodule Menard.Run.Progress do
       |> then(&if result == "failed" and state.log, do: Map.put(&1, :log, state.log), else: &1)
       |> Menard.encode()
 
-    said(line)
+    said(state, line)
     state = %{state | done: done, failed: failed, last: name, last_at: System.os_time(:second), moved: tick()}
     if result == "failed" and not state.told, do: told(state, line), else: state
   end
 
   # the run's own notice channel: the launcher's stderr as it was given. A run with none (the MCP
   # server's, a test's) keeps its progress in the status file alone, not on the VM's stderr.
-  defp said(line) do
-    with path when is_binary(path) <- System.get_env("MENARD_NOTICE"),
-         do: File.write(path, line <> "\n", [:append])
+  defp said(%{notice: path}, line) do
+    if is_binary(path), do: File.write(path, line <> "\n", [:append])
 
     :ok
   end
