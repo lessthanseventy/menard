@@ -88,28 +88,7 @@ defmodule Menard.Run.Lint do
   def only_changed([], _dir), do: []
 
   def only_changed(issues, dir) do
-    files = issues |> Enum.map(&(&1.at |> split_at() |> hd())) |> Enum.uniq()
-    # paths as the project names them, whatever its place in the repo, and unquoted
-    git = &System.cmd("git", ["-C", dir, "-c", "core.quotePath=false" | &1], stderr_to_stdout: true)
-    {tracked, _} = git.(["ls-files", "-z", "--" | files])
-    tracked = tracked |> String.split(<<0>>, trim: true) |> MapSet.new()
-    # the prefixes and no external differ named, whatever the user's diff.* config says; with no
-    # commit to diff against nothing is old, so every line is the edit's
-    {diff, status} =
-      git.([
-        "diff",
-        "-U0",
-        "--relative",
-        "--src-prefix=a/",
-        "--dst-prefix=b/",
-        "--no-ext-diff",
-        diff_base(git),
-        "--" | files
-      ])
-
-    hunks = hunks(diff)
-    old? = fn file -> file in tracked and status == 0 end
-    lines = Map.new(files, &{&1, if(old?.(&1), do: Map.get(hunks, &1, MapSet.new()), else: :all)})
+    {lines, hunks} = changes(issues, dir)
     defs = Map.new(Map.keys(hunks), &{&1, def_spans(Path.join(dir, &1))})
 
     Enum.filter(issues, fn %{at: at} ->
@@ -120,6 +99,18 @@ defmodule Menard.Run.Lint do
       changed == :all or line in changed or
         Enum.any?(get_in(defs, [file, line]) || [], &(&1 in changed))
     end)
+  end
+
+  @doc """
+  The `issues` whose file the branch changed (as `only_changed/2` reads a change), wherever in the
+  file: for a finding about the file as a whole, such as credo leaving it unparsed.
+  """
+  @spec only_changed_files([Run.issue()], String.t()) :: [Run.issue()]
+  def only_changed_files([], _dir), do: []
+
+  def only_changed_files(issues, dir) do
+    {lines, _hunks} = changes(issues, dir)
+    Enum.filter(issues, &(lines[&1.at |> split_at() |> hd()] not in [MapSet.new(), nil]))
   end
 
   @doc "`FILE:LINE` as `[file, line]`, split at the last colon: a path may hold one."
@@ -214,5 +205,30 @@ defmodule Menard.Run.Lint do
         _ -> nil
       end
     end)
+  end
+
+  defp changes(issues, dir) do
+    files = issues |> Enum.map(&(&1.at |> split_at() |> hd())) |> Enum.uniq()
+    # paths as the project names them, whatever its place in the repo, and unquoted
+    git = &System.cmd("git", ["-C", dir, "-c", "core.quotePath=false" | &1], stderr_to_stdout: true)
+    {tracked, _} = git.(["ls-files", "-z", "--" | files])
+    tracked = tracked |> String.split(<<0>>, trim: true) |> MapSet.new()
+    # the prefixes and no external differ named, whatever the user's diff.* config says; with no
+    # commit to diff against nothing is old, so every line is the edit's
+    {diff, status} =
+      git.([
+        "diff",
+        "-U0",
+        "--relative",
+        "--src-prefix=a/",
+        "--dst-prefix=b/",
+        "--no-ext-diff",
+        diff_base(git),
+        "--" | files
+      ])
+
+    hunks = hunks(diff)
+    old? = fn file -> file in tracked and status == 0 end
+    {Map.new(files, &{&1, if(old?.(&1), do: Map.get(hunks, &1, MapSet.new()), else: :all)}), hunks}
   end
 end

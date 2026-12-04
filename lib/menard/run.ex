@@ -322,8 +322,14 @@ defmodule Menard.Run do
 
     case Lint.credo_issues(out) do
       {:ok, issues} ->
-        issues = if changed, do: Lint.only_changed(issues, run.dir), else: issues
-        issues = issues ++ Lint.unparsed(out) ++ if(changed, do: FlakeLint.changed(run.dir), else: [])
+        unparsed = Lint.unparsed(out)
+
+        {issues, unparsed} =
+          if changed,
+            do: {Lint.only_changed(issues, run.dir), Lint.only_changed_files(unparsed, run.dir)},
+            else: {issues, unparsed}
+
+        issues = issues ++ unparsed ++ if(changed, do: FlakeLint.changed(run.dir), else: [])
         %{ok: issues == [], failures: issues, fetched: fetched}
 
       :error ->
