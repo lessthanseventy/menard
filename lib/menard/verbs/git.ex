@@ -293,8 +293,9 @@ defmodule Menard.Verbs.Git do
         keys = f.added ++ f.removed ++ f.changed
         {Enum.reduce(keys, fns, &Map.put(&2, "#{path} #{&1}", after_defs[&1])), hunks}
 
-      {%{hunks: h, path: path}, _} ->
-        {fns, Map.put(hunks, path, h)}
+      {%{hunks: _, path: path} = info, _} ->
+        from = info[:from] || path
+        {fns, Map.put(hunks, path, Diff.hunks(blob(dir, parent, from), blob(dir, sha, path)))}
     end
   end
 
