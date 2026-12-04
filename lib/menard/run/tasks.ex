@@ -29,6 +29,7 @@ defmodule Menard.Run.Tasks do
   @spec own(map(), String.t(), [String.t()]) :: map()
   def own(run, "e2e", args), do: e2e(run, args)
   def own(run, "build", args), do: task_of(run, "build", args)
+  def own(run, "smoke", args), do: task_of(run, "smoke", args)
 
   # The repo's own `e2e` mise task, in a mix project or not. Its report is `FAIL  name` then the
   # screen, each line prefixed `      | `.

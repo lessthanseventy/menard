@@ -187,9 +187,13 @@ After a red `test` or `check`, `run {verb: "judge", args: ["--runs", "10"]}` run
 While you work, `run {verb: "test", args: [FILES]}` with the test files of what you changed, after each edit
 (`edit`'s `then: "test"` does it): a run that names files, `compile` and `credo --changed` start at
 once, outside the job pool, and say where the time went if they take over 60s. `run {verb: "check"}`, `e2e`
-and `test` of the whole suite are the big runs: ask for them once, when the change is whole, and carry on or
-wait while they run. Never sit on a big run to learn what a focused test would have said.
-`run {verb: "check"}` once, when the change is done. `check` is format, warnings-as-errors and the tests in one JSON line: green, `ok`
+and `test` of the whole suite are the big runs: outside a babylon ticket's worktree ask for them once, when the
+change is whole; in one they are babylon's gate, run once by `submit_ticket`, so run only the changed or failed
+tests and `credo --changed`, then submit. After a fix, `run {verb: "again"}` reruns only what the last `test`,
+`check` or `e2e` left failing (ExUnit by `file:line`, Zig tests by name, e2e sections by `--only`), never the
+whole suite; `args: ["--wider"]` goes one ring out (the failing tests' whole files, plus the repo's `smoke` task
+where it has one); nothing failed, it says so and runs nothing. Never sit on a big run to learn what a focused
+test would have said. `check` is format, warnings-as-errors and the tests in one JSON line: green, `ok`
 and the counts; red, the failures. Every `run` verb answers `failures` in one shape: `kind` (`test`, `error`, `warning`, `format`, `credo`, `compile`, `build` (a Zig build error outside any file), `crash` (a Zig test that died on a signal, counted in `failed`), `excluded` (every test excluded by the project's tags), `lock` (a Zig cache lock another process holds), `timeout` (a run or a test that did not finish), `e2e`, and `step`: a precommit step nothing else read, named in `step`), `message`
 (why) and `at` (`file:line`); a test failure adds its `source` and the assertion's `left`/`right`. `mix test`'s own flags pass through `args`, and what they would print is data in the reply: `--slowest 10` answers `slowest`, `--slowest-modules 10` answers `slowest_modules` (either makes ExUnit run one test at a time, so the run is far longer than the suite's). `run {verb: "test", args: [FILE, "--repeat-until-failure", "50"]}` hunts a flake
 and answers with the failing run's `seed`. A load or hammer script of your own goes through the machine's job pool, never bare: a test as `run {verb: "test"}`, any other script as `job-slot SCRIPT` (where `job-slot` is on PATH); the pool counts jobs, and a script outside it adds cores no slot knows of. `run {verb: "e2e"}` runs only the repo's `e2e` mise task (each failing step is `{kind: "e2e", name, screen}`); no such task, it refuses at once. One test or one describe, when you are editing the file

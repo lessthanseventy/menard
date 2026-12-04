@@ -7,6 +7,7 @@ defmodule Menard.Run do
   one JSON line.
   """
 
+  alias Menard.Run.Again
   alias Menard.Run.FlakeLint
   alias Menard.Run.Flakes
   alias Menard.Run.Flaky
@@ -70,6 +71,7 @@ defmodule Menard.Run do
 
     started = System.monotonic_time(:second)
     reply = run(run, verb, args)
+    Again.remember(dir, verb, args, reply)
     if run.progress, do: Progress.finish(run.progress, reply[:ok] == true)
     reply = if File.exists?(run.log), do: Map.put(reply, :log, run.log), else: reply
     queued_said(Map.merge(reply, Map.merge(Slot.take(), Menard.take_strays()))) |> small_said(run, started)
@@ -511,7 +513,7 @@ defmodule Menard.Run do
 
     reply =
       cond do
-        verb in ["e2e", "build"] ->
+        verb in ["e2e", "build", "smoke"] ->
           Tasks.own(run, verb, args)
 
         verb == "test" and Flaky.flaky?(args) ->

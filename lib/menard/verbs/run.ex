@@ -6,13 +6,14 @@ defmodule Menard.Verbs.Run do
   false is an answer, never a refusal.
   """
 
+  alias Menard.Run.Again
   alias Menard.Run.Committed
   alias Menard.Run.Progress
   alias Menard.Run.Queue
 
   import Menard.Verbs
 
-  @verbs ~w(check test format compile build credo e2e judge)
+  @verbs ~w(check test format compile build credo e2e smoke judge)
   @no_run "no run of this checkout is running"
 
   @doc "The noun, as both doors are made from it (`Menard.Verbs.Noun`)."
@@ -21,7 +22,7 @@ defmodule Menard.Verbs.Run do
     %{
       name: "run",
       usage:
-        "mix menard.run [--in DIR] [--committed] (check [--strict]|test [FILE[:LINE]] [MIX TEST FLAGS]|format [FILES]|compile|build|credo [FILES] [--strict] [--changed]|e2e [--only REGEX]|cancel [RUN])",
+        "mix menard.run [--in DIR] [--committed] (check [--strict]|test [FILE[:LINE]] [MIX TEST FLAGS]|format [FILES]|compile|build|credo [FILES] [--strict] [--changed]|e2e [--only REGEX]|again [--wider]|cancel [RUN])",
       doc: """
       In a directory with no mix.exs, `check`, `test` and `compile` run its mise task of that name
       and answer with its tail; with a build.zig and no such task, `zig build` (`test`, and for `check`
@@ -70,9 +71,17 @@ defmodule Menard.Verbs.Run do
       120), `{queued, run, result, notify}` and goes on detached: babylon types the result into
       your pane, so end your turn; `result` is the file the answer lands in.
 
+      `again` reruns only what this checkout's last `test`, `check` and `e2e` runs left failing, the
+      same in every repo: the failing ExUnit tests (by `file:line`), Zig tests (`--test-filter`) and
+      e2e sections (`--only`). `--wider` goes one ring out: the failing tests' whole files, and the
+      repo's `smoke` mise task where it has one. Nothing failed last time: it says so and runs
+      nothing. A pass forgets its failure; each rerun is the same run as a hand-made one, so a still
+      running run of the same target is replaced as for any run.
+
       While you work, `test` with the test files of what you changed: seconds, and their failures
-      alone. `check` once, when the change is done: it is the whole suite and more (a session that
-      ran it after every edit spent twice the suite runs of one that did not).
+      alone; after a fix, `again`, never the whole suite. In a babylon ticket's worktree that is all:
+      `check` and a whole `e2e` are babylon's gate, run once by `submit_ticket`. Outside one, `check`
+      once, when the change is done.
 
       A `test` of FILE:LINE names what the line ran in `ran`: ExUnit takes the closest test at or
       before it. Every verb answers `failures` in one shape: `{kind, message, at}` — `kind` is `test`, `error`,
@@ -117,6 +126,8 @@ defmodule Menard.Verbs.Run do
              "build",
              "credo",
              "e2e",
+             "smoke",
+             "again",
              "status",
              "judge",
              "cancel"
@@ -161,6 +172,11 @@ defmodule Menard.Verbs.Run do
     end
   end
 
+  def run(%{verb: "again"} = p) do
+    with {:ok, dir} <- resolve(p[:dir] || ".", p),
+         do: again(p, dir, Again.plan(dir, "--wider" in (p[:args] || [])))
+  end
+
   def run(%{verb: verb} = p) when verb in @verbs do
     with {:ok, base} <- resolve(p[:dir] || ".", p),
          {:ok, dir, args} <- project(verb, p[:dir], base, p[:args] || []),
@@ -180,6 +196,19 @@ defmodule Menard.Verbs.Run do
   def run(%{verb: verb}), do: {:error, "run has no verb #{inspect(verb)}: one of #{Enum.join(@verbs, ", ")}"}
 
   def run(_params), do: {:error, "run needs verb: one of #{Enum.join(@verbs, ", ")}"}
+
+  defp again(_p, _dir, []), do: {:ok, Again.nothing()}
+
+  defp again(p, dir, calls) do
+    replies =
+      for {verb, args} <- calls do
+        {:ok, reply} = run(Map.merge(p, %{verb: verb, args: args}))
+        reply
+      end
+
+    Again.settle(dir, calls, replies)
+    {:ok, Again.merge(calls, replies)}
+  end
 
   defp cancel_target([]), do: {:ok, nil}
 
