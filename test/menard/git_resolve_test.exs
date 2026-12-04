@@ -85,6 +85,31 @@ defmodule Menard.GitResolveTest do
              resolve(repo, "lib/cart.ex", ["2=theirs"], %{all: "ours"})
   end
 
+  test "hunks named over two calls are both kept", %{tmp_dir: dir} do
+    repo = stopped(dir)
+
+    assert {:ok, %{resolved: [1], open: [2]}} = resolve(repo, "lib/cart.ex", ["1=ours"])
+
+    assert {:ok, %{resolved: [1, 2], open: [], staged: true, done: true}} =
+             resolve(repo, "lib/cart.ex", ["2=theirs"])
+
+    expected =
+      @base |> String.replace("sum(cart)", "sum(cart) + 1") |> String.replace("do: cart\n", "do: 2\n")
+
+    assert File.read!(Path.join(repo, "lib/cart.ex")) == expected
+  end
+
+  test "--all fills only the hunks no earlier call picked", %{tmp_dir: dir} do
+    repo = stopped(dir)
+
+    assert {:ok, %{open: [2]}} = resolve(repo, "lib/cart.ex", ["1=ours"])
+
+    assert {:ok, %{resolved: [1, 2], open: []}} =
+             resolve(repo, "lib/cart.ex", [], %{all: "theirs", continue: false})
+
+    assert File.read!(Path.join(repo, "lib/cart.ex")) =~ "sum(cart) + 1"
+  end
+
   test "a resolution that leaves Elixir unparseable is refused with the file untouched", %{tmp_dir: dir} do
     repo = stopped(dir)
     before = File.read!(Path.join(repo, "lib/cart.ex"))

@@ -61,7 +61,8 @@ defmodule Menard.Verbs.Git do
       or `text` with its `text`; or `all` for `ours` or `theirs` on every hunk not named): builds the
       file from the re-merge with each hunk replaced by its pick and writes it as `write` does (a
       result that does not parse is refused, nothing written). A hunk not named keeps its markers and
-      is `open`. With none left the file is staged; once no file is left the project is compiled
+      is `open`; picks of earlier calls on the file are kept, so hunks may be named over several
+      calls. With none left the file is staged; once no file is left the project is compiled
       (`compile: "skipped"` with no mix.exs) and, green, the rebase, merge or cherry-pick continues:
       `done: true` with the new `head`, or the next stop's `conflicts`. Red, `compile` holds the
       failures and nothing continues. `continue: false` stops before compiling and continuing. On

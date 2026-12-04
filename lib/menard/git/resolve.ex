@@ -31,8 +31,9 @@ defmodule Menard.Git.Resolve do
          {:ok, state} <- failed(Conflicts.read(top)),
          {:ok, path, hunks} <- locate(state, file, dir, top),
          :ok <- known(picks, hunks),
-         {:ok, items} <- failed(Conflicts.merged(top, path)) do
-      picks = with_all(picks, all, hunks)
+         {:ok, items} <- failed(Conflicts.merged(top, path)),
+         {:ok, memory} <- memory(top, path) do
+      picks = picks |> then(&Map.merge(recalled(memory), &1)) |> with_all(all, hunks)
       {text, open} = build(items, picks)
       finish(top, path, state.op, text, open, picks, opts)
     end
@@ -76,17 +77,46 @@ defmodule Menard.Git.Resolve do
   defp finish(top, path, op, text, open, picks, opts) do
     abs = Path.join(top, path)
     resolved = picks |> Map.keys() |> Enum.sort()
+    {:ok, memory} = memory(top, path)
 
     if open == [] do
       with {:ok, write} <- Menard.write(abs, text, did: "resolve #{path}"),
            {:ok, _} <- failed(Git.git(top, ["add", "--", path])) do
+        File.rm(elem(memory, 0))
         reply = %{file: path, resolved: resolved, open: [], staged: true, stages: write.stages}
         continue(top, op, reply, opts[:continue])
       end
     else
       File.write!(abs, text)
+      remember(memory, picks)
       {:ok, %{file: path, resolved: resolved, open: open, staged: false}}
     end
+  end
+
+  # The picks of earlier calls on this file: each call builds from the stages, so a hunk picked
+  # last time would come back as markers. Kept in the git dir, tied to the stages' content, so
+  # the next stop of a rebase on the same path starts empty.
+  defp memory(top, path) do
+    with {:ok, out} <- failed(Git.git(top, ["rev-parse", "--git-path", "menard-resolve"])),
+         {:ok, texts} <- failed(Conflicts.stages(top, path)) do
+      name = :crypto.hash(:sha256, path) |> Base.encode16(case: :lower)
+      print = :crypto.hash(:sha256, :erlang.term_to_binary(texts))
+      {:ok, {Path.join(Path.expand(String.trim(out), top), name), print}}
+    end
+  end
+
+  defp recalled({file, print}) do
+    with {:ok, bytes} <- File.read(file),
+         {^print, picks} <- :erlang.binary_to_term(bytes, [:safe]) do
+      picks
+    else
+      _ -> %{}
+    end
+  end
+
+  defp remember({file, print}, picks) do
+    File.mkdir_p!(Path.dirname(file))
+    File.write!(file, :erlang.term_to_binary({print, picks}))
   end
 
   defp continue(_top, _op, reply, false), do: {:ok, reply}
