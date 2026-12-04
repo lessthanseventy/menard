@@ -162,13 +162,9 @@ defmodule Menard.MCPReplacedTest do
     tmp_dir: dir
   } do
     plugin = Path.join(dir, "cache/menard")
-    File.mkdir_p!(plugin)
-    first = Path.join(plugin, "1.0.0")
-    File.rename!(checkout_copy!(dir), first)
-    second = Path.join(plugin, "2.0.0")
-    {_, 0} = System.cmd("cp", ["-a", first, second])
-    third = Path.join(plugin, "3.0.0")
-    {_, 0} = System.cmd("cp", ["-a", second, third])
+    first = checkout_copy!(dir, "cache/menard/1.0.0")
+    second = install_copy!(first, Path.join(plugin, "2.0.0"))
+    third = install_copy!(second, Path.join(plugin, "3.0.0"))
     mcp = Path.join(third, "lib/menard/mcp.ex")
     File.write!(mcp, String.replace(File.read!(mcp), "\\n\#{tool} takes: ", "\\n\#{tool} (3.0.0) takes: "))
     mix = Path.join(third, "mix.exs")
@@ -196,9 +192,7 @@ defmodule Menard.MCPReplacedTest do
 
   test "an update whose build fails is tried once, not on every call", %{tmp_dir: dir} do
     plugin = Path.join(dir, "cache/menard")
-    File.mkdir_p!(plugin)
-    old = Path.join(plugin, "1.0.0")
-    File.rename!(checkout_copy!(dir), old)
+    old = checkout_copy!(dir, "cache/menard/1.0.0")
     broken = Path.join(plugin, "2.0.0")
     tries = Path.join(dir, "tries")
     File.mkdir_p!(Path.join(broken, "bin"))
@@ -227,11 +221,8 @@ defmodule Menard.MCPReplacedTest do
   test "a server whose plugin is updated answers from the new version; `menard version` says behind until then",
        %{tmp_dir: dir} do
     plugin = Path.join(dir, "cache/menard")
-    File.mkdir_p!(plugin)
-    old = Path.join(plugin, "1.0.0")
-    File.rename!(checkout_copy!(dir), old)
-    new = Path.join(plugin, "2.0.0")
-    {_, 0} = System.cmd("cp", ["-a", old, new])
+    old = checkout_copy!(dir, "cache/menard/1.0.0")
+    new = install_copy!(old, Path.join(plugin, "2.0.0"))
     mcp = Path.join(new, "lib/menard/mcp.ex")
     File.write!(mcp, String.replace(File.read!(mcp), "\\n\#{tool} takes: ", "\\n\#{tool} (2.0.0) takes: "))
     mix = Path.join(new, "mix.exs")

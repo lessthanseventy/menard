@@ -6,9 +6,9 @@ defmodule Menard.Test.Checkout do
 
   @root Path.expand("../..", __DIR__)
 
-  # this checkout's tracked files, its deps and its dev build, at DIR/menard
-  def checkout_copy!(dir) do
-    copy = tracked_copy!(dir, "menard")
+  # this checkout's tracked files, its deps and its dev build, at DIR/NAME (a path under DIR)
+  def checkout_copy!(dir, name \\ "menard") do
+    copy = tracked_copy!(dir, name)
 
     # one OS process each, not File.cp_r!: thousands of files through the VM's one file server,
     # four copies at once, stalled every other test's File.cwd!/File.regular? for a minute
@@ -18,8 +18,16 @@ defmodule Menard.Test.Checkout do
 
     # a gate's worktree runs the test env and may carry no dev build: compile one in the copy
     if File.dir?(dev), do: copy_dev!(dev, Path.join(copy, "_build/dev")), else: compile_dev!(copy)
-    rehome_build!(copy)
+    rehome_build!(copy, @root)
     copy
+  end
+
+  # a copy of the built install FROM at TO, a second plugin version beside the first: a plain
+  # `cp -a` is a move to mix, and the copy's first verb recompiled menard and its deps
+  def install_copy!(from, to) do
+    cp_a!(from, to)
+    rehome_build!(to, from)
+    to
   end
 
   # this checkout's tracked files alone, a fresh install's, at DIR/NAME
@@ -73,7 +81,7 @@ defmodule Menard.Test.Checkout do
   # mix's manifest records the directory it built in and rebuilds every file when it finds the
   # project anywhere else (91 files and the deps' cold compile, 13 s of CPU a copy); bin/menard's
   # `.menard-built-at` says the same. Both name the copy, so its first verb finds a built project
-  defp rehome_build!(copy) do
+  defp rehome_build!(copy, from) do
     manifest = Path.join(copy, "_build/dev/lib/menard/.mix/compile.elixir")
 
     if File.regular?(manifest) do
@@ -83,7 +91,7 @@ defmodule Menard.Test.Checkout do
         |> :erlang.binary_to_term()
         |> Tuple.to_list()
         |> Enum.map(fn
-          @root -> copy
+          ^from -> copy
           other -> other
         end)
         |> List.to_tuple()
