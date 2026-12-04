@@ -37,17 +37,22 @@ if Code.ensure_loaded?(Anubis.Server) do
     def call(Verbs.Run = verbs, params, frame, ms) do
       params = params(params)
 
-      if params[:wait] == true or params[:verb] in ["status", "last", "cancel"] do
-        # kept here, so it says where it is stopped, and that leaving `wait` out detaches it instead
-        answer(frame, noted(verbs.run(Map.put(params, :timeout, ms - 20_000)), ms))
-      else
-        # past `Queue.early/0` the caller is answered `queued` and the run goes on, stopped only if it stalls
-        dir = with {:ok, dir} <- Verbs.resolve(params[:dir] || ".", params), do: dir
+      cond do
+        params[:verb] in ["status", "last", "cancel"] ->
+          answer(frame, verbs.run(Map.put(params, :timeout, ms - 20_000)))
 
-        answer(
-          frame,
-          Queue.within(if(is_binary(dir), do: dir, else: "."), fn -> verbs.run(params) end)
-        )
+        # kept here, so it says where it is stopped, and that leaving `wait` out detaches it instead
+        params[:wait] == true ->
+          answer(frame, noted(verbs.run(Map.put(params, :timeout, ms - 20_000)), ms))
+
+        true ->
+          # past `Queue.early/0` the caller is answered `queued` and the run goes on, stopped only if it stalls
+          dir = with {:ok, dir} <- Verbs.resolve(params[:dir] || ".", params), do: dir
+
+          answer(
+            frame,
+            Queue.within(if(is_binary(dir), do: dir, else: "."), fn -> verbs.run(params) end)
+          )
       end
     end
 

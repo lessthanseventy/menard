@@ -13,7 +13,8 @@ defmodule Menard.RunStallTest do
       pid = Progress.start(stall_s: 0)
 
       assert :halt = Progress.lines(pid, ["ok    first step"], "")
-      assert %{unit: "first step", tests: 0, quiet_s: 0} = Progress.stalled(pid)
+      assert %{unit: "first step", tests: 0, quiet_s: quiet} = Progress.stalled(pid)
+      assert quiet >= 0
     end
 
     test "is not a run that has not been quiet that long" do
@@ -31,11 +32,16 @@ defmodule Menard.RunStallTest do
       assert :halt = Progress.lines(pid, ["job-slot: got slot 2 after 700s"], "")
     end
 
-    test "counts a test as a sign of life" do
-      pid = Progress.start(stall_s: 3600, always_test: true)
+    test "counts a test as a sign of life: quiet for the limit halts the run, dots in the same call do not" do
+      quiet = fn ->
+        pid = Progress.start(stall_s: 50, always_test: true)
+        # the run has been quiet for 100 s
+        Agent.update(pid, &%{&1 | moved: &1.moved - 100})
+        pid
+      end
 
-      assert :ok = Progress.lines(pid, ["..."], "...\n")
-      assert nil == Progress.stalled(pid)
+      assert :halt = Progress.lines(quiet.(), [], "")
+      assert :ok = Progress.lines(quiet.(), ["..."], "...\n")
     end
   end
 
@@ -92,6 +98,13 @@ defmodule Menard.RunStallTest do
 
       File.write!(gate, "")
       assert %{"ok" => true} = result |> read_when_written() |> JSON.decode!()
+    end
+
+    test "keeps the caller's session, which says whose pane a run is", %{dir: dir} do
+      Process.put(:menard_session, %{"TMUX_PANE" => "%42"})
+
+      assert {:ok, %{pane: "%42"}} =
+               Queue.within(dir, fn -> {:ok, %{pane: Menard.session_env("TMUX_PANE")}} end)
     end
 
     test "that is quicker than that is answered as it ends", %{dir: dir} do

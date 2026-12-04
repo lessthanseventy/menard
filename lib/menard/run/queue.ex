@@ -304,7 +304,15 @@ defmodule Menard.Run.Queue do
   """
   @spec within(String.t(), (-> {:ok, map()} | {:error, String.t()})) :: {:ok, map()} | {:error, String.t()}
   def within(dir, fun) do
-    {pid, mon} = spawn_monitor(fn -> exit({:ran, Menard.Calls.run(fun)}) end)
+    # the run is its caller's, in a VM every session shares: it keeps the caller's session and directory
+    {cwd, session} = {Process.get(:menard_cwd), Process.get(:menard_session)}
+
+    {pid, mon} =
+      spawn_monitor(fn ->
+        if cwd, do: Process.put(:menard_cwd, cwd)
+        if session, do: Process.put(:menard_session, session)
+        exit({:ran, Menard.Calls.run(fun)})
+      end)
 
     receive do
       {:DOWN, ^mon, :process, ^pid, {:ran, reply}} -> reply
