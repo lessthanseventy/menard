@@ -76,6 +76,27 @@ defmodule Menard.RunFlakyHuntTest do
              Run.lean(Run.result(dir, "test", ["--flaky", "--runs", "5", "test/steady_test.exs"]))
   end
 
+  test "a hunt stopped by its deadline keeps the runs it finished and says it was stopped", %{tmp_dir: dir} do
+    project(dir)
+
+    File.write!(
+      Path.join(dir, "test/slow_test.exs"),
+      "defmodule SlowTest do\n  use ExUnit.Case\n  test \"a\", do: receive(do: (:never -> :ok), after: (1_500 -> :ok))\nend\n"
+    )
+
+    reply =
+      Run.lean(Run.result(dir, "test", ["--flaky", "--runs", "40", "test/slow_test.exs"], timeout: 15_000))
+
+    assert %{ok: false, runs: done, stopped: stopped, failures: [%{kind: "deadline", message: message}]} =
+             reply
+
+    assert done in 1..39
+    assert stopped == message
+    assert message =~ "stopped at the deadline after #{done} of 40 runs, none failed"
+    assert [] = reply.results
+    assert reply.steady == 1
+  end
+
   test "a file of a language it cannot repeat is refused by name", %{tmp_dir: dir} do
     project(dir)
     File.write!(Path.join(dir, "run.sh"), "")

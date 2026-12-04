@@ -157,6 +157,9 @@ defmodule Menard.Run.Flaky do
           Map.get(reply, :cached) ->
             {:halt, {:cached, reply}}
 
+          timed_out?(reply) ->
+            {:halt, {:deadline, acc}}
+
           zig_unrun?(reply) ->
             {:halt, {:unrun, reply}}
 
@@ -169,6 +172,9 @@ defmodule Menard.Run.Flaky do
     case replies do
       {:unrun, reply} ->
         reply
+
+      {:deadline, replies} ->
+        replies |> zig_answer(files, length(replies)) |> stopped(runs)
 
       {:cached, _} ->
         %{
@@ -183,21 +189,27 @@ defmodule Menard.Run.Flaky do
         }
 
       replies ->
-        misses = zig_misses(replies)
-
-        %{
-          ok: misses == %{},
-          runs: runs,
-          results: [
-            %{name: Enum.join(files, ", "), runs: runs, passes: runs - Enum.count(replies, &(not &1.ok))}
-          ],
-          failures:
-            for {name, {at, n, message}} <- Enum.sort(misses) do
-              %{kind: "flaky", name: name, at: at, message: "failed #{n} of #{runs} runs: #{message}"}
-            end
-        }
+        zig_answer(replies, files, runs)
     end
   end
+
+  defp zig_answer(replies, files, runs) do
+    misses = zig_misses(replies)
+
+    %{
+      ok: misses == %{},
+      runs: runs,
+      results: [
+        %{name: Enum.join(files, ", "), runs: runs, passes: runs - Enum.count(replies, &(not &1.ok))}
+      ],
+      failures:
+        for {name, {at, n, message}} <- Enum.sort(misses) do
+          %{kind: "flaky", name: name, at: at, message: "failed #{n} of #{runs} runs: #{message}"}
+        end
+    }
+  end
+
+  defp timed_out?(%{failures: failures}), do: Enum.any?(failures, &(&1[:kind] == "timeout"))
 
   defp fresh_cache(run, fun) do
     cache = Path.join(System.tmp_dir!(), "menard-flaky-zig-#{System.unique_integer([:positive])}")
@@ -328,30 +340,57 @@ defmodule Menard.Run.Flaky do
     neighbours = Enum.uniq(files ++ siblings(run.dir, files))
 
     results =
-      Enum.reduce_while(0..(runs - 1), %{}, fn i, acc ->
-        plan = %{
-          i: i,
-          seed: seed(i),
-          order: if(rem(i, 2) == 0, do: "alone", else: "with neighbours"),
-          load: rem(i, 4) == 0
-        }
-
-        reply = once(run, plan, if(plan.order == "alone", do: files, else: neighbours))
-
-        case counted(reply, files, plan, acc) do
-          {:ok, acc} ->
-            say(run, plan, runs, acc)
-            {:cont, acc}
-
-          :unrun ->
-            {:halt, {:unrun, reply}}
-        end
+      Enum.reduce_while(0..(runs - 1), {%{}, 0}, fn i, {acc, took} ->
+        if no_time_for_another?(run, took),
+          do: {:halt, {:deadline, acc, i}},
+          else: hunt_round(run, files, neighbours, runs, i, acc, took)
       end)
 
     case results do
       {:unrun, reply} -> reply
-      results -> answer(results, runs)
+      {:deadline, results, done} -> stopped(answer(results, done), runs)
+      {results, _took} -> answer(results, runs)
     end
+  end
+
+  # a round that will not fit what is left of the deadline is not started: the deadline would kill
+  # it, and the rounds already counted would be lost with it
+  defp no_time_for_another?(%{deadline: at}, took) when is_integer(at),
+    do: took > 0 and at - System.monotonic_time(:millisecond) < took
+
+  defp no_time_for_another?(_run, _took), do: false
+
+  defp hunt_round(run, files, neighbours, runs, i, acc, took) do
+    started = System.monotonic_time(:millisecond)
+
+    plan = %{
+      i: i,
+      seed: seed(i),
+      order: if(rem(i, 2) == 0, do: "alone", else: "with neighbours"),
+      load: rem(i, 4) == 0
+    }
+
+    reply = once(run, plan, if(plan.order == "alone", do: files, else: neighbours))
+
+    case counted(reply, files, plan, acc) do
+      {:ok, acc} ->
+        say(run, plan, runs, acc)
+        {:cont, {acc, max(took, System.monotonic_time(:millisecond) - started)}}
+
+      :deadline ->
+        {:halt, {:deadline, acc, i}}
+
+      :unrun ->
+        {:halt, {:unrun, reply}}
+    end
+  end
+
+  defp stopped(reply, asked) do
+    missed = if reply.failures == [], do: "none failed", else: "#{length(reply.failures)} tests missed"
+    note = "stopped at the deadline after #{reply.runs} of #{asked} runs, #{missed}"
+
+    %{reply | ok: false, failures: reply.failures ++ [%{kind: "deadline", message: note}]}
+    |> Map.put(:stopped, note)
   end
 
   # the suite's other test files in the directories of the named ones
@@ -367,6 +406,9 @@ defmodule Menard.Run.Flaky do
     load = if plan.load, do: Slot.load_count(max(System.schedulers_online() - 1, 1)), else: 0
     MixRunner.tested(run, args, held, load: load)
   end
+
+  # a run the deadline killed is that, not a failure of its tests: the runs before it still count
+  defp counted(%{failures: [%{kind: "timeout"} | _]}, _files, _plan, _acc), do: :deadline
 
   # a red run that ran no test (a file that does not compile) is that, not a flake
   defp counted(%{slowest: nil}, _files, _plan, _acc), do: :unrun
