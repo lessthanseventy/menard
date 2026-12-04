@@ -13,6 +13,7 @@ defmodule Menard.Verbs.Run do
   import Menard.Verbs
 
   @verbs ~w(check test format compile build credo e2e judge)
+  @no_run "no run of this checkout is running"
 
   @doc "The noun, as both doors are made from it (`Menard.Verbs.Noun`)."
   @spec noun() :: Menard.Verbs.Noun.t()
@@ -20,7 +21,7 @@ defmodule Menard.Verbs.Run do
     %{
       name: "run",
       usage:
-        "mix menard.run [--in DIR] [--committed] (check [--strict]|test [FILE[:LINE]] [MIX TEST FLAGS]|format [FILES]|compile|build|credo [FILES] [--strict] [--changed]|e2e [--only REGEX])",
+        "mix menard.run [--in DIR] [--committed] (check [--strict]|test [FILE[:LINE]] [MIX TEST FLAGS]|format [FILES]|compile|build|credo [FILES] [--strict] [--changed]|e2e [--only REGEX]|cancel [RUN])",
       doc: """
       In a directory with no mix.exs, `check`, `test` and `compile` run its mise task of that name
       and answer with its tail; with a build.zig and no such task, `zig build` (`test`, and for `check`
@@ -54,6 +55,11 @@ defmodule Menard.Verbs.Run do
       runs, a line `{progress, unit: "test", result: "running", tests, failed, elapsed_s}` says every
       10 seconds how many tests have run so far (failed ones included) and how many of them failed,
       counted from ExUnit's own output. No `of` total is given: no runner says one up front.
+      `run cancel [RUN]` ends the queued runs of this checkout that are still running (only RUN, by its
+      number, when given): their processes are killed, each is closed at babylon with a result
+      `{ok: false, cancelled: true}`, which it types into the session's pane, and the reply's `cancelled`
+      names them. A newer run of the same verb and args replaces an older one the same way, and its
+      reply's `said` names what it cancelled. A run of babylon's gate is not touched.
       `run status ID` answers what run ID has done so far: `state` (`running`, `done`, or `dead`: its
       process is gone and it never said it ended), `done`, `failed`, `last`, `elapsed_s`, `quiet_s`
       since a unit last finished, `running_unit` (the open mix task) with `running_for_s`, and the
@@ -103,7 +109,18 @@ defmodule Menard.Verbs.Run do
       fields: [
         {:verb, :enum,
          [
-           values: ["check", "test", "format", "compile", "build", "credo", "e2e", "status", "judge"],
+           values: [
+             "check",
+             "test",
+             "format",
+             "compile",
+             "build",
+             "credo",
+             "e2e",
+             "status",
+             "judge",
+             "cancel"
+           ],
            required: true
          ]},
         {:args, {:list, :string}, []},
@@ -131,6 +148,19 @@ defmodule Menard.Verbs.Run do
     end
   end
 
+  def run(%{verb: "cancel"} = p) do
+    with {:ok, dir} <- resolve(p[:dir] || ".", p),
+         {:ok, run} <- cancel_target(p[:args] || []) do
+      case Queue.cancel(dir, run) do
+        [] ->
+          {:ok, %{ok: false, v: 1, failures: [%{kind: "error", message: @no_run}]}}
+
+        runs ->
+          {:ok, %{ok: true, v: 1, cancelled: Enum.map(runs, &%{run: &1.run, what: &1.what})}}
+      end
+    end
+  end
+
   def run(%{verb: verb} = p) when verb in @verbs do
     with {:ok, base} <- resolve(p[:dir] || ".", p),
          {:ok, dir, args} <- project(verb, p[:dir], base, p[:args] || []),
@@ -150,6 +180,17 @@ defmodule Menard.Verbs.Run do
   def run(%{verb: verb}), do: {:error, "run has no verb #{inspect(verb)}: one of #{Enum.join(@verbs, ", ")}"}
 
   def run(_params), do: {:error, "run needs verb: one of #{Enum.join(@verbs, ", ")}"}
+
+  defp cancel_target([]), do: {:ok, nil}
+
+  defp cancel_target([id]) do
+    case Integer.parse(id) do
+      {run, ""} -> {:ok, run}
+      _ -> {:error, "run cancel takes a run's number: `run cancel [RUN]`"}
+    end
+  end
+
+  defp cancel_target(_args), do: {:error, "run cancel takes a run's number: `run cancel [RUN]`"}
 
   defp result(p, {dir, verb, args, opts}, timer) do
     cond do

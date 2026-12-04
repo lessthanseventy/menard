@@ -356,6 +356,32 @@ defmodule Menard do
     end
   end
 
+  @doc """
+  The processes whose environment holds every one of `marks` (`"NAME=value"`), killed: whatever a
+  run started, in or out of its process group, kept the environment it was started with. Returns
+  how many it killed.
+  """
+  @spec kill_env([String.t()]) :: non_neg_integer()
+  def kill_env(marks) do
+    pids = for {pid, _env} <- env_procs(marks), do: pid
+    if pids != [], do: System.cmd("kill", ["-KILL", "--" | pids], stderr_to_stdout: true)
+    length(pids)
+  end
+
+  @doc "The processes whose environment holds every one of `marks`, each `{pid, %{name => value}}`."
+  @spec env_procs([String.t()]) :: [{String.t(), %{String.t() => String.t()}}]
+  def env_procs(marks) do
+    me = System.pid()
+
+    for dir <- Path.wildcard("/proc/[0-9]*"),
+        pid = Path.basename(dir),
+        pid != me,
+        {:ok, environ} <- [File.read(Path.join(dir, "environ"))],
+        vars = String.split(environ, "\0", trim: true),
+        Enum.all?(marks, &(&1 in vars)),
+        do: {pid, Map.new(vars, &(&1 |> String.split("=", parts: 2) |> List.to_tuple()))}
+  end
+
   @doc false
   @spec kill_group(String.t()) :: non_neg_integer()
   def kill_group(file) do
@@ -365,26 +391,7 @@ defmodule Menard do
       System.cmd("kill", ["-KILL", "--", "-#{pid}"], stderr_to_stdout: true)
     end
 
-    kill_tagged(Path.basename(file))
-  end
-
-  # What the command started and then moved out of its group (its own `setsid`, a tmux server) is
-  # in no group `kill_group` knows, but it kept the environment `run_host` tagged the run with.
-  # Returns how many it had to kill.
-  defp kill_tagged(tag) do
-    needle = "MENARD_RUN_TAG=#{tag}\0"
-    me = System.pid()
-
-    strays =
-      for dir <- Path.wildcard("/proc/[0-9]*"),
-          pid = Path.basename(dir),
-          pid != me,
-          {:ok, env} <- [File.read(Path.join(dir, "environ"))],
-          String.contains?(env, needle),
-          do: pid
-
-    if strays != [], do: System.cmd("kill", ["-KILL", "--" | strays], stderr_to_stdout: true)
-    length(strays)
+    kill_env(["MENARD_RUN_TAG=#{Path.basename(file)}"])
   end
 
   # :formatter is what `mix format` alone changed; :plugins, when the host has any, what they

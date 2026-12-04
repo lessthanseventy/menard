@@ -12,6 +12,10 @@ defmodule Menard.Run.Queue do
   @long %{"check" => {"test", 900}, "e2e" => {"e2e", 1800}, "flaky" => {"test", 1800}}
   # the child's own deadline kills what the run started; this outer one only catches a stuck child
   @backstop 60
+  # what every process of a queued run carries in its environment, for `cancel` to find it by
+  @dir_key "MENARD_QUEUED_DIR"
+  @what_key "MENARD_QUEUED_WHAT"
+  @result_key "MENARD_QUEUED_RESULT"
   # how long a launcher waits on a run before handing it over, in ms
   @early 100_000
 
@@ -31,6 +35,64 @@ defmodule Menard.Run.Queue do
   @doc "The verbs that are long enough to queue."
   @spec long?(String.t()) :: boolean()
   def long?(verb, args \\ []), do: is_map_key(@long, kind_of(verb, args))
+
+  @doc """
+  The queued runs of `dir`'s checkout that are still running, each `%{run, ticket, pane, what,
+  result}`, lowest run first: every process of a run carries its babylon run number, its checkout
+  and what it runs in its environment, so nothing is kept beside it.
+  """
+  @spec running(String.t()) :: [map()]
+  def running(dir) do
+    ticket = worktree_ticket(dir)
+
+    for {_pid, env} <- Menard.env_procs(["#{@dir_key}=#{Path.expand(dir)}"]),
+        run = env["BABYLON_RUN"],
+        uniq: true,
+        do: %{
+          run: String.to_integer(run),
+          ticket: ticket,
+          pane: env["TMUX_PANE"],
+          what: env["#{@what_key}"],
+          result: env["#{@result_key}"]
+        }
+  end
+
+  @doc """
+  The runs of `dir` that are running and are `run` (a run number; `nil` for all of them), killed
+  with everything they started: each ended at babylon with a `cancelled` result, which it types
+  into the session's pane, and in its result file. The runs, as `running/1` has them.
+  """
+  @spec cancel(String.t(), pos_integer() | nil) :: [map()]
+  def cancel(dir, run \\ nil) do
+    for rec <- running(dir), run in [nil, rec.run] do
+      Menard.kill_env(["BABYLON_RUN=#{rec.run}", "#{@dir_key}=#{Path.expand(dir)}"])
+
+      json =
+        JSON.encode!(%{
+          ok: false,
+          cancelled: true,
+          v: 1,
+          failures: [%{kind: "cancelled", message: "run ##{rec.run} was cancelled"}]
+        })
+
+      if rec.result, do: File.write!(rec.result, json <> "\n")
+      close(%{ticket: rec.ticket, run: Integer.to_string(rec.run), pane: rec.pane}, json)
+      rec
+    end
+  end
+
+  @doc """
+  The running runs of `dir` that run `what` (a verb and its args as babylon was told them), killed
+  with what they started: babylon cancels the older of two runs of one command when the newer is
+  registered, but only marks it, and its processes would run on. Not ended at babylon: it has.
+  """
+  @spec replace(String.t(), String.t()) :: [map()]
+  def replace(dir, what) do
+    for rec <- running(dir), rec.what == what do
+      Menard.kill_env(["BABYLON_RUN=#{rec.run}", "#{@dir_key}=#{Path.expand(dir)}"])
+      rec
+    end
+  end
 
   @doc """
   The babylon ticket whose worktree `dir` is: a linked git worktree on a `tN-…` branch, with
@@ -73,6 +135,7 @@ defmodule Menard.Run.Queue do
     {kind, long} = Map.fetch!(@long, kind_of(verb, args))
     seconds = opts[:seconds] || long
     env = [{"TMUX_PANE", pane()}]
+    what = Enum.join([verb | args], " ")
 
     # the child is `bin/menard`: where menard is a project's dependency it has none, and runs here
     with true <- File.regular?(Menard.bin()),
@@ -86,12 +149,13 @@ defmodule Menard.Run.Queue do
                "--kind",
                kind,
                "--what",
-               Enum.join([verb | args], " ")
+               what
              ],
              env: env,
              stderr_to_stdout: true
            ),
          {:queued, run} <- answer(out) do
+      replaced = replace(dir, what)
       log = Run.log_path(dir, ["queued", verb | args])
       result = log <> ".result.json"
 
@@ -118,18 +182,24 @@ defmodule Menard.Run.Queue do
       case System.cmd(
              setsid,
              ["-f", "sh", "-c", @script, "sh", log, result, Integer.to_string(ticket), run] ++ guard ++ child,
-             env: [{"BABYLON_RUN", run} | env],
+             env: [
+               {"BABYLON_RUN", run},
+               {@dir_key, Path.expand(dir)},
+               {@what_key, what},
+               {@result_key, result} | env
+             ],
              stderr_to_stdout: true
            ) do
         {_, 0} ->
-          {:ok,
-           %{
-             queued: true,
-             run: String.to_integer(run),
-             log: log,
-             result: result,
-             notify: "babylon will type the result into this pane; end your turn"
-           }}
+          reply = %{
+            queued: true,
+            run: String.to_integer(run),
+            log: log,
+            result: result,
+            notify: "babylon will type the result into this pane; end your turn"
+          }
+
+          {:ok, replaced_said(reply, replaced)}
 
         {out, code} ->
           # the run is registered: close it, or it stays open for babylon
@@ -279,6 +349,13 @@ defmodule Menard.Run.Queue do
   # a `test --flaky` repeats files many times: a long run like `check`
   defp kind_of("test", args), do: if("--flaky" in args, do: "flaky", else: "test")
   defp kind_of(verb, _args), do: verb
+
+  defp replaced_said(reply, []), do: reply
+
+  defp replaced_said(reply, runs) do
+    said = Enum.map_join(runs, ", ", &"run ##{&1.run}")
+    Map.put(reply, :said, "cancelled #{said}, started on older code")
+  end
 
   defp pane, do: Menard.session_env("TMUX_PANE")
 

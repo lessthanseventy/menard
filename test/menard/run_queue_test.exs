@@ -18,7 +18,10 @@ defmodule Menard.RunQueueTest do
     #!/bin/sh
     echo "$@" >>#{calls}
     if [ -f #{dir}/green ]; then echo "already green on abc1234"; exit 0; fi
-    [ "$2" = done ] || [ "$1 $2" = "run-queue done" ] || echo "run #5 running: e2e, at most 1800s"
+    if [ "$2" != done ] && [ "$1 $2" != "run-queue done" ]; then
+      n=$(cat #{dir}/n 2>/dev/null || echo 4); n=$((n+1)); echo $n >#{dir}/n
+      echo "run #$n running: e2e, at most 1800s"
+    fi
     """)
 
     File.chmod!(fake, 0o755)
@@ -265,6 +268,71 @@ defmodule Menard.RunQueueTest do
     assert {:ok, reply} = Verbs.Run.run(%{verb: "format", args: [], dir: wt})
     refute Map.has_key?(reply, :queued)
     refute File.exists?(calls)
+  end
+
+  # an e2e task that starts a sleeper and waits on it, noting the sleeper's pid by its --only
+  defp sleeping_task(wt, dir),
+    do: e2e_task(wt, "sleep 300 &\necho $! >#{dir}/pid-${E2E_ONLY:-all}\nwait")
+
+  defp alive?(pid), do: match?({_, 0}, System.cmd("kill", ["-0", pid], stderr_to_stdout: true))
+
+  # flake-ok: a poll bounded at 10 s, on a process another VM kills
+  defp gone?(pid), do: Enum.any?(1..100, fn _ -> not alive?(pid) or (Process.sleep(100) && false) end)
+
+  defp sleeper(dir, name), do: dir |> Path.join("pid-" <> name) |> await() |> String.trim()
+
+  test "run cancel ends a running long run with the processes it started, and babylon is given a cancelled result",
+       %{wt: wt, tmp_dir: dir, calls: calls} do
+    sleeping_task(wt, dir)
+    assert {:ok, %{queued: true, run: 5, result: result}} = Verbs.Run.run(%{verb: "e2e", args: [], dir: wt})
+    pid = sleeper(dir, "all")
+
+    assert {:ok, %{ok: true, cancelled: [%{run: 5, what: "e2e"}]}} =
+             Verbs.Run.run(%{verb: "cancel", args: [], dir: wt})
+
+    assert gone?(pid)
+    assert %{"ok" => false, "cancelled" => true} = result |> File.read!() |> JSON.decode!()
+    assert File.read!(calls) =~ ~r/run-queue done 77 5 \{.*"cancelled":true/
+    assert {:ok, %{ok: false}} = Verbs.Run.run(%{verb: "cancel", args: [], dir: wt})
+  end
+
+  test "run cancel RUN cancels that run only", %{wt: wt, tmp_dir: dir} do
+    sleeping_task(wt, dir)
+    {:ok, %{run: 5}} = Verbs.Run.run(%{verb: "e2e", args: ["--only", "a"], dir: wt})
+    {:ok, %{run: 6}} = Verbs.Run.run(%{verb: "e2e", args: ["--only", "b"], dir: wt})
+    {a, b} = {sleeper(dir, "a"), sleeper(dir, "b")}
+
+    assert {:ok, %{ok: true, cancelled: [%{run: 6}]}} = Verbs.Run.run(%{verb: "cancel", args: ["6"], dir: wt})
+    assert gone?(b)
+    assert alive?(a)
+    assert {:ok, %{ok: true}} = Verbs.Run.run(%{verb: "cancel", args: [], dir: wt})
+    assert gone?(a)
+  end
+
+  test "a newer run of the same verb and target cancels the older one and says so",
+       %{wt: wt, tmp_dir: dir} do
+    sleeping_task(wt, dir)
+    {:ok, %{run: 5}} = Verbs.Run.run(%{verb: "e2e", args: ["--only", "x"], dir: wt})
+    old = sleeper(dir, "x")
+    File.rm!(Path.join(dir, "pid-x"))
+
+    assert {:ok, %{queued: true, run: 6, said: said}} =
+             Verbs.Run.run(%{verb: "e2e", args: ["--only", "x"], dir: wt})
+
+    assert said == "cancelled run #5, started on older code"
+    assert gone?(old)
+    assert alive?(sleeper(dir, "x"))
+    assert {:ok, %{ok: true}} = Verbs.Run.run(%{verb: "cancel", args: [], dir: wt})
+  end
+
+  test "a run with a different target is not touched by a newer one", %{wt: wt, tmp_dir: dir} do
+    sleeping_task(wt, dir)
+    {:ok, %{run: 5}} = Verbs.Run.run(%{verb: "e2e", args: ["--only", "x"], dir: wt})
+    {:ok, reply} = Verbs.Run.run(%{verb: "e2e", args: ["--only", "y"], dir: wt})
+
+    refute Map.has_key?(reply, :said)
+    assert alive?(sleeper(dir, "x"))
+    assert {:ok, %{ok: true, cancelled: [_, _]}} = Verbs.Run.run(%{verb: "cancel", args: [], dir: wt})
   end
 
   test "a run past its deadline ends, with the processes it started", %{wt: wt, tmp_dir: dir} do
