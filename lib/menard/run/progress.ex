@@ -15,7 +15,8 @@ defmodule Menard.Run.Progress do
   Starts the report of a run. `run_id:` names its status file, `ticket:` is whom babylon tells of
   the first failure, `log:` is the run's log, named on a failure's line, `fail_fast:` has `lines/3`
   answer `:halt` at it, `tick:` is the seconds between the test counts a test stage says (10),
-  `phases:` has a compile say its slot wait, its phase and its first error or warning.
+  `phases:` has a compile say its slot wait, its phase and its first error or warning, `dir:` and
+  `what:` are the checkout and the command, kept for `list/1`.
   """
   @spec start(keyword()) :: pid()
   def start(opts) do
@@ -25,6 +26,8 @@ defmodule Menard.Run.Progress do
       Agent.start(fn ->
         %{
           id: opts[:run_id],
+          dir: opts[:dir] && Path.expand(opts[:dir]),
+          what: opts[:what],
           ticket: opts[:ticket],
           log: opts[:log],
           fail_fast: opts[:fail_fast] == true,
@@ -106,29 +109,57 @@ defmodule Menard.Run.Progress do
   """
   @spec status(pos_integer()) :: map() | nil
   def status(id) do
+    with %{} = saved <- read(id), do: describe(id, saved)
+  end
+
+  @doc """
+  The runs of checkout `dir` that left a status file, newest first, each as `status/1` gives it
+  plus the `what` it ran and its `log`.
+  """
+  @spec list(String.t()) :: [map()]
+  def list(dir) do
+    dir = Path.expand(dir)
+
+    runs =
+      for file <- Path.wildcard(Path.join(System.tmp_dir!(), "menard-run-*.progress.json")),
+          [id] = Regex.run(~r/menard-run-(\d+)\.progress\.json$/, file, capture: :all_but_first),
+          id = String.to_integer(id),
+          %{"dir" => ^dir} = saved <- [read(id)],
+          do: {saved["started_at"], describe(id, saved)}
+
+    runs |> Enum.sort_by(&elem(&1, 0), :desc) |> Enum.map(&elem(&1, 1))
+  end
+
+  defp read(id) do
     with {:ok, text} <- File.read(status_file(id)),
          {:ok, saved} <- JSON.decode(text) do
-      now = System.os_time(:second)
-
-      %{
-        run: id,
-        state: state(saved),
-        running_unit: saved["running_unit"],
-        running_for_s: if(saved["running_since"], do: now - saved["running_since"]),
-        phase: saved["phase"],
-        phase_for_s: if(saved["phase_since"], do: now - saved["phase_since"]),
-        waited_s: saved["waited_s"],
-        tests: saved["tests"],
-        tests_failed: saved["tests_failed"],
-        done: saved["done"],
-        failed: saved["failed"],
-        last: saved["last"],
-        elapsed_s: now - saved["started_at"],
-        quiet_s: now - saved["last_at"]
-      }
+      saved
     else
       _ -> nil
     end
+  end
+
+  defp describe(id, saved) do
+    now = System.os_time(:second)
+
+    %{
+      run: id,
+      what: saved["what"],
+      log: saved["log"],
+      state: state(saved),
+      running_unit: saved["running_unit"],
+      running_for_s: if(saved["running_since"], do: now - saved["running_since"]),
+      phase: saved["phase"],
+      phase_for_s: if(saved["phase_since"], do: now - saved["phase_since"]),
+      waited_s: saved["waited_s"],
+      tests: saved["tests"],
+      tests_failed: saved["tests_failed"],
+      done: saved["done"],
+      failed: saved["failed"],
+      last: saved["last"],
+      elapsed_s: now - saved["started_at"],
+      quiet_s: now - saved["last_at"]
+    }
   end
 
   defp state(%{"ended" => true}), do: "done"
@@ -361,6 +392,9 @@ defmodule Menard.Run.Progress do
     saved =
       state
       |> Map.take([
+        :dir,
+        :what,
+        :log,
         :done,
         :failed,
         :last,

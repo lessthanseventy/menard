@@ -48,6 +48,7 @@ defmodule Menard.Run do
     # the run's context, handed to every mix it makes: its deadline, and its one log (the MCP server
     # lives across calls, and each call's output is its own)
     log = log_path(dir, [verb | args])
+    opts = Keyword.merge(opts, dir: dir, what: Enum.join([verb | args], " "))
 
     run = %{
       dir: dir,

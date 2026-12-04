@@ -61,6 +61,8 @@ defmodule Menard.Verbs.Run do
       `{ok: false, cancelled: true}`, which it types into the session's pane, and the reply's `cancelled`
       names them. A newer run of the same verb and args replaces an older one the same way, and its
       reply's `said` names what it cancelled. A run of babylon's gate is not touched.
+      `run status` alone lists this checkout's runs that left a status, newest first, as `runs`, each
+      as below plus its `what` and `log`; an ID that is no run says `no run ID` and lists them.
       `run status ID` answers what run ID has done so far: `state` (`running`, `done`, or `dead`: its
       process is gone and it never said it ended), `done`, `failed`, `last`, `elapsed_s`, `quiet_s`
       since a unit last finished, `running_unit` (the open mix task) with `running_for_s`, and the
@@ -144,19 +146,7 @@ defmodule Menard.Verbs.Run do
 
   @spec run(Menard.Verbs.params()) :: Menard.Verbs.result()
   def run(%{verb: "status"} = p) do
-    with [id] <- p[:args] || [],
-         {id, ""} <- Integer.parse(id) do
-      case Progress.status(id) do
-        nil ->
-          {:ok,
-           %{ok: false, v: 1, failures: [%{kind: "error", message: "run #{id} has reported no progress"}]}}
-
-        status ->
-          {:ok, Map.merge(%{ok: true, v: 1}, status)}
-      end
-    else
-      _ -> {:error, "run status takes the run's id: `run status ID`"}
-    end
+    with {:ok, dir} <- resolve(p[:dir] || ".", p), do: status(p[:args] || [], dir)
   end
 
   def run(%{verb: "cancel"} = p) do
@@ -196,6 +186,20 @@ defmodule Menard.Verbs.Run do
   def run(%{verb: verb}), do: {:error, "run has no verb #{inspect(verb)}: one of #{Enum.join(@verbs, ", ")}"}
 
   def run(_params), do: {:error, "run needs verb: one of #{Enum.join(@verbs, ", ")}"}
+
+  defp status([], dir), do: {:ok, %{ok: true, v: 1, runs: Progress.list(dir)}}
+
+  defp status([id], dir) do
+    status = with {n, ""} <- Integer.parse(id), do: Progress.status(n)
+    {:ok, status_of(status, id, dir)}
+  end
+
+  defp status(_args, _dir), do: {:error, "run status takes at most a run's id: `run status [ID]`"}
+
+  defp status_of(%{} = status, _id, _dir), do: Map.merge(%{ok: true, v: 1}, status)
+
+  defp status_of(_none, id, dir),
+    do: %{ok: false, v: 1, failures: [%{kind: "error", message: "no run #{id}"}], runs: Progress.list(dir)}
 
   defp again(_p, []), do: {:ok, Again.nothing()}
 

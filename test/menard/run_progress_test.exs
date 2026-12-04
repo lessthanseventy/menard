@@ -83,6 +83,45 @@ defmodule Menard.RunProgressTest do
            ] = lines(notice)
   end
 
+  test "run status with no id lists this checkout's runs, newest first; an unknown id says so and lists them",
+       %{dir: dir} do
+    mine = [9_000_095, 9_000_096]
+    other = 9_000_097
+
+    for {id, at, where} <- [{9_000_095, 100, dir}, {9_000_096, 200, dir}, {other, 300, "/elsewhere"}] do
+      File.write!(
+        Progress.status_file(id),
+        JSON.encode!(%{
+          dir: where,
+          what: "e2e",
+          log: "/log/#{id}",
+          done: 0,
+          failed: [],
+          started_at: at,
+          last_at: at,
+          ended: true,
+          pid: "1"
+        })
+      )
+    end
+
+    on_exit(fn -> for id <- [other | mine], do: File.rm(Progress.status_file(id)) end)
+
+    assert [%{run: 9_000_096, what: "e2e", log: "/log/9000096", state: "done"}, %{run: 9_000_095}] =
+             Progress.list(dir)
+
+    assert {:ok, %{ok: true, runs: [%{run: 9_000_096}, %{run: 9_000_095}]}} =
+             Menard.Verbs.Run.run(%{verb: "status", args: [], dir: dir})
+
+    assert {:ok, %{ok: false, failures: [%{message: "no run kplvhzj4u"}], runs: [%{run: 9_000_096}, _]}} =
+             Menard.Verbs.Run.run(%{verb: "status", args: ["kplvhzj4u"], dir: dir})
+
+    pid = Progress.start(run_id: 9_000_098, dir: dir, what: "check", log: "/log/x")
+    on_exit(fn -> File.rm(Progress.status_file(9_000_098)) end)
+    assert %{run: 9_000_098, what: "check", log: "/log/x", state: "running"} = hd(Progress.list(dir))
+    Progress.finish(pid, true)
+  end
+
   test "a run whose process is gone is not running, whatever its file says", %{notice: _notice} do
     File.write!(
       Progress.status_file(9_000_093),
