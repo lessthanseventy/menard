@@ -6,7 +6,7 @@
 # sixth of the suite's time, for code shaped like no module (heredocs under `test` blocks); the
 # benchmark is where breadth comes from.
 #
-# A run takes at most 8 edits of each check per file, spread over the file and offset by the run's
+# A run takes at most 2 edits of each check per file, spread over the file and offset by the run's
 # seed, so successive runs cover them all: the edits are one oracle over generated inputs, and the
 # shapes a file holds, not their count, are what it proves (docs/gate-timing.md has what it saves).
 # `MENARD_IDENTITY=full` takes every edit: bin/release and CI set it.
@@ -44,7 +44,7 @@ for {n, {_bytes, paths}} <- buckets do
 
     alias Menard.Test.Identity
 
-    @at_most if System.get_env("MENARD_IDENTITY") == "full", do: nil, else: 8
+    @at_most if System.get_env("MENARD_IDENTITY") == "full", do: nil, else: 2
     # `--seed N` repeats a run's sample
     @seed ExUnit.configuration()[:seed]
 

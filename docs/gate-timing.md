@@ -32,3 +32,7 @@ they are open for a ticket of their own.
 the cost of an edit grows with its file. A run now takes at most 8 edits of each check per file,
 spread over it and offset by the seed, and a file's six checks are one test. identity_test alone,
 seed 2, same machine: 661 tests, 155 s summed, before; 111 tests, 76 s summed, after.
+
+2026-12-04: at most 8 edits still cost 242 s of CPU per gate run, 15% of the suite (the suite's
+CPU read from its own systemd scope, which load does not move). The gate now takes at most 2; every
+edit is still taken over successive seeds and at release (`MENARD_IDENTITY=full`).
