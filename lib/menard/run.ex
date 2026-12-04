@@ -606,7 +606,7 @@ defmodule Menard.Run do
         | failures:
             Enum.map(failures, fn
               %{kind: "timeout"} = f when not is_map_key(f, :name) ->
-                %{f | message: f.message <> "." <> advice}
+                %{f | message: String.trim_trailing(f.message, ".") <> "." <> advice}
 
               f ->
                 f

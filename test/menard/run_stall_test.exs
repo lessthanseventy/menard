@@ -2,8 +2,11 @@ defmodule Menard.RunStallTest do
   # MENARD_HANDOFF_AFTER is the whole VM's: alone
   use ExUnit.Case, async: false
 
+  alias Anubis.Server.Frame
+  alias Menard.MCP.Reply
   alias Menard.Run.Progress
   alias Menard.Run.Queue
+  alias Menard.Verbs
 
   describe "a run's stall" do
     test "is named by the unit it was in, once it has been quiet for the limit" do
@@ -66,6 +69,26 @@ defmodule Menard.RunStallTest do
       assert is_integer(run)
       assert notify =~ result
       refute File.exists?(result)
+
+      File.write!(gate, "")
+      assert %{"ok" => true} = result |> read_when_written() |> JSON.decode!()
+    end
+
+    test "through the MCP tool is answered queued, and finishes with its result delivered", %{dir: dir} do
+      gate = Path.join(dir, "gate")
+      task = Path.join(dir, ".mise/tasks/e2e")
+      File.mkdir_p!(Path.dirname(task))
+      File.write!(task, "#!/bin/sh\nwhile [ ! -e #{gate} ]; do sleep 0.1; done\necho 'ok  only step'\n")
+      File.chmod!(task, 0o755)
+
+      # the tool's root is the caller's directory (`Menard.caller_dir/0`)
+      Process.put(:menard_cwd, dir)
+
+      {:reply, response, _frame} =
+        Reply.call(Verbs.Run, %{verb: "e2e", args: [], dir: "."}, Frame.new(), 600_000)
+
+      assert %{"queued" => true, "result" => result, "log" => _} =
+               response.content |> hd() |> Map.fetch!("text") |> JSON.decode!()
 
       File.write!(gate, "")
       assert %{"ok" => true} = result |> read_when_written() |> JSON.decode!()

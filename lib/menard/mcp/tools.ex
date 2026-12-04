@@ -38,7 +38,8 @@ if Code.ensure_loaded?(Anubis.Server) do
       params = params(params)
 
       if params[:wait] == true or params[:verb] in ["status", "last", "cancel"] do
-        answer(frame, verbs.run(Map.put(params, :timeout, ms - 20_000)))
+        # kept here, so it says where it is stopped, and that leaving `wait` out detaches it instead
+        answer(frame, noted(verbs.run(Map.put(params, :timeout, ms - 20_000)), ms))
       else
         # past `Queue.early/0` the caller is answered `queued` and the run goes on, stopped only if it stalls
         dir = with {:ok, dir} <- Verbs.resolve(params[:dir] || ".", params), do: dir
@@ -395,6 +396,17 @@ if Code.ensure_loaded?(Anubis.Server) do
           )
       end
     end
+
+    defp noted({:ok, %{} = reply}, ms) do
+      {:ok,
+       Map.put(
+         reply,
+         :wait,
+         "held here and stopped at #{div(ms - 20_000, 1000)}s; without `wait` the run detaches after #{div(Queue.early(), 1000)}s and is stopped only if it stalls"
+       )}
+    end
+
+    defp noted(other, _ms), do: other
   end
 
   # Every tool, made from its noun (`Menard.Verbs.Noun`): the noun's `doc` is what an agent reads
