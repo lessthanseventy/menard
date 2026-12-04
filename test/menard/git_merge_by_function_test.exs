@@ -69,6 +69,14 @@ defmodule Menard.Git.MergeByFunctionTest do
     assert merge(ours, theirs) == {:error, {:both_changed, ["M.x/1"]}}
   end
 
+  test "theirs re-indents a heredoc line and ours edits the same function: both_changed, not ours alone" do
+    base = ~s(defmodule H do\n  def t do\n    s = """\n    one\n    two\n    """\n\n    {s, 1}\n  end\nend\n)
+    ours = String.replace(base, "{s, 1}", "{s, 2}")
+    theirs = String.replace(base, "    two\n", "      two\n")
+
+    assert merge(ours, theirs, base) == {:error, {:both_changed, ["H.t/0"]}}
+  end
+
   test "both change x/1 the same way: taken once" do
     ours = String.replace(@base, "def x(a), do: a", "def x(a), do: a * 2")
 

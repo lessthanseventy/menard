@@ -158,7 +158,18 @@ defmodule Menard.Git.MergeByFunction do
   defp named(mod, key), do: "#{mod}: #{key}"
 
   defp unit_text(%{range: {a, b}} = unit, lines) do
-    Map.put(unit, :text, lines |> Enum.slice(a..b//1) |> Enum.map_join("\n", &String.trim/1))
+    Map.put(unit, :text, lines |> Enum.slice(a..b//1) |> dedent() |> Enum.join("\n"))
+  end
+
+  # a heredoc's inner indentation is content, so only the unit's common indent is dropped
+  defp dedent(unit_lines) do
+    indent =
+      unit_lines
+      |> Enum.reject(&(String.trim(&1) == ""))
+      |> Enum.map(&(String.length(&1) - String.length(String.trim_leading(&1))))
+      |> Enum.min(fn -> 0 end)
+
+    Enum.map(unit_lines, &String.slice(&1, indent..-1//1))
   end
 
   defp range(forms) do

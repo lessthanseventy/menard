@@ -151,6 +151,45 @@ defmodule Menard.GitChainTest do
     refute Chain.in_progress?(repo)
   end
 
+  test "--continue after a rebase aborted by hand is refused: the branch never moved", %{tmp_dir: dir} do
+    {repo, tree2} = conflicted(dir)
+    old2 = tip(repo, "s2")
+
+    assert {:ok, %{done: false}} = chain(repo, %{branches: ~w(s1 s2 s3)})
+    GitRepo.git!(tree2, ["rebase", "--abort"])
+
+    assert {:error, message} = chain(repo, %{continue: true})
+    assert message =~ "s2"
+    assert message =~ "did not move"
+    assert tip(repo, "s2") == old2
+    assert Chain.in_progress?(repo)
+
+    assert {:ok, %{aborted: true}} = chain(repo, %{abort: true})
+    refute Chain.in_progress?(repo)
+  end
+
+  test "a rebase that fails with no conflict is marked stopped: --continue does not re-run it", %{
+    tmp_dir: dir
+  } do
+    repo = repo(dir)
+    step(repo, "s1", "main")
+    GitRepo.commit(repo, %{"main.txt" => "m\n"}, "main moves")
+    old1 = tip(repo, "s1")
+
+    hook = Path.join([repo, ".git", "hooks", "pre-rebase"])
+    File.mkdir_p!(Path.dirname(hook))
+    File.write!(hook, "#!/bin/sh\nexit 1\n")
+    File.chmod!(hook, 0o755)
+
+    assert {:error, failed} = chain(repo, %{branches: ["s1"]})
+    assert failed =~ "no conflict to resolve"
+    File.rm!(hook)
+
+    assert {:error, message} = chain(repo, %{continue: true})
+    assert message =~ "did not move"
+    assert tip(repo, "s1") == old1
+  end
+
   test "--abort after a stop on step 2 puts steps 1 and 2 back to their old tips", %{tmp_dir: dir} do
     {repo, tree2} = conflicted(dir)
     old = Map.new(~w(s1 s2 s3), &{&1, tip(repo, &1)})

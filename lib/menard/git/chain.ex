@@ -135,6 +135,8 @@ defmodule Menard.Git.Chain do
          }}
 
       _ ->
+        save(file, put_step(state, %{step | stopped: true}))
+
         {:error,
          "git rebase of #{step.branch} failed with no conflict to resolve: #{String.trim(out)}\n" <>
            "the chain is kept: menard git chain --abort puts every branch back"}
@@ -146,8 +148,7 @@ defmodule Menard.Git.Chain do
       %{stopped: true} = step ->
         case Conflicts.read(step.worktree) do
           {:ok, %{op: "none"}} ->
-            done = drop_temp(%{step | stopped: false, new: tip!(step.worktree, step.branch)})
-            {:ok, state |> put_step(done) |> Map.put(:at, at + 1)}
+            moved(state, step, tip!(step.worktree, step.branch))
 
           {:ok, %{op: op}} ->
             {:error,
@@ -161,6 +162,17 @@ defmodule Menard.Git.Chain do
       _ ->
         {:ok, state}
     end
+  end
+
+  defp moved(_state, %{old: old} = step, old) do
+    {:error,
+     "#{step.branch} did not move: its rebase was aborted or never ran, so the branches above " <>
+       "it would rebase onto a tip that never moved; menard git chain --abort puts every branch back"}
+  end
+
+  defp moved(state, step, tip) do
+    done = drop_temp(%{step | stopped: false, new: tip})
+    {:ok, state |> put_step(done) |> Map.put(:at, state.at + 1)}
   end
 
   defp abort_stopped(%{at: at, steps: steps}) do

@@ -96,6 +96,31 @@ defmodule Menard.GitRangeTest do
   end
 
   @tag :tmp_dir
+  test "a renamed and edited plain file whose context moved: no hunk differs", %{tmp_dir: dir} do
+    repo = GitRepo.new(dir)
+    GitRepo.commit(repo, %{"notes.txt" => "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\n"}, "root")
+    GitRepo.branch(repo, "old")
+    GitRepo.checkout(repo, "old")
+    GitRepo.git!(repo, ["mv", "notes.txt", "memo.txt"])
+
+    pick =
+      GitRepo.commit(
+        repo,
+        %{"memo.txt" => "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\n"},
+        "rename"
+      )
+
+    GitRepo.checkout(repo, "main")
+    GitRepo.commit(repo, %{"notes.txt" => "one\ntwo\nthree\nfour\nfive\nSIX\nseven\neight\n"}, "main moves")
+    GitRepo.branch(repo, "new")
+    GitRepo.checkout(repo, "new")
+    GitRepo.git!(repo, ["cherry-pick", pick])
+
+    assert {:ok, %{changed: 1, commits: [%{state: "changed"} = c]}} = range(repo, "old", "new")
+    refute Map.has_key?(c, :hunks)
+  end
+
+  @tag :tmp_dir
   test "a commit only the new side has is added", %{tmp_dir: dir} do
     {repo, old, new, _} = rebased(dir)
     GitRepo.commit(repo, %{"lib/d.ex" => mod("  def d(x), do: x\n")}, "add d")
