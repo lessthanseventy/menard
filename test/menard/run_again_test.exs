@@ -10,7 +10,8 @@ defmodule Menard.RunAgainTest do
 
   @moduletag :tmp_dir
 
-  defp red(dir, verb, args, failures), do: Again.remember(dir, verb, args, %{ok: false, failures: failures})
+  defp red(dir, verb, args, failures),
+    do: Again.remember(dir, verb, args, %{ok: failures == [], failures: failures, tests: 3})
 
   defp again(dir, args, reply \\ %{ok: true, failures: [], tests: 1}) do
     me = self()
@@ -91,20 +92,20 @@ defmodule Menard.RunAgainTest do
     red(dir, "e2e", [], [@e2e])
     [{"e2e", args}] = Again.plan(dir, false)
 
-    Again.remember(dir, "e2e", args, %{ok: true, failures: []})
+    Again.remember(dir, "e2e", args, %{ok: true, failures: [], tests: 1})
     assert Again.plan(dir, false) == []
 
     red(dir, "test", [], [@ex])
-    Again.remember(dir, "test", ["test/a_test.exs:5"], %{ok: true, failures: []})
+    Again.remember(dir, "test", ["test/a_test.exs:5"], %{ok: true, failures: [], tests: 1})
     assert Again.plan(dir, false) == []
 
     red(dir, "test", [], [%{kind: "test", name: "parses x", at: "src/x.zig:12", message: "no"}])
-    Again.remember(dir, "test", ["--test-filter", "parses x"], %{ok: true, failures: []})
+    Again.remember(dir, "test", ["--test-filter", "parses x"], %{ok: true, failures: [], tests: 1})
     assert Again.plan(dir, false) == []
 
     red(dir, "e2e", [], [%{kind: "e2e", name: "a|b", screen: "x"}, @e2e])
     [{"e2e", args}] = Again.plan(dir, false)
-    Again.remember(dir, "e2e", args, %{ok: true, failures: []})
+    Again.remember(dir, "e2e", args, %{ok: true, failures: [], tests: 1})
     assert Again.plan(dir, false) == []
   end
 
@@ -112,7 +113,7 @@ defmodule Menard.RunAgainTest do
     other = %{kind: "test", name: "test c", at: "test/a_test.exs:20", message: "boom"}
     red(dir, "test", [], [@ex, other])
 
-    Again.remember(dir, "test", ["test/a_test.exs:5"], %{ok: true, failures: []})
+    Again.remember(dir, "test", ["test/a_test.exs:5"], %{ok: true, failures: [], tests: 1})
 
     assert Again.plan(dir, false) == [{"test", ["test/a_test.exs:20"]}]
   end
@@ -125,6 +126,23 @@ defmodule Menard.RunAgainTest do
     red(dir, "check", [], [%{kind: "timeout", message: "slow"}])
 
     assert Again.plan(dir, false) == [{"test", ["test/a_test.exs:5"]}]
+  end
+
+  test "a check stopped by warnings, with no test count, forgets nothing", %{tmp_dir: dir} do
+    red(dir, "test", [], [@ex])
+
+    Again.remember(dir, "check", [], %{
+      ok: false,
+      failures: [%{kind: "warning", message: "unused", at: "lib/a.ex:1"}]
+    })
+
+    assert Again.plan(dir, false) == [{"test", ["test/a_test.exs:5"]}]
+  end
+
+  test "a crashed zig test is remembered by name", %{tmp_dir: dir} do
+    red(dir, "test", [], [%{kind: "crash", name: "dies", message: "signal 11"}])
+
+    assert Again.plan(dir, false) == [{"test", ["--test-filter", "dies"]}]
   end
 
   test "a refused rerun is the refusal, not a crash", %{tmp_dir: dir} do

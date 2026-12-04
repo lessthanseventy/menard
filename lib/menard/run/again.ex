@@ -22,7 +22,7 @@ defmodule Menard.Run.Again do
   def remember(dir, verb, args, reply) when verb in ~w(test check e2e) do
     failures = reply[:failures] || []
 
-    if reply[:queued] || Enum.any?(failures, &(&1[:kind] in @unfinished)) do
+    if (reply[:queued] || Enum.any?(failures, &(&1[:kind] in @unfinished))) or not reached_tests?(verb, reply) do
       :ok
     else
       new =
@@ -80,6 +80,10 @@ defmodule Menard.Run.Again do
       |> Map.take([:queued, :run, :log, :result, :notify])
     )
   end
+
+  # a test or check that stopped before running anything (format, warnings as errors) says no test count
+  defp reached_tests?("e2e", _reply), do: true
+  defp reached_tests?(_verb, reply), do: is_integer(reply[:tests]) and reply[:tests] > 0
 
   defp tests([], _wider?), do: []
   defp tests(entries, false), do: [{"test", Enum.map(entries, & &1["at"])}]
@@ -145,9 +149,11 @@ defmodule Menard.Run.Again do
   end
 
   defp unnamed(args, []) do
-    if Enum.any?(args, &(&1 in @narrowing)),
-      do: [{"test", :none}, {"zig", :none}],
-      else: [{"test", :all}, {"zig", :all}]
+    cond do
+      "--failed" in args -> [{"test", :all}]
+      Enum.any?(args, &(&1 in @narrowing)) -> [{"test", :none}, {"zig", :none}]
+      true -> [{"test", :all}, {"zig", :all}]
+    end
   end
 
   defp unnamed(_args, _named), do: []
@@ -165,7 +171,8 @@ defmodule Menard.Run.Again do
     do: for(%{kind: "test", at: at} <- failures, is_binary(at), at =~ ~r/\.exs?:\d+$/, do: %{"at" => at})
 
   defp entries(failures, "zig") do
-    for %{kind: "test", name: name} = f <- failures,
+    for %{kind: kind, name: name} = f <- failures,
+        kind in ["test", "crash"],
         is_binary(name),
         not is_binary(f[:at]) or f.at =~ ~r/\.zig(:\d+)?$/,
         do: Map.reject(%{"name" => name, "at" => f[:at]}, fn {_k, v} -> is_nil(v) end)
