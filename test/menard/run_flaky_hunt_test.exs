@@ -76,25 +76,31 @@ defmodule Menard.RunFlakyHuntTest do
              Run.lean(Run.result(dir, "test", ["--flaky", "--runs", "5", "test/steady_test.exs"]))
   end
 
-  test "a hunt stopped by its deadline keeps the runs it finished and says it was stopped", %{tmp_dir: dir} do
+  # the run whose seed is `killed_seed` ends the mix as the deadline's `timeout` does (exit 124),
+  # so the runs before it are what the hunt has to keep
+  defp killed_at(dir, killed_seed) do
     project(dir)
 
-    File.write!(
-      Path.join(dir, "test/slow_test.exs"),
-      "defmodule SlowTest do\n  use ExUnit.Case\n  test \"a\", do: receive(do: (:never -> :ok), after: (1_500 -> :ok))\nend\n"
-    )
+    File.write!(Path.join(dir, "test/killed_test.exs"), """
+    defmodule KilledTest do
+      use ExUnit.Case
+      test "a", do: if(ExUnit.configuration()[:seed] == #{killed_seed}, do: System.halt(124))
+    end
+    """)
 
-    reply =
-      Run.lean(Run.result(dir, "test", ["--flaky", "--runs", "40", "test/slow_test.exs"], timeout: 15_000))
+    Run.lean(Run.result(dir, "test", ["--flaky", "--runs", "6", "test/killed_test.exs"], timeout: 300_000))
+  end
 
-    assert %{ok: false, runs: done, stopped: stopped, failures: [%{kind: "deadline", message: message}]} =
-             reply
+  test "a hunt the deadline stops keeps the runs it finished and says it was stopped", %{tmp_dir: dir} do
+    reply = killed_at(dir, Flaky.seed(2))
 
-    assert done in 1..39
-    assert stopped == message
-    assert message =~ "stopped at the deadline after #{done} of 40 runs, none failed"
-    assert [] = reply.results
-    assert reply.steady == 1
+    assert %{ok: false, runs: 2, steady: 1, results: [], failures: [], stopped: stopped} = reply
+    assert stopped == "stopped at the deadline after 2 of 6 runs, none failed"
+  end
+
+  test "a hunt the deadline stops in its first run says none finished", %{tmp_dir: dir} do
+    assert %{ok: false, steady: 0, stopped: "stopped at the deadline after 0 of 6 runs, none failed"} =
+             killed_at(dir, Flaky.seed(0))
   end
 
   test "a file of a language it cannot repeat is refused by name", %{tmp_dir: dir} do

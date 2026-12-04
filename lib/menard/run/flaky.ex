@@ -389,8 +389,7 @@ defmodule Menard.Run.Flaky do
     missed = if reply.failures == [], do: "none failed", else: "#{length(reply.failures)} tests missed"
     note = "stopped at the deadline after #{reply.runs} of #{asked} runs, #{missed}"
 
-    %{reply | ok: false, failures: reply.failures ++ [%{kind: "deadline", message: note}]}
-    |> Map.put(:stopped, note)
+    Map.merge(reply, %{ok: false, stopped: note})
   end
 
   # the suite's other test files in the directories of the named ones
