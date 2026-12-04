@@ -19,7 +19,12 @@ System.put_env("MISE_GLOBAL_CONFIG_FILE", Path.join(empty_mise, "config.toml"))
 ExUnit.after_suite(fn _ -> File.rm_rf(empty_mise) end)
 # --flaky's loaded runs and the judge's loaded attempt spin a busy loop per core: in the suite, one
 System.put_env("MENARD_LOAD_CAP", "1")
-System.put_env("ERL_FLAGS", String.trim("+S 4 " <> (System.get_env("ERL_FLAGS") || "")))
+# a test's VM takes four schedulers (above), none spinning idle for work: in a VM that lives a
+# second or two that spinning was a third of its CPU, and the suite starts hundreds of them
+System.put_env(
+  "ERL_FLAGS",
+  String.trim("+S 4 +sbwt none +sbwtdcpu none +sbwtdio none " <> (System.get_env("ERL_FLAGS") || ""))
+)
 
 # the bin tests run the dev build (`--frozen`) and copy it, so it is made current before any runs: a
 # fresh clone has none, and one older than the source (CI's cached _build) was rebuilt mid-suite by
