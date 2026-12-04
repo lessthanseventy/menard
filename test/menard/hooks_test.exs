@@ -80,6 +80,24 @@ defmodule Menard.HooksTest do
   end
 
   @tag :tmp_dir
+  test "a rebase that failed on conflicts (output in error) and a quoted -C path get the note", %{
+    tmp_dir: dir
+  } do
+    payload = %{
+      "hook_event_name" => "PostToolUseFailure",
+      "tool_name" => "Bash",
+      "session_id" => "s#{:erlang.phash2(dir)}",
+      "tool_use_id" => "c",
+      "cwd" => dir,
+      "tool_input" => %{"command" => ~s(git -C "my dir" rebase main)},
+      "error" => "Exit code 1\nCONFLICT (content): Merge conflict in a\n"
+    }
+
+    assert {:context, note} = Menard.Hook.run(payload, state_dir: dir)
+    assert note =~ "menard git conflicts"
+  end
+
+  @tag :tmp_dir
   test "a git rebase that succeeded, or a quoted one, gets no conflicts note", %{tmp_dir: dir} do
     assert after_shell(dir, "git rebase main", "Successfully rebased and updated refs/heads/x.\n") == :quiet
     assert after_shell(dir, "echo 'git rebase'", "CONFLICT (content): Merge conflict in a\n") == :quiet

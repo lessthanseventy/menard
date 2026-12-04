@@ -26,7 +26,8 @@ defmodule Menard.Hook.Stopped do
     command
     |> Fetched.stages()
     |> Enum.any?(
-      &(&1 =~ ~r/^git(?:\s+(?:-[Cc]\s+\S+|--\S+))*\s+(?:rebase|merge|cherry-pick|pull|am)(?=\s|$)/)
+      &(&1 =~
+          ~r/^git(?:\s+(?:-[Cc]\s+(?:"[^"]*"|'[^']*'|\S+)|--\S+))*\s+(?:rebase|merge|cherry-pick|pull|am)(?=\s|$)/)
     )
   end
 

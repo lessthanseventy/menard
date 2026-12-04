@@ -68,7 +68,6 @@ as `test "its name"`, or `FILE.zig:LINE`) reads one. Then match the SHAPE of the
 | who calls what | `find {kind: "calls" \| "defs" \| "aliases", target, files}`: strings and comments never match; `calls` of `Mod.fun` adds the language server's `reference`s (below) |
 | what a function uses, who calls its helpers | `deps {verb: "refs", file, name_arity}` |
 | a project dependency | `deps {verb: "add", spec}` or `{verb: "upgrade", apps?, to?}`: fetches, compiles, answers with the lock diff |
-
 | a rebase, merge or cherry-pick stopped on conflicts | `git {verb: "conflicts"}` lists each hunk with its function; `git {verb: "resolve", file, hunks: [{n, take: "ours" \| "theirs" \| "both"}], all?: "ours" \| "theirs" \| "both"}` resolves, stages and continues; `continue: false` stops before |
 | a stack's branches onto main | `git {verb: "chain", branches: [bottom, …, top], onto?}`: each rebased onto the one below, bottom first; refused on a dirty worktree. A stop on conflicts is resolved with `git resolve`, then `git {verb: "chain", continue: true}`; `abort: true` puts every branch back |
 | what changed between two revs, by function | `git {verb: "diff", a, b}` |
