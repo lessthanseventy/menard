@@ -24,7 +24,8 @@ defmodule Menard.Layout do
       after them. Public or private, split clauses do not build with warnings as errors.
     * a module with more private functions than it had: each new one with a public definition
       below it goes to the module's end. A rename, or an arity changed, adds none and moves none,
-      even beside a function that is new; a private macro stays above its use.
+      even beside a function that is new (a rename beside one: the first written of the two is
+      read as the renamed one, and stays); a private macro stays above its use.
     * a module attribute it did not have, set once and read, below the first function: up above
       it, with its comment. Set twice, its place is its meaning; reading one set below the first
       function, it cannot go above it; read by nothing, it is the next definition's own.

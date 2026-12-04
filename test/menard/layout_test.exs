@@ -119,7 +119,7 @@ defmodule Menard.LayoutTest do
     assert Layout.private_last(was, renamed) == {renamed, []}
   end
 
-  test "a defp that sits between defs and is renamed stays in place when another defp is added" do
+  test "a defp between defs whose arity changed stays in place when another defp is added" do
     was = """
     defmodule T do
       def a, do: 1
