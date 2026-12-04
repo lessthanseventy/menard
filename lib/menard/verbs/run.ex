@@ -174,7 +174,7 @@ defmodule Menard.Verbs.Run do
 
   def run(%{verb: "again"} = p) do
     with {:ok, dir} <- resolve(p[:dir] || ".", p),
-         do: again(p, dir, Again.plan(dir, "--wider" in (p[:args] || [])))
+         do: again(p, Again.plan(dir, "--wider" in (p[:args] || [])))
   end
 
   def run(%{verb: verb} = p) when verb in @verbs do
@@ -197,17 +197,19 @@ defmodule Menard.Verbs.Run do
 
   def run(_params), do: {:error, "run needs verb: one of #{Enum.join(@verbs, ", ")}"}
 
-  defp again(_p, _dir, []), do: {:ok, Again.nothing()}
+  defp again(_p, []), do: {:ok, Again.nothing()}
 
-  defp again(p, dir, calls) do
-    replies =
-      for {verb, args} <- calls do
-        {:ok, reply} = run(Map.merge(p, %{verb: verb, args: args}))
-        reply
+  defp again(p, calls) do
+    Enum.reduce_while(calls, {:ok, []}, fn {verb, args}, {:ok, replies} ->
+      case run(Map.merge(p, %{verb: verb, args: args})) do
+        {:ok, reply} -> {:cont, {:ok, [reply | replies]}}
+        error -> {:halt, error}
       end
-
-    Again.settle(dir, calls, replies)
-    {:ok, Again.merge(calls, replies)}
+    end)
+    |> case do
+      {:ok, replies} -> {:ok, Again.merge(calls, Enum.reverse(replies))}
+      error -> error
+    end
   end
 
   defp cancel_target([]), do: {:ok, nil}

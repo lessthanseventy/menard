@@ -1,31 +1,38 @@
 defmodule Menard.Run.Again do
   @moduledoc """
   `run again`: what the checkout's last runs left failing, rerun and nothing else. Every `test`,
-  `check` and `e2e` run remembers its failures per kind (`test`: ExUnit tests by `file:line`, `zig`:
-  Zig tests by name, `e2e`: sections by name); `plan/2` turns them into the runs that repeat
-  exactly those, and `settle/3` forgets the ones that passed.
+  `check` and `e2e` run that got as far as its tests remembers its failures per kind (`test`: ExUnit
+  tests by `file:line`, `zig`: Zig tests by name, `e2e`: sections by name) and forgets what it ran
+  and saw pass; `plan/2` turns the memory into the runs that repeat exactly those.
   """
 
   alias Menard.Run.Again.Memory
 
   @narrowing ~w(--only --stale --test-filter --exclude --include)
+  # a failure of one of these kinds means the run stopped before its tests said anything
+  @unfinished ~w(compile format timeout lock build error step)
 
   @doc """
   Remembers what `reply`, the answer of `verb` with `args` in `dir`, failed, for the kinds that
   run covered: a whole run replaces its kinds, a run that names files replaces those files'
-  entries, a run narrowed by a flag only adds.
+  entries, one that names `file:line`, a test filter or an e2e `--only` replaces just those, and
+  any other narrowed run only adds. A run that was queued or stopped before its tests changes nothing.
   """
   @spec remember(String.t(), String.t(), [String.t()], map()) :: :ok
   def remember(dir, verb, args, reply) when verb in ~w(test check e2e) do
     failures = reply[:failures] || []
 
-    new =
-      Enum.reduce(scopes(verb, args), Memory.read(dir), fn {kind, scope}, memory ->
-        kept = kept(Map.get(memory, kind, []), scope)
-        Map.put(memory, kind, Enum.uniq(kept ++ entries(failures, kind)))
-      end)
+    if reply[:queued] || Enum.any?(failures, &(&1[:kind] in @unfinished)) do
+      :ok
+    else
+      new =
+        Enum.reduce(scopes(verb, args), Memory.read(dir), fn {kind, scope}, memory ->
+          kept = kept(Map.get(memory, kind, []), scope)
+          Map.put(memory, kind, Enum.uniq(kept ++ entries(failures, kind)))
+        end)
 
-    Memory.write(dir, new)
+      Memory.write(dir, new)
+    end
   end
 
   def remember(_dir, _verb, _args, _reply), do: :ok
@@ -43,23 +50,6 @@ defmodule Menard.Run.Again do
       tests(memory["test"] || [], wider?) ++ zigs(memory["zig"] || [], wider?) ++ e2es(memory["e2e"] || [])
 
     if calls != [] and wider? and smoke?(dir), do: calls ++ [{"smoke", []}], else: calls
-  end
-
-  @doc "Forgets what `calls` ran and `replies` (their answers, in order) show passing; a queued run, with no answer yet, keeps its entries."
-  @spec settle(String.t(), [{String.t(), [String.t()]}], [map()]) :: :ok
-  def settle(dir, calls, replies) do
-    memory =
-      calls
-      |> Enum.zip(replies)
-      |> Enum.reject(fn {_call, reply} -> reply[:queued] end)
-      |> Enum.reduce(Memory.read(dir), fn {{verb, args}, reply}, memory ->
-        Enum.reduce(ran(verb, args), memory, fn {kind, ran}, memory ->
-          failing = entries(reply[:failures] || [], kind)
-          Map.update(memory, kind, [], &(&1 -- (ran -- failing)))
-        end)
-      end)
-
-    Memory.write(dir, memory)
   end
 
   @doc "The reply of an `again` that had nothing to run."
@@ -116,48 +106,54 @@ defmodule Menard.Run.Again do
     end
   end
 
-  # what a run of `verb` with `args` covers of each kind
+  # what a run of `verb` with `args` covers of each kind: :all, :none (only adds), `{:files, fs}`
+  # or `{:entries, entries}`
+  defp scopes("e2e", ["--only", "^(" <> rest]) do
+    names = rest |> String.trim_trailing(")$") |> String.split("|") |> Enum.map(&%{"name" => unescape(&1)})
+    [{"e2e", {:entries, names}}]
+  end
+
   defp scopes("e2e", args), do: [{"e2e", if("--only" in args, do: :none, else: :all)}]
   defp scopes("check", _args), do: [{"test", :all}, {"zig", :all}]
 
   defp scopes("test", args) do
-    files = args |> Enum.filter(&(&1 =~ ~r/\.(exs?|zig)(:\d+)*$/)) |> Enum.map(&file/1)
-    {zig, ex} = Enum.split_with(files, &String.ends_with?(&1, ".zig"))
+    named = Enum.filter(args, &(&1 =~ ~r/\.(exs?|zig)(:\d+)*$/))
+    {zig, ex} = Enum.split_with(named, &String.contains?(&1, ".zig"))
+    {lined, bare} = Enum.split_with(ex, &(&1 =~ ~r/:\d+$/))
 
-    cond do
-      files != [] -> for {kind, fs} <- [{"test", ex}, {"zig", zig}], fs != [], do: {kind, {:files, fs}}
-      Enum.any?(args, &(&1 in @narrowing)) -> [{"test", :none}, {"zig", :none}]
-      true -> [{"test", :all}, {"zig", :all}]
-    end
+    named_scopes(
+      "test",
+      Enum.map(lined, &{:entries, %{"at" => &1}}) ++ Enum.map(bare, &{:files, &1})
+    ) ++
+      named_scopes("zig", Enum.map(zig, &{:files, file(&1)}) ++ filters(args)) ++
+      unnamed(args, named ++ filters(args))
   end
 
-  # what a call `again` made covers exactly
-  defp ran("test", args) do
-    {zig, rest} = Enum.split_with(args, &(&1 =~ ~r/\.zig(:\d+)*$/))
-    ex = Enum.filter(rest, &(&1 =~ ~r/\.exs?(:\d+)*$/))
+  defp filters(["--test-filter", name | rest]), do: [{:entries, %{"name" => name}} | filters(rest)]
+  defp filters([_ | rest]), do: filters(rest)
+  defp filters([]), do: []
 
-    cond do
-      ex != [] -> [{"test", Enum.map(ex, &%{"at" => &1})}]
-      zig != [] -> [{"zig", Enum.map(zig, &%{"at" => &1})}]
-      true -> []
-    end ++ filtered(args)
+  defp named_scopes(kind, scopes) do
+    entries = for {:entries, entry} <- scopes, do: entry
+    files = for {:files, file} <- scopes, do: file
+
+    Enum.reject([{kind, {:entries, entries}}, {kind, {:files, files}}], fn {_k, {_t, list}} -> list == [] end)
   end
 
-  defp ran("e2e", ["--only", "^(" <> rest]) do
-    names = rest |> String.trim_trailing(")$") |> String.split("|") |> Enum.map(&%{"name" => unescape(&1)})
-    [{"e2e", names}]
+  defp unnamed(args, []) do
+    if Enum.any?(args, &(&1 in @narrowing)),
+      do: [{"test", :none}, {"zig", :none}],
+      else: [{"test", :all}, {"zig", :all}]
   end
 
-  defp ran(_verb, _args), do: []
-
-  defp filtered(["--test-filter", name | _]), do: [{"zig", [%{"name" => name}]}]
-  defp filtered(_args), do: []
+  defp unnamed(_args, _named), do: []
 
   defp unescape(text), do: String.replace(text, ~r/\\(.)/, "\\1")
 
   defp kept(_old, :all), do: []
   defp kept(old, :none), do: old
   defp kept(old, {:files, files}), do: Enum.reject(old, &(file(&1["at"]) in files))
+  defp kept(old, {:entries, entries}), do: old -- entries
 
   defp entries(failures, "test"),
     do: for(%{kind: "test", at: at} <- failures, is_binary(at), at =~ ~r/\.exs?:\d+$/, do: %{"at" => at})
