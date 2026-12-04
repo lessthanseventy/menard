@@ -11,6 +11,7 @@ defmodule Menard.Git.Resolve do
   """
 
   alias Menard.Git
+  alias Menard.Git.Chain
   alias Menard.Git.Conflicts
   alias Menard.Git.MergeByFunction
 
@@ -204,7 +205,10 @@ defmodule Menard.Git.Resolve do
       case {state, result} do
         {%{op: "none"}, _} ->
           {:ok, head} = Git.git(top, ["rev-parse", "HEAD"])
-          {:ok, Map.merge(reply, %{continued: true, done: true, head: String.trim(head)})}
+          reply = Map.merge(reply, %{continued: true, done: true, head: String.trim(head)})
+
+          {:ok,
+           if(Chain.in_progress?(top), do: Map.put(reply, :next, "menard git chain --continue"), else: reply)}
 
         {%{files: [_ | _]}, _} ->
           {:ok, Map.merge(reply, %{continued: true, done: false, conflicts: state})}

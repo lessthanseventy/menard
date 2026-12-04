@@ -9,6 +9,7 @@ defmodule Menard.Verbs.Git do
   import Menard.Verbs
   alias Menard.Diff
   alias Menard.Git
+  alias Menard.Git.Chain
   alias Menard.Git.Conflicts
   alias Menard.Git.Resolve
   alias Menard.Outline
@@ -33,7 +34,9 @@ defmodule Menard.Verbs.Git do
           {"diff", [:a, :b]},
           {"conflicts", []},
           {"resolve", [:file, {:rest, :hunks}]},
-          {"resolve", [:file]}
+          {"resolve", [:file]},
+          {"chain", [{:rest, :branches}]},
+          {"chain", []}
         ],
         text: &__MODULE__.text/2
       },
@@ -71,9 +74,18 @@ defmodule Menard.Verbs.Git do
       and added functions are kept (`merged_by: "function"`, naming the `ours` and `theirs` taken),
       a function both changed is refused with its hunks named, and a file that will not split into
       functions falls back to lines (`merged_by: "text"`, with `why`).
+
+      `chain` (with `branches`, a stack's branches bottom first, and `onto`, default `main`): rebases
+      each in turn onto the one below's new tip (the first onto `onto`), in its own worktree or a
+      temporary one, keeping only its own commits: those after the latest of its merge-base with
+      `onto` and the old tips below it. A dirty worktree or a chain already in progress is refused.
+      Done, each branch answers its `old` and `new` tip, `commits` and `unchanged`, with `chain_ok`.
+      A conflict stops it: the branches done, and the `stopped` branch's `worktree` and `conflicts`.
+      `resolve` there (its done reply says `next`), then `continue: true` goes on; `abort: true` puts
+      every branch back to its old tip.
       """,
       fields: [
-        {:verb, :enum, [values: ["diff", "conflicts", "resolve"]]},
+        {:verb, :enum, [values: ["diff", "conflicts", "resolve", "chain"]]},
         {:a, :string, []},
         {:b, :string, []},
         {:dir, :string, []},
@@ -83,6 +95,9 @@ defmodule Menard.Verbs.Git do
         {:hunks, {:list, %{n: {:required, :integer}, take: {:required, :string}, text: :string}}, []},
         {:all, :string, []},
         {:continue, :boolean, []},
+        {:branches, {:list, :string}, []},
+        {:onto, :string, []},
+        {:abort, :boolean, []},
         {:json, :boolean, []}
       ]
     }
@@ -122,7 +137,17 @@ defmodule Menard.Verbs.Git do
     end
   end
 
-  def run(%{verb: verb}), do: {:error, "git has no verb #{inspect(verb)}: diff, conflicts, resolve"}
+  def run(%{verb: "chain"} = p) do
+    with {:ok, dir} <- dir(p) do
+      case p do
+        %{abort: true} -> Chain.abort(dir)
+        %{continue: true} -> Chain.continue(dir)
+        _ -> Chain.start(dir, p[:branches] || [], p[:onto] || "main")
+      end
+    end
+  end
+
+  def run(%{verb: verb}), do: {:error, "git has no verb #{inspect(verb)}: diff, conflicts, resolve, chain"}
   def run(p), do: run(Map.put(p, :verb, "diff"))
 
   @doc "What the CLI prints without `--json`: each file, then its functions as `+`, `-` and `~` lines."
