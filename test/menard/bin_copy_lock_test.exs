@@ -16,12 +16,13 @@ defmodule Menard.BinCopyLockTest do
     # a worktree first run at an older commit, then moved to one whose mix.lock has more deps.
     # deps/ is untracked, so it keeps the old ones, and the first-run check (one dep's
     # directory) passes: the compile dies on "dependency not available". The same after any pull that
-    # adds a dep. Here: a copy of this checkout, its deps and dev build, with one dep taken away.
+    # adds a dep. Here: a copy of this checkout, its deps and dev build, with one dep taken away: a
+    # leaf, as one that others need (jason) rebuilds them and menard's modules that use them.
     copy = checkout_copy!(dir)
-    File.rm_rf!(Path.join(copy, "deps/jason"))
-    # fetched for a mix.lock that had no jason yet
+    File.rm_rf!(Path.join(copy, "deps/doctest_formatter"))
+    # fetched for a mix.lock that had no doctest_formatter yet
     lock = File.read!(Path.join(@root, "mix.lock"))
-    old = lock |> String.split("\n") |> Enum.reject(&(&1 =~ ~s("jason":))) |> Enum.join("\n")
+    old = lock |> String.split("\n") |> Enum.reject(&(&1 =~ ~s("doctest_formatter":))) |> Enum.join("\n")
     File.write!(Path.join(copy, "deps/.menard-mix-lock"), old)
 
     # stdout the answer, stderr nothing: fetching and building itself is menard's business
@@ -31,6 +32,6 @@ defmodule Menard.BinCopyLockTest do
                stderr_to_stdout: true
              )
 
-    assert File.dir?(Path.join(copy, "deps/jason"))
+    assert File.dir?(Path.join(copy, "deps/doctest_formatter"))
   end
 end
