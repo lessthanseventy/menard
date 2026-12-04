@@ -122,7 +122,7 @@ defmodule Menard.Verbs.Git do
   defp conflict_lines(%{path: path, kind: kind}), do: ["#{path}  (#{kind})"]
 
   defp conflict_lines(%{path: path, hunks: hunks}) do
-    [path | for(h <- hunks, do: "  ##{h.n} line #{h.line}#{if h.in, do: " in " <> h.in}")]
+    [path | for(h <- hunks, do: "  ##{h.n}#{if h.line, do: " line #{h.line}"}#{if h.in, do: " in " <> h.in}")]
   end
 
   defp file_lines(f) do

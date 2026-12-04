@@ -22,24 +22,31 @@ defmodule Menard.Git.Conflicts do
   """
   @spec read(String.t()) :: {:ok, map()} | {:error, %{status: integer(), out: String.t()}}
   def read(dir) do
-    with {:ok, op} <- operation(dir) do
+    with {:ok, top} <- Git.git(dir, ["rev-parse", "--show-toplevel"]),
+         top = String.trim(top),
+         {:ok, op} <- operation(top) do
       case op do
         "none" -> {:ok, %{op: "none", files: []}}
-        _ -> in_progress(dir, op)
+        _ -> in_progress(top, op)
       end
     end
   end
 
+  # `dir` is the work tree's top: `ls-files` lists only what is under where it runs
   defp in_progress(dir, op) do
-    with {:ok, out} <- Git.git(dir, ["ls-files", "-u", "-z"]) do
-      files =
-        out
-        |> unmerged()
-        |> Enum.map(fn {path, stages} -> file(dir, path, stages) end)
-        |> Enum.sort_by(& &1.path)
-
-      {:ok, %{op: op, files: files} |> put_commit(dir, op) |> put_step(dir, op)}
+    with {:ok, out} <- Git.git(dir, ["ls-files", "-u", "-z"]),
+         {:ok, files} <- files(dir, unmerged(out)) do
+      {:ok, %{op: op, files: Enum.sort_by(files, & &1.path)} |> put_commit(dir, op) |> put_step(dir, op)}
     end
+  end
+
+  defp files(dir, unmerged) do
+    Enum.reduce_while(unmerged, {:ok, []}, fn {path, stages}, {:ok, acc} ->
+      case file(dir, path, stages) do
+        {:ok, file} -> {:cont, {:ok, [file | acc]}}
+        {:error, _} = error -> {:halt, error}
+      end
+    end)
   end
 
   defp operation(dir) do
@@ -114,7 +121,7 @@ defmodule Menard.Git.Conflicts do
 
   defp file(dir, path, stages) do
     case Map.fetch(@kinds, stages) do
-      {:ok, kind} -> %{path: path, kind: kind}
+      {:ok, kind} -> {:ok, %{path: path, kind: kind}}
       :error -> three_way(dir, path)
     end
   end
@@ -122,9 +129,11 @@ defmodule Menard.Git.Conflicts do
   defp three_way(dir, path) do
     texts = for stage <- 1..3, do: stage_text(dir, stage, path)
 
-    if Enum.any?(texts, &String.contains?(&1, "\0")),
-      do: %{path: path, kind: "binary"},
-      else: %{path: path, hunks: hunks(dir, path, List.to_tuple(texts))}
+    if Enum.any?(texts, &String.contains?(&1, "\0")) do
+      {:ok, %{path: path, kind: "binary"}}
+    else
+      with {:ok, hunks} <- hunks(dir, path, List.to_tuple(texts)), do: {:ok, %{path: path, hunks: hunks}}
+    end
   end
 
   defp stage_text(dir, stage, path) do
@@ -135,21 +144,27 @@ defmodule Menard.Git.Conflicts do
   end
 
   defp hunks(dir, path, {base, ours, theirs}) do
-    parsed = base |> merge_file(ours, theirs) |> parse()
-    markers = marker_lines(dir, path)
-    # git coalesces conflicts a few lines apart in the working file, so past a mismatch the markers
-    # cannot be matched to hunks by order
-    markers = if length(markers) == length(parsed), do: markers, else: []
+    with {:ok, merged} <- merge_file(base, ours, theirs) do
+      parsed = parse(merged)
+      markers = marker_lines(dir, path)
+      # git coalesces conflicts a few lines apart in the working file, so past a mismatch the markers
+      # cannot be matched to hunks by order
+      markers = if length(markers) == length(parsed), do: markers, else: []
 
-    parsed
-    |> Enum.with_index(1)
-    |> Enum.map(fn {h, n} ->
-      in_ours = enclosing(path, ours, h.ours_at)
-      in_theirs = enclosing(path, theirs, h.theirs_at)
+      hunks =
+        parsed
+        |> Enum.with_index(1)
+        |> Enum.map(fn {h, n} -> hunk(path, {ours, theirs}, h, n, Enum.at(markers, n - 1)) end)
 
-      hunk = %{n: n, line: Enum.at(markers, n - 1), ours: h.ours, base: h.base, theirs: h.theirs, in: in_ours}
-      if in_theirs == in_ours, do: hunk, else: Map.put(hunk, :in_theirs, in_theirs)
-    end)
+      {:ok, hunks}
+    end
+  end
+
+  defp hunk(path, {ours, theirs}, h, n, line) do
+    in_ours = enclosing(path, ours, h.ours_at)
+    in_theirs = enclosing(path, theirs, h.theirs_at)
+    hunk = %{n: n, line: line, ours: h.ours, base: h.base, theirs: h.theirs, in: in_ours}
+    if in_theirs == in_ours, do: hunk, else: Map.put(hunk, :in_theirs, in_theirs)
   end
 
   defp merge_file(base, ours, theirs) do
@@ -181,8 +196,9 @@ defmodule Menard.Git.Conflicts do
              b,
              t
            ]) do
-        {:ok, out} -> out
-        {:error, %{status: status, out: out}} when status in 1..127 -> out
+        {:ok, out} -> {:ok, out}
+        {:error, %{status: status, out: out}} when status in 1..127 -> {:ok, out}
+        {:error, _} = error -> error
       end
     after
       File.rm_rf!(tmp)

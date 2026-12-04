@@ -107,6 +107,20 @@ defmodule Menard.GitConflictsTest do
   end
 
   @tag :tmp_dir
+  test "run from a subdirectory it still reads the whole checkout", %{tmp_dir: dir} do
+    repo = elixir_conflict(dir)
+    assert {:error, _} = GitRepo.try_git(repo, ["merge", "side"])
+
+    assert {:ok, %{files: [%{path: "lib/cart.ex", hunks: [%{in: "Shop.Cart.total/1", line: 2}]}]}} =
+             conflicts(Path.join(repo, "lib"))
+  end
+
+  test "the text answer leaves out a line it does not know" do
+    reply = %{op: "merge", files: [%{path: "f", hunks: [%{n: 1, line: nil, in: nil}]}]}
+    assert Verbs.Git.text(reply, %{}) == "merge\nf\n  #1"
+  end
+
+  @tag :tmp_dir
   test "a cherry-pick conflict in a Zig fn names the fn", %{tmp_dir: dir} do
     zig =
       "const std = @import(\"std\");\n\npub fn add(a: i32, b: i32) i32 {\n    return a + b;\n}\n\nfn keep() void {}\n"
