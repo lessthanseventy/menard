@@ -61,6 +61,9 @@ defmodule Menard.Test.GitRepo do
     path
   end
 
+  # `git ARGS` in `dir` as Menard.Git.git/3 answers it: a conflicted rebase is an `:error` to look at
+  def try_git(dir, args), do: Menard.Git.git(dir, args, env: @env)
+
   # the output of `git ARGS` in `dir`, trimmed; a failure raises
   def git!(dir, args) do
     case Menard.Git.git(dir, args, env: @env) do

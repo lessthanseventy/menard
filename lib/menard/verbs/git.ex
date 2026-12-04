@@ -9,6 +9,7 @@ defmodule Menard.Verbs.Git do
   import Menard.Verbs
   alias Menard.Diff
   alias Menard.Git
+  alias Menard.Git.Conflicts
   alias Menard.Outline
   alias Menard.ZigOutline
 
@@ -26,7 +27,7 @@ defmodule Menard.Verbs.Git do
   def noun do
     %{
       name: "git",
-      cli: %{shapes: [{"diff", [:a, :b]}], text: &__MODULE__.text/2},
+      cli: %{shapes: [{"diff", [:a, :b]}, {"conflicts", []}], text: &__MODULE__.text/2},
       doc: """
       `diff --range` (`a` the old and `b` the new version of a branch, each `BASE..TIP` or one rev,
       read as `merge-base(rev, base)..rev` with `base` default `main`): the two versions compared
@@ -40,9 +41,15 @@ defmodule Menard.Verbs.Git do
       Zig (`pub fn name`), the `functions` `added`, `removed` and `changed`; any other file, or one
       that does not parse (`unparsed: true`), answers its `hunks`: `start` in `a`, and the lines
       `removed` and `added`. A renamed file names its `from`.
+
+      `conflicts` (with `dir`): the rebase, merge or cherry-pick in progress as `op` (`none` when
+      nothing is), the `commit` it applies and a rebase's `step: [n, of]`. Each unmerged `file`
+      answers its `hunks`: `n`, `line` of its first marker, the `ours`, `base` and `theirs` lines,
+      and `in`, the function on the ours side (`in_theirs` when that differs). A delete/modify,
+      add/add or binary file answers its `kind` and no hunks.
       """,
       fields: [
-        {:verb, :enum, [values: ["diff"]]},
+        {:verb, :enum, [values: ["diff", "conflicts"]]},
         {:a, :string, []},
         {:b, :string, []},
         {:dir, :string, []},
@@ -76,11 +83,21 @@ defmodule Menard.Verbs.Git do
     end
   end
 
-  def run(%{verb: verb}), do: {:error, "git has no verb #{inspect(verb)}: diff"}
+  def run(%{verb: "conflicts"} = p) do
+    with {:ok, dir} <- dir(p), do: git(Conflicts.read(dir))
+  end
+
+  def run(%{verb: verb}), do: {:error, "git has no verb #{inspect(verb)}: diff, conflicts"}
   def run(p), do: run(Map.put(p, :verb, "diff"))
 
   @doc "What the CLI prints without `--json`: each file, then its functions as `+`, `-` and `~` lines."
   @spec text(map(), Menard.Verbs.params()) :: String.t()
+  def text(%{op: op} = reply, _params) do
+    head = if reply[:commit], do: " #{String.slice(reply.commit.sha, 0, 8)} #{reply.commit.subject}", else: ""
+    step = if reply[:step], do: " (#{Enum.join(reply.step, "/")})", else: ""
+    Enum.join(["#{op}#{step}#{head}" | Enum.flat_map(reply.files, &conflict_lines/1)], "\n")
+  end
+
   def text(%{files: files}, _params), do: files |> Enum.flat_map(&file_lines/1) |> Enum.join("\n")
 
   def text(%{commits: commits} = reply, _params) do
@@ -101,6 +118,12 @@ defmodule Menard.Verbs.Git do
   end
 
   def text(reply, _params), do: Menard.encode(reply)
+
+  defp conflict_lines(%{path: path, kind: kind}), do: ["#{path}  (#{kind})"]
+
+  defp conflict_lines(%{path: path, hunks: hunks}) do
+    [path | for(h <- hunks, do: "  ##{h.n} line #{h.line}#{if h.in, do: " in " <> h.in}")]
+  end
 
   defp file_lines(f) do
     head = if f[:from], do: "#{f.path}  (from #{f.from})", else: f.path
