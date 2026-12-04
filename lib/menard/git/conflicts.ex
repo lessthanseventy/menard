@@ -32,6 +32,31 @@ defmodule Menard.Git.Conflicts do
     end
   end
 
+  @doc """
+  The index stages of `path` in the checkout at `dir` (its top): `{base, ours, theirs}`, or `:binary`.
+  """
+  @spec stages(String.t(), String.t()) :: {:ok, {String.t(), String.t(), String.t()}} | :binary
+  def stages(dir, path) do
+    texts = for stage <- 1..3, do: stage_text(dir, stage, path)
+    if Enum.any?(texts, &String.contains?(&1, "\0")), do: :binary, else: {:ok, List.to_tuple(texts)}
+  end
+
+  @doc """
+  The diff3 re-merge of `path`'s three stages as items in file order: `{:line, text}` for a line the
+  merge settled, `{:hunk, hunk}` for a conflict (`ours`, `base`, `theirs` as line lists), the
+  hunks in the order `read/1` numbers them. The file's end is its last line `""` when it ends in a newline.
+  """
+  @spec merged(String.t(), String.t()) ::
+          {:ok, [{:line, String.t()} | {:hunk, map()}]}
+          | :binary
+          | {:error, %{status: integer(), out: String.t()}}
+  def merged(dir, path) do
+    with {:ok, {base, ours, theirs}} <- stages(dir, path),
+         {:ok, text} <- merge_file(base, ours, theirs) do
+      {:ok, items(text)}
+    end
+  end
+
   # `dir` is the work tree's top: `ls-files` lists only what is under where it runs
   defp in_progress(dir, op) do
     with {:ok, out} <- Git.git(dir, ["ls-files", "-u", "-z"]),
@@ -127,12 +152,12 @@ defmodule Menard.Git.Conflicts do
   end
 
   defp three_way(dir, path) do
-    texts = for stage <- 1..3, do: stage_text(dir, stage, path)
+    case stages(dir, path) do
+      :binary ->
+        {:ok, %{path: path, kind: "binary"}}
 
-    if Enum.any?(texts, &String.contains?(&1, "\0")) do
-      {:ok, %{path: path, kind: "binary"}}
-    else
-      with {:ok, hunks} <- hunks(dir, path, List.to_tuple(texts)), do: {:ok, %{path: path, hunks: hunks}}
+      {:ok, texts} ->
+        with {:ok, hunks} <- hunks(dir, path, texts), do: {:ok, %{path: path, hunks: hunks}}
     end
   end
 
@@ -145,7 +170,7 @@ defmodule Menard.Git.Conflicts do
 
   defp hunks(dir, path, {base, ours, theirs}) do
     with {:ok, merged} <- merge_file(base, ours, theirs) do
-      parsed = parse(merged)
+      parsed = for {:hunk, h} <- items(merged), do: h
       markers = marker_lines(dir, path)
       # git coalesces conflicts a few lines apart in the working file, so past a mismatch the markers
       # cannot be matched to hunks by order
@@ -220,11 +245,7 @@ defmodule Menard.Git.Conflicts do
 
   # merge-file's own output: each conflict's three sides, and where its sides start in the ours
   # and theirs texts (a line outside a conflict is a line of both)
-  defp parse(merged) do
-    lines = String.split(merged, "\n")
-    lines = if List.last(lines) == "", do: Enum.drop(lines, -1), else: lines
-    walk(lines, 1, 1, [])
-  end
+  defp items(merged), do: merged |> String.split("\n") |> walk(1, 1, [])
 
   defp walk([], _o, _t, acc), do: Enum.reverse(acc)
 
@@ -233,10 +254,10 @@ defmodule Menard.Git.Conflicts do
     {base, [_ | rest]} = Enum.split_while(rest, &(&1 != "======="))
     {theirs, [_ | rest]} = Enum.split_while(rest, &(&1 != ">>>>>>> theirs"))
     hunk = %{ours: ours, base: base, theirs: theirs, ours_at: o, theirs_at: t}
-    walk(rest, o + length(ours), t + length(theirs), [hunk | acc])
+    walk(rest, o + length(ours), t + length(theirs), [{:hunk, hunk} | acc])
   end
 
-  defp walk([_ | rest], o, t, acc), do: walk(rest, o + 1, t + 1, acc)
+  defp walk([line | rest], o, t, acc), do: walk(rest, o + 1, t + 1, [{:line, line} | acc])
 
   defp enclosing(path, source, line) do
     case Path.extname(path) do

@@ -10,6 +10,7 @@ defmodule Menard.Verbs.Git do
   alias Menard.Diff
   alias Menard.Git
   alias Menard.Git.Conflicts
+  alias Menard.Git.Resolve
   alias Menard.Outline
   alias Menard.ZigOutline
 
@@ -27,7 +28,15 @@ defmodule Menard.Verbs.Git do
   def noun do
     %{
       name: "git",
-      cli: %{shapes: [{"diff", [:a, :b]}, {"conflicts", []}], text: &__MODULE__.text/2},
+      cli: %{
+        shapes: [
+          {"diff", [:a, :b]},
+          {"conflicts", []},
+          {"resolve", [:file, {:rest, :hunks}]},
+          {"resolve", [:file]}
+        ],
+        text: &__MODULE__.text/2
+      },
       doc: """
       `diff --range` (`a` the old and `b` the new version of a branch, each `BASE..TIP` or one rev,
       read as `merge-base(rev, base)..rev` with `base` default `main`): the two versions compared
@@ -47,14 +56,28 @@ defmodule Menard.Verbs.Git do
       answers its `hunks`: `n`, `line` of its first marker, the `ours`, `base` and `theirs` lines,
       and `in`, the function on the ours side (`in_theirs` when that differs). A delete/modify,
       add/add or binary file answers its `kind` and no hunks.
+
+      `resolve` (with `file`, and `hunks`, each `{n, take}` where `take` is `ours`, `theirs`, `both`
+      or `text` with its `text`; or `all` for `ours` or `theirs` on every hunk not named): builds the
+      file from the re-merge with each hunk replaced by its pick and writes it as `write` does (a
+      result that does not parse is refused, nothing written). A hunk not named keeps its markers and
+      is `open`. With none left the file is staged; once no file is left the project is compiled
+      (`compile: "skipped"` with no mix.exs) and, green, the rebase, merge or cherry-pick continues:
+      `done: true` with the new `head`, or the next stop's `conflicts`. Red, `compile` holds the
+      failures and nothing continues. `continue: false` stops before compiling and continuing. On
+      the CLI a hunk is `N=ours`, `N=theirs`, `N=both`, or a JSON object for `text`.
       """,
       fields: [
-        {:verb, :enum, [values: ["diff", "conflicts"]]},
+        {:verb, :enum, [values: ["diff", "conflicts", "resolve"]]},
         {:a, :string, []},
         {:b, :string, []},
         {:dir, :string, []},
         {:range, :boolean, []},
         {:base, :string, []},
+        {:file, :string, []},
+        {:hunks, {:list, %{n: {:required, :integer}, take: {:required, :string}, text: :string}}, []},
+        {:all, :string, []},
+        {:continue, :boolean, []},
         {:json, :boolean, []}
       ]
     }
@@ -87,7 +110,14 @@ defmodule Menard.Verbs.Git do
     with {:ok, dir} <- dir(p), do: git(Conflicts.read(dir))
   end
 
-  def run(%{verb: verb}), do: {:error, "git has no verb #{inspect(verb)}: diff, conflicts"}
+  def run(%{verb: "resolve"} = p) do
+    with :ok <- need(p, [:file], "git resolve"),
+         {:ok, dir} <- dir(p) do
+      Resolve.run(dir, p.file, p[:hunks] || [], all: p[:all], continue: p[:continue])
+    end
+  end
+
+  def run(%{verb: verb}), do: {:error, "git has no verb #{inspect(verb)}: diff, conflicts, resolve"}
   def run(p), do: run(Map.put(p, :verb, "diff"))
 
   @doc "What the CLI prints without `--json`: each file, then its functions as `+`, `-` and `~` lines."
