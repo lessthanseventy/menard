@@ -341,7 +341,7 @@ defmodule Menard.Run.Flaky do
 
     results =
       Enum.reduce_while(0..(runs - 1), {%{}, 0}, fn i, {acc, took} ->
-        if no_time_for_another?(run, took),
+        if no_time_for_another?(run.deadline, took, System.monotonic_time(:millisecond)),
           do: {:halt, {:deadline, acc, i}},
           else: hunt_round(run, files, neighbours, runs, i, acc, took)
       end)
@@ -355,10 +355,12 @@ defmodule Menard.Run.Flaky do
 
   # a round that will not fit what is left of the deadline is not started: the deadline would kill
   # it, and the rounds already counted would be lost with it
-  defp no_time_for_another?(%{deadline: at}, took) when is_integer(at),
-    do: took > 0 and at - System.monotonic_time(:millisecond) < took
+  @doc false
+  @spec no_time_for_another?(integer() | nil, non_neg_integer(), integer()) :: boolean()
+  def no_time_for_another?(deadline, took, now) when is_integer(deadline),
+    do: took > 0 and deadline - now < took
 
-  defp no_time_for_another?(_run, _took), do: false
+  def no_time_for_another?(nil, _took, _now), do: false
 
   defp hunt_round(run, files, neighbours, runs, i, acc, took) do
     started = System.monotonic_time(:millisecond)

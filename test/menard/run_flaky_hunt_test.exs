@@ -98,6 +98,14 @@ defmodule Menard.RunFlakyHuntTest do
     assert stopped == "stopped at the deadline after 2 of 6 runs, none failed"
   end
 
+  test "a round is not started when the longest so far no longer fits before the deadline" do
+    refute Flaky.no_time_for_another?(nil, 300, 1_000)
+    refute Flaky.no_time_for_another?(2_000, 0, 1_999)
+    refute Flaky.no_time_for_another?(2_000, 300, 1_700)
+    assert Flaky.no_time_for_another?(2_000, 300, 1_701)
+    assert Flaky.no_time_for_another?(2_000, 300, 2_500)
+  end
+
   test "a hunt the deadline stops in its first run says none finished", %{tmp_dir: dir} do
     assert %{ok: false, steady: 0, stopped: "stopped at the deadline after 0 of 6 runs, none failed"} =
              killed_at(dir, Flaky.seed(0))
