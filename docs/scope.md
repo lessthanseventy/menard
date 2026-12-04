@@ -104,7 +104,7 @@ Someone will ask. Nouns (`lib/mix/tasks/`) by release, and what moved:
 | 0.2.0 | 13 | `inspect`, `diagnostics` cut: bare wrappers |
 | 0.3.0 | 15 | `guard` (what any harness's hook calls), `version`: plumbing, not edits |
 | 0.4.0 | 15 | no new noun; `deps add\|upgrade` and `module replace` are new subverbs |
-| next | +1 | `git`: `diff` by function, `conflicts`, `resolve` |
+| next | +1 | `git`: `diff` by function, `conflicts`, `resolve`, `chain` |
 
 The `git` noun came from one session's loops over a stack of branches (#2963, rebasing #2806's):
 conflict hunks read by eye in marker text, each resolved by a hand-made `edit`, `--continue`, and the
