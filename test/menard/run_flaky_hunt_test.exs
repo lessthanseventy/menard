@@ -98,6 +98,40 @@ defmodule Menard.RunFlakyHuntTest do
     assert stopped == "stopped at the deadline after 2 of 6 runs, none failed"
   end
 
+  # a test fails, then the kill lands while another still runs: the formatter's snapshot lists the
+  # failure first and the running test after it
+  test "a hunt the deadline stops after a test failed does not count that round", %{tmp_dir: dir} do
+    project(dir)
+    marker = Path.join(dir, "failed.marker")
+
+    File.write!(Path.join(dir, "test/killed_test.exs"), """
+    defmodule FailsTest do
+      use ExUnit.Case, async: true
+      test "fails", do: (File.write!(#{inspect(marker)}, "x"); flunk("boom"))
+    end
+
+    defmodule KilledTest do
+      use ExUnit.Case, async: true
+
+      test "a" do
+        if ExUnit.configuration()[:seed] == #{Flaky.seed(1)} do
+          Enum.find(1..100, fn _ -> File.exists?(#{inspect(marker)}) or (Process.sleep(100) && false) end)
+          Process.sleep(2_500)
+          System.halt(124)
+        end
+      end
+    end
+    """)
+
+    reply =
+      Run.lean(Run.result(dir, "test", ["--flaky", "--runs", "6", "test/killed_test.exs"], timeout: 300_000))
+
+    assert %{ok: false, stopped: "stopped at the deadline after 1 of 6 runs, 1 test missed", results: [fails]} =
+             reply
+
+    assert %{name: "fails", runs: 1} = fails
+  end
+
   test "a round is not started when the longest so far no longer fits before the deadline" do
     refute Flaky.no_time_for_another?(nil, 300, 1_000)
     refute Flaky.no_time_for_another?(2_000, 0, 1_999)

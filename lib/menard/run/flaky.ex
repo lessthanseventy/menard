@@ -374,7 +374,11 @@ defmodule Menard.Run.Flaky do
 
     reply = once(run, plan, if(plan.order == "alone", do: files, else: neighbours))
 
-    case counted(reply, files, plan, acc) do
+    # a run the deadline killed is that, not a failure of its tests, wherever its timeout stands
+    # among the failures: the runs before it still count
+    result = if timed_out?(reply), do: :deadline, else: counted(reply, files, plan, acc)
+
+    case result do
       {:ok, acc} ->
         say(run, plan, runs, acc)
         {:cont, {acc, max(took, System.monotonic_time(:millisecond) - started)}}
@@ -413,9 +417,6 @@ defmodule Menard.Run.Flaky do
     load = if plan.load, do: Slot.load_count(max(System.schedulers_online() - 1, 1)), else: 0
     MixRunner.tested(run, args, held, load: load)
   end
-
-  # a run the deadline killed is that, not a failure of its tests: the runs before it still count
-  defp counted(%{failures: [%{kind: "timeout"} | _]}, _files, _plan, _acc), do: :deadline
 
   # a red run that ran no test (a file that does not compile) is that, not a flake
   defp counted(%{slowest: nil}, _files, _plan, _acc), do: :unrun
