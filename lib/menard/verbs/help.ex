@@ -24,6 +24,8 @@ defmodule Menard.Verbs.Help do
      ["menard find calls Shop.Cart.total 'lib/**/*.ex'", "menard find defs total/2 lib test"]},
     {"outline", "a file's modules and functions, with their heads and lines, in place of reading it",
      ["menard outline lib/shop/cart.ex"]},
+    {"git", "what changed between two revs, by function: added, removed and changed defs per file",
+     ["menard git diff main HEAD"]},
     {"clause", "one function or clause: read, replaced, moved with its docs; a module split",
      [
        "menard clause get lib/shop/cart.ex total/2",

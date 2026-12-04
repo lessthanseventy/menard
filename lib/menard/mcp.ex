@@ -43,6 +43,7 @@ if Code.ensure_loaded?(Anubis.Server) do
     component(Menard.MCP.Deps, name: "deps")
     component(Menard.MCP.Outline, name: "outline")
     component(Menard.MCP.Find, name: "find")
+    component(Menard.MCP.Git, name: "git")
     component(Menard.MCP.Run, name: "run")
     component(Menard.MCP.Hook, name: "hook")
 

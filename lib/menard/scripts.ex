@@ -25,7 +25,7 @@ defmodule Menard.Scripts do
 
   # a read's reply has nothing a filter hides that its writer did not choose to hide: only a write's
   # (its stages) and a run's (its failures) must be read whole
-  @read ~S"(?!(?:--\S+\s+)*(?:outline|find|\w+\s+(?:get|list|refs))\b)"
+  @read ~S"(?!(?:--\S+\s+)*(?:outline|find|\w+\s+(?:get|list|refs|diff))\b)"
 
   @filtered Regex.compile!(
               ~S"(?:^|[;&|(]\s*|\b(?:do|then|else)\s+|\bxargs(?:\s+-\S+)*\s+)" <>

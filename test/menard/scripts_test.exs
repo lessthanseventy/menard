@@ -363,6 +363,7 @@ defmodule Menard.ScriptsTest do
           "bin/menard clause get lib/a.ex go/1 | jq -r .code",
           "bin/menard module list lib/a.ex | wc -l",
           "bin/menard attr refs lib/a.ex rate | head",
+          "bin/menard git diff main HEAD | head",
           "ls lib/*.ex | xargs -n1 /p/bin/menard outline | grep defp | head -3",
           "if true; then bin/menard outline lib/a.ex | head; fi"
         ] do
