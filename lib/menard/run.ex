@@ -43,6 +43,8 @@ defmodule Menard.Run do
   on a lock no one lets go before the wait is ended (tests pass a shorter one); `zig build` and
   `zig test FILE` runs keep the 10 s. The calling process's `:menard_slot_env` (env pairs, see
   `Menard.Run.Slot.wrap/2`) is the pool's and the command's env for this run, in place of the VM's.
+  `last: true` keeps the run as the checkout's last (`Menard.Run.Last`): only a run its caller asked
+  for, never one a hook makes on its own, or it would displace the run a session is waiting on.
   """
   @spec result(String.t(), String.t(), [String.t()], keyword()) :: map()
   def result(dir, verb, args, opts) do
@@ -72,7 +74,9 @@ defmodule Menard.Run do
     }
 
     started = System.monotonic_time(:second)
-    reply = Last.guard(dir, verb, args, fn -> run(run, verb, args) end)
+
+    reply = kept(opts[:last], {dir, verb, args}, fn -> run(run, verb, args) end)
+
     Again.remember(dir, verb, args, reply)
     if run.progress, do: Progress.finish(run.progress, reply[:ok] == true)
     reply = if File.exists?(run.log), do: Map.put(reply, :log, run.log), else: reply
@@ -80,8 +84,7 @@ defmodule Menard.Run do
     reply =
       queued_said(Map.merge(reply, Map.merge(Slot.take(), Menard.take_strays()))) |> small_said(run, started)
 
-    Last.finish(dir, verb, args, reply)
-    reply
+    kept_reply(opts[:last], {dir, verb, args}, reply)
   end
 
   @doc """
@@ -544,4 +547,14 @@ defmodule Menard.Run do
 
   defp small_said(reply, %{slot: true}, _started), do: reply
   defp small_said(reply, _run, started), do: slow_said(reply, System.monotonic_time(:second) - started)
+
+  defp kept(true, {dir, verb, args}, fun), do: Last.guard(dir, verb, args, fun)
+  defp kept(_last, _call, fun), do: fun.()
+
+  defp kept_reply(true, {dir, verb, args}, reply) do
+    Last.finish(dir, verb, args, reply)
+    reply
+  end
+
+  defp kept_reply(_last, _call, reply), do: reply
 end

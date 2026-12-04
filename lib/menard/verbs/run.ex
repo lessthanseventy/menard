@@ -184,7 +184,7 @@ defmodule Menard.Verbs.Run do
     with {:ok, base} <- resolve(p[:dir] || ".", p),
          {:ok, dir, args} <- project(verb, p[:dir], base, p[:args] || []),
          {:ok, dir, said} <- at(dir, verb, p[:committed]) do
-      opts = if ms = p[:timeout], do: [timeout: ms], else: []
+      opts = if ms = p[:timeout], do: [last: true, timeout: ms], else: [last: true]
       opts = if id = p[:run_id], do: [run_id: id, ticket: Queue.ticket(dir)] ++ opts, else: opts
       timer = if p[:wait], do: nil, else: Queue.timer(dir)
 

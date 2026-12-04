@@ -56,10 +56,12 @@ defmodule Menard.RunLastTest do
     System.cmd("git", ["-C", dir, "add", "-A"])
     System.cmd("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "e2e"])
 
-    ran = Menard.Run.result(dir, "e2e", [])
-
+    assert Menard.Run.result(dir, "e2e", [], last: true)[:ok]
     assert %{"ok" => true, "of" => "e2e"} = last(dir)
-    assert ran[:ok]
+
+    # a run a hook makes on its own leaves the record alone
+    assert Menard.Run.result(dir, "e2e", ["--only", "x"], [])[:ok]
+    assert %{"of" => "e2e"} = last(dir)
   end
 
   test "a run that raises is closed with its error, not left running", %{tmp_dir: dir} do
@@ -78,7 +80,7 @@ defmodule Menard.RunLastTest do
 
   test "--wait on a run that goes on answers running when its time is up", %{tmp_dir: dir} do
     Last.start(dir, "check", [])
-    {:ok, out} = Run.run(%{verb: "last", dir: dir, args: [], wait: true, timeout: 300})
+    {:ok, out} = Run.run(%{verb: "last", dir: dir, args: [], wait: true, timeout: 1})
     assert %{running: true} = out
   end
 
