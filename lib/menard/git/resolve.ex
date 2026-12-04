@@ -1,6 +1,6 @@
 defmodule Menard.Git.Resolve do
   @moduledoc """
-  Resolves the conflicted hunks of one file of a rebase, merge or cherry-pick in progress. The file
+  Resolves the conflicted hunks of one file of a rebase, merge, cherry-pick, am or revert in progress. The file
   is built from the diff3 re-merge of its stages (`Menard.Git.Conflicts.merged/2`), each hunk
   replaced by its pick; a hunk with no pick keeps its markers. With no hunk left the file goes
   through `Menard.write/3` (parse check, format), is staged, and, when it was the last conflicted

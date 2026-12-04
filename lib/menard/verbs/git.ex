@@ -54,8 +54,8 @@ defmodule Menard.Verbs.Git do
       that does not parse (`unparsed: true`), answers its `hunks`: `start` in `a`, and the lines
       `removed` and `added`. A renamed file names its `from`.
 
-      `conflicts` (with `dir`): the rebase, merge or cherry-pick in progress as `op` (`none` when
-      nothing is), the `commit` it applies and a rebase's `step: [n, of]`. Each unmerged `file`
+      `conflicts` (with `dir`): the rebase, merge, cherry-pick, am or revert in progress as `op`
+      (`none` when nothing is), the `commit` it applies (an am has none) and a rebase's `step: [n, of]`. Each unmerged `file`
       answers its `hunks`: `n`, `line` of its first marker, the `ours`, `base` and `theirs` lines,
       and `in`, the function on the ours side (`in_theirs` when that differs). A delete/modify,
       add/add or binary file answers its `kind` and no hunks.
@@ -66,7 +66,7 @@ defmodule Menard.Verbs.Git do
       result that does not parse is refused, nothing written). A hunk not named keeps its markers and
       is `open`; picks of earlier calls on the file are kept, so hunks may be named over several
       calls. With none left the file is staged; once no file is left the project is compiled
-      (`compile: "skipped"` with no mix.exs) and, green, the rebase, merge or cherry-pick continues:
+      (`compile: "skipped"` with no mix.exs) and, green, the operation continues with its own verb:
       `done: true` with the new `head`, or the next stop's `conflicts`. Red, `compile` holds the
       failures and nothing continues. `continue: false` stops before compiling and continuing. On
       the CLI a hunk is `N=ours`, `N=theirs`, `N=both`, or a JSON object for `text`. An Elixir file
