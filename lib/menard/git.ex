@@ -6,6 +6,9 @@ defmodule Menard.Git do
   """
 
   @type change :: %{status: String.t(), path: String.t(), from: String.t() | nil}
+  @type commit :: %{sha: String.t(), subject: String.t(), patch_id: String.t() | nil}
+
+  @empty_tree "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 
   @doc """
   Runs `git ARGS` in `dir`: `{:ok, output}`, or `{:error, %{status, out}}` for a non-zero exit, with
@@ -49,6 +52,41 @@ defmodule Menard.Git do
     end
   end
 
+  @doc """
+  The commits of `range` (`BASE..TIP`), oldest first, merges left out. A commit's `patch_id` is
+  `git patch-id --stable` of its patch, equal across a rebase; it is nil for a commit with no
+  patch.
+  """
+  @spec commits(String.t(), String.t()) ::
+          {:ok, [commit()]} | {:error, %{status: integer(), out: String.t()}}
+  def commits(dir, range) do
+    with {:ok, log} <-
+           git(dir, ["log", "--reverse", "--no-merges", "--format=%H%x00%s", range, "--"]),
+         {:ok, ids} <- patch_ids(dir, range) do
+      {:ok,
+       for line <- String.split(log, "\n", trim: true) do
+         [sha, subject] = String.split(line, "\0", parts: 2)
+         %{sha: sha, subject: subject, patch_id: ids[sha]}
+       end}
+    end
+  end
+
+  @doc "The best common ancestor of revs `a` and `b`."
+  @spec merge_base(String.t(), String.t(), String.t()) ::
+          {:ok, String.t()} | {:error, %{status: integer(), out: String.t()}}
+  def merge_base(dir, a, b) do
+    with {:ok, out} <- git(dir, ["merge-base", a, b]), do: {:ok, String.trim(out)}
+  end
+
+  @doc "`sha`'s first parent, or the empty tree for a root commit, so it can be diffed against."
+  @spec parent(String.t(), String.t()) :: String.t()
+  def parent(dir, sha) do
+    case git(dir, ["rev-parse", "--verify", "-q", sha <> "^"]) do
+      {:ok, out} -> String.trim(out)
+      {:error, _} -> @empty_tree
+    end
+  end
+
   defp parse([], acc), do: Enum.reverse(acc)
 
   defp parse([<<kind, _::binary>>, from, path | rest], acc) when kind in [?R, ?C],
@@ -56,4 +94,25 @@ defmodule Menard.Git do
 
   defp parse([<<kind, _::binary>>, path | rest], acc),
     do: parse(rest, [%{status: <<kind>>, path: path, from: nil} | acc])
+
+  # sha => patch-id, one pass over the whole range
+  defp patch_ids(dir, range) do
+    script = ~s(git log -p --reverse --no-merges "$1" -- | git patch-id --stable)
+
+    case System.cmd("sh", ["-c", script, "sh", range],
+           cd: dir,
+           stderr_to_stdout: true,
+           env: [{"GIT_EDITOR", "true"}, {"LC_ALL", "C"}]
+         ) do
+      {out, 0} ->
+        {:ok,
+         for line <- String.split(out, "\n", trim: true), into: %{} do
+           [id, sha] = String.split(line, " ")
+           {sha, id}
+         end}
+
+      {out, status} ->
+        {:error, %{status: status, out: out}}
+    end
+  end
 end

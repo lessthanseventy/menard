@@ -28,6 +28,12 @@ defmodule Menard.Verbs.Git do
       name: "git",
       cli: %{shapes: [{"diff", [:a, :b]}], text: &__MODULE__.text/2},
       doc: """
+      `diff --range` (`a` the old and `b` the new version of a branch, each `BASE..TIP` or one rev,
+      read as `merge-base(rev, base)..rev` with `base` default `main`): the two versions compared
+      commit by commit. The counts `same`, `changed`, `dropped` and `added` lead; `commits` lists
+      each commit's `state`, `subject`, `sha`s, and for `changed` the `functions` (and `hunks` of
+      a file that does not parse) its two patches touch differently.
+
       `diff` (with `a` and `b`, two revs, and `dir` for another checkout): what changed between them
       by function. Each changed file answers its `status` and, for Elixir (`Module.name/arity`) and
       Zig (`pub fn name`), the `functions` `added`, `removed` and `changed`; any other file, or one
@@ -39,12 +45,26 @@ defmodule Menard.Verbs.Git do
         {:a, :string, []},
         {:b, :string, []},
         {:dir, :string, []},
+        {:range, :boolean, []},
+        {:base, :string, []},
         {:json, :boolean, []}
       ]
     }
   end
 
   @spec run(Menard.Verbs.params()) :: Menard.Verbs.result()
+  def run(%{verb: "diff", range: true} = p) do
+    with :ok <- need(p, [:a, :b], "git diff --range"),
+         :ok <- rev(p.a),
+         :ok <- rev(p.b),
+         :ok <- rev(p[:base] || "main"),
+         {:ok, dir} <- dir(p),
+         {:ok, old} <- side(dir, p.a, p[:base] || "main"),
+         {:ok, new} <- side(dir, p.b, p[:base] || "main") do
+      {:ok, range_reply(dir, old, new)}
+    end
+  end
+
   def run(%{verb: "diff"} = p) do
     with :ok <- need(p, [:a, :b], "git diff"),
          :ok <- rev(p.a),
@@ -61,6 +81,24 @@ defmodule Menard.Verbs.Git do
   @doc "What the CLI prints without `--json`: each file, then its functions as `+`, `-` and `~` lines."
   @spec text(map(), Menard.Verbs.params()) :: String.t()
   def text(%{files: files}, _params), do: files |> Enum.flat_map(&file_lines/1) |> Enum.join("\n")
+
+  def text(%{commits: commits} = reply, _params) do
+    counts = "same #{reply.same}, changed #{reply.changed}, dropped #{reply.dropped}, added #{reply.added}"
+    order = %{"dropped" => 0, "changed" => 1, "added" => 2, "same" => 3}
+
+    lines =
+      commits
+      |> Enum.sort_by(&order[&1.state])
+      |> Enum.reject(&(&1.state == "same"))
+      |> Enum.flat_map(fn c ->
+        ["#{c.state} #{String.slice(c[:old] || c.new, 0, 8)} #{c.subject}"] ++
+          Enum.map(c[:functions] || [], &"  ~ #{&1}") ++
+          Enum.map(c[:hunks] || [], &"  @ #{&1.path}")
+      end)
+
+    Enum.join([counts | lines], "\n")
+  end
+
   def text(reply, _params), do: Menard.encode(reply)
 
   defp file_lines(f) do
@@ -79,6 +117,103 @@ defmodule Menard.Verbs.Git do
     [head | if(f[:unparsed], do: ["  (does not parse)" | body], else: body)]
   end
 
+  defp side(dir, spec, base) do
+    range =
+      if String.contains?(spec, "..") do
+        {:ok, spec}
+      else
+        with {:ok, mb} <- git(Git.merge_base(dir, spec, base)), do: {:ok, mb <> ".." <> spec}
+      end
+
+    with {:ok, range} <- range, do: git(Git.commits(dir, range))
+  end
+
+  defp range_reply(dir, old, new) do
+    {pairs, old_left, new_left} = pair(old, new)
+
+    commits =
+      Enum.map(old_left, &%{state: "dropped", subject: &1.subject, old: &1.sha}) ++
+        Enum.map(pairs, &pair_entry(dir, &1)) ++
+        Enum.map(new_left, &%{state: "added", subject: &1.subject, new: &1.sha})
+
+    count = fn state -> Enum.count(commits, &(&1.state == state)) end
+
+    %{
+      same: count.("same"),
+      changed: count.("changed"),
+      dropped: count.("dropped"),
+      added: count.("added"),
+      commits: commits
+    }
+  end
+
+  # {[{old, new, :same | :changed}], old left over, new left over}: equal patch-ids first, then
+  # equal subjects, each taking the first still unpaired commit of the other side
+  defp pair(old, new) do
+    {same, old, new} = take_pairs(old, new, :same, & &1.patch_id)
+    {changed, old, new} = take_pairs(old, new, :changed, & &1.subject)
+    {same ++ changed, old, new}
+  end
+
+  defp take_pairs(old, new, kind, key) do
+    Enum.reduce(old, {[], [], new}, fn o, {pairs, left, new_left} ->
+      case match_index(new_left, key, o) do
+        nil -> {pairs, left ++ [o], new_left}
+        i -> {pairs ++ [{o, Enum.at(new_left, i), kind}], left, List.delete_at(new_left, i)}
+      end
+    end)
+  end
+
+  defp match_index(commits, key, o) do
+    case key.(o) do
+      nil -> nil
+      k -> Enum.find_index(commits, &(key.(&1) == k))
+    end
+  end
+
+  defp pair_entry(_dir, {o, n, :same}), do: %{state: "same", subject: n.subject, old: o.sha, new: n.sha}
+
+  defp pair_entry(dir, {o, n, :changed}) do
+    {old_fns, old_hunks} = touched(dir, o.sha)
+    {new_fns, new_hunks} = touched(dir, n.sha)
+
+    functions =
+      for k <- Enum.uniq(Map.keys(old_fns) ++ Map.keys(new_fns)),
+          old_fns[k] != new_fns[k],
+          do: k
+
+    hunks = for {path, h} <- new_hunks, old_hunks[path] != h, do: %{path: path}
+    hunks = hunks ++ for {path, _} <- old_hunks, not Map.has_key?(new_hunks, path), do: %{path: path}
+
+    entry = %{state: "changed", subject: n.subject, old: o.sha, new: n.sha, functions: Enum.sort(functions)}
+    if hunks == [], do: entry, else: Map.put(entry, :hunks, Enum.sort_by(hunks, & &1.path))
+  end
+
+  # what one commit's own patch touches: {"path Mod.fun/1" => text after, "path" => hunks of a
+  # file with no functions to name}
+  defp touched(dir, sha) do
+    parent = Git.parent(dir, sha)
+
+    case Git.changed_files(dir, parent, sha) do
+      {:ok, changes} ->
+        Enum.reduce(changes, {%{}, %{}}, &touch(dir, parent, sha, &1, &2))
+
+      {:error, _} ->
+        {%{}, %{}}
+    end
+  end
+
+  defp touch(dir, parent, sha, change, {fns, hunks}) do
+    case file_info(dir, parent, sha, change) do
+      {%{functions: f, path: path}, after_defs} ->
+        keys = f.added ++ f.removed ++ f.changed
+        {Enum.reduce(keys, fns, &Map.put(&2, "#{path} #{&1}", after_defs[&1])), hunks}
+
+      {%{hunks: h, path: path}, _} ->
+        {fns, Map.put(hunks, path, h)}
+    end
+  end
+
   defp rev("-" <> _ = rev), do: {:error, "#{inspect(rev)} is not a rev: it starts with a dash"}
   defp rev(_rev), do: :ok
 
@@ -88,7 +223,9 @@ defmodule Menard.Verbs.Git do
   defp git({:ok, _} = ok), do: ok
   defp git({:error, %{out: out}}), do: {:error, "git: " <> String.trim(out)}
 
-  defp file(dir, a, b, %{status: status, path: path, from: from}) do
+  defp file(dir, a, b, change), do: dir |> file_info(a, b, change) |> elem(0)
+
+  defp file_info(dir, a, b, %{status: status, path: path, from: from}) do
     before_path = from || path
     old = blob(dir, a, before_path)
     new = blob(dir, b, path)
@@ -97,10 +234,10 @@ defmodule Menard.Verbs.Git do
     base = if from, do: Map.put(base, :from, from), else: base
 
     case functions(path, old, new) do
-      {:ok, %{added: [], removed: [], changed: []}} -> Map.put(base, :hunks, hunks(old, new))
-      {:ok, fns} -> Map.put(base, :functions, fns)
-      :unparsed -> base |> Map.put(:unparsed, true) |> Map.put(:hunks, hunks(old, new))
-      :plain -> Map.put(base, :hunks, hunks(old, new))
+      {:ok, %{added: [], removed: [], changed: []}, _} -> {Map.put(base, :hunks, hunks(old, new)), %{}}
+      {:ok, fns, after_defs} -> {Map.put(base, :functions, fns), after_defs}
+      :unparsed -> {base |> Map.put(:unparsed, true) |> Map.put(:hunks, hunks(old, new)), %{}}
+      :plain -> {Map.put(base, :hunks, hunks(old, new)), %{}}
     end
   end
 
@@ -130,7 +267,7 @@ defmodule Menard.Verbs.Git do
          added: sorted(Map.keys(after_defs) -- Map.keys(before_defs)),
          removed: sorted(Map.keys(before_defs) -- Map.keys(after_defs)),
          changed: sorted(for {k, text} <- before_defs, after_defs[k] not in [nil, text], do: k)
-       }}
+       }, after_defs}
     else
       :error -> :unparsed
     end
