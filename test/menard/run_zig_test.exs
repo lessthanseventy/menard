@@ -5,6 +5,22 @@ defmodule Menard.RunZigTest do
 
   alias Menard.Run.Zig
 
+  # one `zig init` with its build runner compiled, copied into each test: a fresh project's first
+  # build compiles build.zig (~3 s of CPU). No test step has run in it, so no test's run is cached.
+  setup_all do
+    if System.find_executable("zig") do
+      dir = Path.join(System.tmp_dir!(), "menard-zigt-#{System.pid()}-#{System.unique_integer([:positive])}")
+      template = Path.join(dir, "native")
+      File.mkdir_p!(template)
+      on_exit(fn -> File.rm_rf!(dir) end)
+      {_, 0} = System.cmd("zig", ["init"], cd: template, stderr_to_stdout: true)
+      {_, 0} = System.cmd("zig", ["build", "--help"], cd: template, stderr_to_stdout: true)
+      %{zig_template: template}
+    else
+      :ok
+    end
+  end
+
   @failed """
   test
   +- run test 1 pass, 2 fail (3 total)
@@ -245,13 +261,13 @@ defmodule Menard.RunZigTest do
     # zig's first run on a cold global cache, as CI's always is, takes two minutes
     @describetag timeout: 600_000
 
-    setup do
+    setup %{zig_template: template} do
       # outside this repo, whose own mise `test` task a directory under it would answer with
       dir = Path.join(System.tmp_dir!(), "menard-zig-#{System.pid()}-#{System.unique_integer([:positive])}")
       zig = Path.join(dir, "native")
-      File.mkdir_p!(zig)
+      File.mkdir_p!(dir)
       on_exit(fn -> File.rm_rf!(dir) end)
-      {_, 0} = System.cmd("zig", ["init"], cd: zig, stderr_to_stdout: true)
+      {_, 0} = System.cmd("cp", ["-a", template, zig])
       %{dir: dir, zig: zig}
     end
 
