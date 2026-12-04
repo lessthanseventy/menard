@@ -83,6 +83,9 @@ defmodule Menard.HooksTest do
   test "a git rebase that succeeded, or a quoted one, gets no conflicts note", %{tmp_dir: dir} do
     assert after_shell(dir, "git rebase main", "Successfully rebased and updated refs/heads/x.\n") == :quiet
     assert after_shell(dir, "echo 'git rebase'", "CONFLICT (content): Merge conflict in a\n") == :quiet
+
+    assert after_shell(dir, "git merge-tree --write-tree a b", "CONFLICT (content): Merge conflict in a\n") ==
+             :quiet
   end
 
   @tag :tmp_dir

@@ -5,10 +5,9 @@
 - `run last` answers a checkout's last run again, from what menard kept: its reply while the tree is
   unchanged, `running` (`--wait` waits, up to the deadline) while it goes on, and `stale` once the
   tree changed. A session that did not start the run no longer reruns it to learn what it said.
-- A `git` noun for the work around a stack of branches: `diff` (by function, and between two versions
-  of a branch), `conflicts` (each conflicted hunk of a rebase, merge or cherry-pick with the function
-  it sits in), `resolve` (hunks by ours, theirs or both; writes, stages and continues) and `chain`
-  (a stack's branches rebased onto main, bottom first). When a Bash `git rebase`, `merge`,
+- A `git` noun for the work around a stack of branches: `diff` (what changed between two revs, by
+  function), `conflicts` (each conflicted hunk of a rebase, merge or cherry-pick with the function
+  it sits in) and `resolve` (hunks by ours, theirs or both; writes, stages and continues). When a Bash `git rebase`, `merge`,
   `cherry-pick`, `pull` or `am` stops on conflicts, the hook adds a note naming `git conflicts` and
   `git resolve`.
 - A `run` verb (`test`, `compile`, `build`), and any verb the session's server answers (`edit

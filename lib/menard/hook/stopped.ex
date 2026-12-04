@@ -25,7 +25,9 @@ defmodule Menard.Hook.Stopped do
   defp joins?(command) do
     command
     |> Fetched.stages()
-    |> Enum.any?(&(&1 =~ ~r/^git(?:\s+(?:-[Cc]\s+\S+|--\S+))*\s+(?:rebase|merge|cherry-pick|pull|am)\b/))
+    |> Enum.any?(
+      &(&1 =~ ~r/^git(?:\s+(?:-[Cc]\s+\S+|--\S+))*\s+(?:rebase|merge|cherry-pick|pull|am)(?=\s|$)/)
+    )
   end
 
   defp conflicted?(text), do: text =~ "CONFLICT (" or text =~ "could not apply"
