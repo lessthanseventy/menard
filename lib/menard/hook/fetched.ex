@@ -32,6 +32,18 @@ defmodule Menard.Hook.Fetched do
     end)
   end
 
+  @doc """
+  Each pipeline stage of `command` from its command word on, cut as `reject/3` cuts it: heredoc
+  bodies and quoted text set aside.
+  """
+  @spec stages(String.t()) :: [String.t()]
+  def stages(command) do
+    command
+    |> set_aside()
+    |> String.split(~r/&&|\|\||;|\n|\|/, trim: true)
+    |> Enum.map(&command_of/1)
+  end
+
   # A heredoc's body and a quoted string's separators are text, not commands
   defp set_aside(command) do
     command

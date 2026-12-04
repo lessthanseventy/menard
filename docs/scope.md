@@ -104,6 +104,13 @@ Someone will ask. Nouns (`lib/mix/tasks/`) by release, and what moved:
 | 0.2.0 | 13 | `inspect`, `diagnostics` cut: bare wrappers |
 | 0.3.0 | 15 | `guard` (what any harness's hook calls), `version`: plumbing, not edits |
 | 0.4.0 | 15 | no new noun; `deps add\|upgrade` and `module replace` are new subverbs |
+| next | +1 | `git`: `diff` by function, `conflicts`, `resolve`, `chain` |
+
+The `git` noun came from one session's loops over a stack of branches (#2963, rebasing #2806's):
+conflict hunks read by eye in marker text, each resolved by a hand-made `edit`, `--continue`, and the
+next conflict, then a diff read line by line to see which function a rebase had really changed. It
+answers each hunk with the function it sits in and resolves by number. The hook points at it when
+a `git rebase`, `merge`, `cherry-pick`, `pull` or `am` stops on conflicts: a note, never a refusal.
 
 `deps add` earned its place from the guard itself: `mix.exs` holds a `defmodule`, so a raw edit
 to the deps list is blocked, and something had to make that edit.

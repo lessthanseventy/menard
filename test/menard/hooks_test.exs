@@ -56,6 +56,35 @@ defmodule Menard.HooksTest do
     Menard.Hook.run(payload.("PostToolUse"), state_dir: dir)
   end
 
+  defp after_shell(dir, command, stdout) do
+    payload = %{
+      "hook_event_name" => "PostToolUse",
+      "tool_name" => "Bash",
+      "session_id" => "s#{:erlang.phash2(dir)}",
+      "tool_use_id" => "c",
+      "cwd" => dir,
+      "tool_input" => %{"command" => command},
+      "tool_response" => %{"stdout" => stdout}
+    }
+
+    Menard.Hook.run(payload, state_dir: dir)
+  end
+
+  @tag :tmp_dir
+  test "a git rebase that stopped on conflicts is told the verbs that resolve them", %{tmp_dir: dir} do
+    out = "CONFLICT (content): Merge conflict in lib/m.ex\nerror: could not apply abc123... mine\n"
+
+    assert {:context, note} = after_shell(dir, "cd x && git -C y rebase main", out)
+    assert note =~ "menard git conflicts"
+    assert note =~ "menard git resolve FILE N=ours|theirs|both"
+  end
+
+  @tag :tmp_dir
+  test "a git rebase that succeeded, or a quoted one, gets no conflicts note", %{tmp_dir: dir} do
+    assert after_shell(dir, "git rebase main", "Successfully rebased and updated refs/heads/x.\n") == :quiet
+    assert after_shell(dir, "echo 'git rebase'", "CONFLICT (content): Merge conflict in a\n") == :quiet
+  end
+
   @tag :tmp_dir
   test "a Monitor that waits on a run's files is refused: the result comes to the pane", %{tmp_dir: dir} do
     monitor = fn command ->

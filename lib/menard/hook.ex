@@ -27,6 +27,7 @@ defmodule Menard.Hook do
   alias Menard.Hook.Reads
   alias Menard.Hook.Report
   alias Menard.Hook.Session
+  alias Menard.Hook.Stopped
   alias Menard.Scripts
 
   @type answer ::
@@ -252,7 +253,16 @@ defmodule Menard.Hook do
     end
   end
 
-  defp tool(%{tool: "Bash"} = hook) do
+  defp tool(%{tool: "Bash"} = hook), do: hook |> written() |> Stopped.add(hook)
+
+  defp tool(hook) do
+    file = hook.response["filePath"] || hook.input["file_path"]
+    answer = Report.written(List.wrap(file), hook, fn files, _dir -> files end)
+    Reads.known(hook, List.wrap(file))
+    Guards.in_a_run(answer, hook)
+  end
+
+  defp written(hook) do
     mark = Session.mark(hook)
 
     if File.exists?(mark) do
@@ -269,13 +279,6 @@ defmodule Menard.Hook do
     else
       :quiet
     end
-  end
-
-  defp tool(hook) do
-    file = hook.response["filePath"] || hook.input["file_path"]
-    answer = Report.written(List.wrap(file), hook, fn files, _dir -> files end)
-    Reads.known(hook, List.wrap(file))
-    Guards.in_a_run(answer, hook)
   end
 
   # menard's bin/ on the session's PATH, through the env file the harness gives a SessionStart hook:
