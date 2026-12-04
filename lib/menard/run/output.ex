@@ -23,7 +23,7 @@ defmodule Menard.Run.Output do
     # an umbrella's apps each print a run, and each may hold a test file's errors
     suites = suites(held)
     compile = runs |> Enum.take(max(2, suites + 1)) |> Enum.join() |> diagnostics(dir)
-    failures = failures ++ compile
+    failures = failures ++ compile ++ stopped(out, failures)
     # every test filtered out is no green, whatever mix's exit: `ok, tests: 0` read as "it passes"
     # (up3-oban 03: a new test under a tag the test_helper excludes, and ~30 calls to find out why)
     none_ran? = tests == 0 and (excluded || 0) > 0
@@ -191,9 +191,19 @@ defmodule Menard.Run.Output do
   defp suites(_held), do: 1
 
   defp refusal(out) do
-    case Regex.run(~r/^menard: (.+ did not finish in \d+s, and was stopped)$/m, out) do
-      [_, stopped] -> [%{kind: "timeout", message: stopped}]
-      nil -> refused(out)
+    case stopped(out, []) do
+      [] -> refused(out)
+      timeout -> timeout
+    end
+  end
+
+  # the deadline's kill, whatever the run had failed before it: a half-finished run is no full one
+  defp stopped(out, failures) do
+    with nil <- Enum.find(failures, &(&1[:kind] == "timeout")),
+         [_, stopped] <- Regex.run(~r/^menard: (.+ did not finish in \d+s, and was stopped)$/m, out) do
+      [%{kind: "timeout", message: stopped}]
+    else
+      _ -> []
     end
   end
 

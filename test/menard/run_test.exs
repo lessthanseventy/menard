@@ -215,6 +215,18 @@ defmodule Menard.RunTest do
              Output.parse_test(out, 124).failures
   end
 
+  test "a run killed at its deadline after a test failed still reports the timeout" do
+    out = """
+      1) test a (T)
+         test/t_test.exs:3
+         Assertion with == failed
+
+    menard: mix test did not finish in 30s, and was stopped
+    """
+
+    assert Enum.any?(Output.parse_test(out, 124).failures, &(&1.kind == "timeout"))
+  end
+
   test "a warning mix prints with no place is not given the next diagnostic's" do
     out = """
     warning: Mix.Config is deprecated. Use Config instead
