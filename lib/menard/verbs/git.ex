@@ -58,7 +58,7 @@ defmodule Menard.Verbs.Git do
       add/add or binary file answers its `kind` and no hunks.
 
       `resolve` (with `file`, and `hunks`, each `{n, take}` where `take` is `ours`, `theirs`, `both`
-      or `text` with its `text`; or `all` for `ours` or `theirs` on every hunk not named): builds the
+      or `text` with its `text`; or `all` for `ours`, `theirs` or `both` on every hunk not named): builds the
       file from the re-merge with each hunk replaced by its pick and writes it as `write` does (a
       result that does not parse is refused, nothing written). A hunk not named keeps its markers and
       is `open`; picks of earlier calls on the file are kept, so hunks may be named over several
@@ -66,7 +66,11 @@ defmodule Menard.Verbs.Git do
       (`compile: "skipped"` with no mix.exs) and, green, the rebase, merge or cherry-pick continues:
       `done: true` with the new `head`, or the next stop's `conflicts`. Red, `compile` holds the
       failures and nothing continues. `continue: false` stops before compiling and continuing. On
-      the CLI a hunk is `N=ours`, `N=theirs`, `N=both`, or a JSON object for `text`.
+      the CLI a hunk is `N=ours`, `N=theirs`, `N=both`, or a JSON object for `text`. An Elixir file
+      with every hunk `both` is merged by function from base, ours and theirs: each side's changed
+      and added functions are kept (`merged_by: "function"`, naming the `ours` and `theirs` taken),
+      a function both changed is refused with its hunks named, and a file that will not split into
+      functions falls back to lines (`merged_by: "text"`, with `why`).
       """,
       fields: [
         {:verb, :enum, [values: ["diff", "conflicts", "resolve"]]},

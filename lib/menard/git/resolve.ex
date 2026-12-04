@@ -5,10 +5,14 @@ defmodule Menard.Git.Resolve do
   replaced by its pick; a hunk with no pick keeps its markers. With no hunk left the file goes
   through `Menard.write/3` (parse check, format), is staged, and, when it was the last conflicted
   file, the project is compiled and the operation continued.
+
+  An Elixir file with every hunk `both` is merged by function from its stages
+  (`Menard.Git.MergeByFunction`) instead of hunk by hunk.
   """
 
   alias Menard.Git
   alias Menard.Git.Conflicts
+  alias Menard.Git.MergeByFunction
 
   @takes ~w(ours theirs both)
   @continues %{"rebase" => "rebase", "merge" => "merge", "cherry_pick" => "cherry-pick"}
@@ -17,8 +21,8 @@ defmodule Menard.Git.Resolve do
 
   @doc """
   Resolves `file` in the checkout of `dir`. `entries` are the picks (`"1=ours"`, a JSON object
-  `{"n":1,"take":"text","text":"…"}`, or the same as a map); `opts[:all]` (`"ours"` or `"theirs"`)
-  takes that side for every hunk the entries do not name; `opts[:continue]` false stops before
+  `{"n":1,"take":"text","text":"…"}`, or the same as a map); `opts[:all]` (`"ours"`, `"theirs"` or
+  `"both"`) takes that for every hunk the entries do not name; `opts[:continue]` false stops before
   continuing. The reply says which hunks are `open`; when none are, the file is `staged`, and once
   no file is left, `compile` (or `skipped`) and then `done: true` with the new `head`, or the next
   stop's `conflicts`.
@@ -34,8 +38,10 @@ defmodule Menard.Git.Resolve do
          {:ok, items} <- failed(Conflicts.merged(top, path)),
          {:ok, memory} <- memory(top, path) do
       picks = picks |> then(&Map.merge(recalled(memory), &1)) |> with_all(all, hunks)
-      {text, open} = build(items, picks)
-      finish(top, path, state.op, text, open, picks, opts)
+
+      with {:ok, text, open, said} <- by_function(top, path, hunks, picks, items) do
+        finish(top, path, state.op, {text, open, said}, picks, opts)
+      end
     end
   end
 
@@ -74,7 +80,46 @@ defmodule Menard.Git.Resolve do
       hunk.ours ++ ["||||||| base"] ++ hunk.base ++ ["======="] ++ hunk.theirs ++ [">>>>>>> theirs"]
   end
 
-  defp finish(top, path, op, text, open, picks, opts) do
+  # A hunk is a text notion: a function both sides grew lands in one hunk as two halves of
+  # different functions, so `both` on every hunk of an Elixir file merges the whole file by unit.
+  defp by_function(top, path, hunks, picks, items) do
+    if Path.extname(path) in [".ex", ".exs"] and Enum.all?(hunks, &(picks[&1.n] == :both)) do
+      {:ok, {base, ours, theirs}} = Conflicts.stages(top, path)
+      merged(MergeByFunction.merge(base, ours, theirs), hunks, items, picks)
+    else
+      {text, open} = build(items, picks)
+      {:ok, text, open, %{}}
+    end
+  end
+
+  defp merged({:ok, m}, _hunks, _items, _picks),
+    do: {:ok, m.text, [], %{merged_by: "function", ours: m.ours, theirs: m.theirs}}
+
+  defp merged({:error, {:both_changed, names}}, hunks, _items, _picks) do
+    at = for h <- hunks, h.in in names or h[:in_theirs] in names, do: h.n
+
+    {:error,
+     "both sides changed #{Enum.join(names, ", ")}: resolve " <>
+       hunk_list(at) <> " with text, ours or theirs, and the rest with both"}
+  end
+
+  defp merged(:unparsed, _hunks, items, picks) do
+    {text, open} = build(items, picks)
+
+    {:ok, text, open,
+     %{
+       merged_by: "text",
+       why:
+         "not merged by function: a side does not parse, a function's clauses are apart, " <>
+           "or theirs changed lines outside every function"
+     }}
+  end
+
+  defp hunk_list([]), do: "their hunks"
+  defp hunk_list([n]), do: "hunk #{n}"
+  defp hunk_list(ns), do: "hunks " <> Enum.join(ns, ", ")
+
+  defp finish(top, path, op, {text, open, said}, picks, opts) do
     abs = Path.join(top, path)
     resolved = picks |> Map.keys() |> Enum.sort()
     {:ok, memory} = memory(top, path)
@@ -83,7 +128,10 @@ defmodule Menard.Git.Resolve do
       with {:ok, write} <- Menard.write(abs, text, did: "resolve #{path}"),
            {:ok, _} <- failed(Git.git(top, ["add", "--", path])) do
         File.rm(elem(memory, 0))
-        reply = %{file: path, resolved: resolved, open: [], staged: true, stages: write.stages}
+
+        reply =
+          Map.merge(%{file: path, resolved: resolved, open: [], staged: true, stages: write.stages}, said)
+
         continue(top, op, reply, opts[:continue])
       end
     else
@@ -176,8 +224,8 @@ defmodule Menard.Git.Resolve do
     do: Enum.reduce(hunks, picks, fn %{n: n}, acc -> Map.put_new(acc, n, all) end)
 
   defp all(nil), do: {:ok, nil}
-  defp all(side) when side in ["ours", "theirs"], do: {:ok, String.to_existing_atom(side)}
-  defp all(other), do: {:error, "--all takes ours or theirs, got #{inspect(other)}"}
+  defp all(side) when side in @takes, do: {:ok, String.to_existing_atom(side)}
+  defp all(other), do: {:error, "--all takes ours, theirs or both, got #{inspect(other)}"}
 
   defp known(picks, hunks) do
     have = Enum.map(hunks, & &1.n)

@@ -211,4 +211,51 @@ defmodule Menard.GitResolveTest do
     assert File.read!(Path.join(repo, "f.txt")) == "a1\na2\nb\nc\nd3\n"
     assert GitRepo.git!(repo, ["status", "--porcelain"]) == ""
   end
+
+  # a mix project where `main` and `side` each change `Shop.Cart` after `total/1`
+  defp mix_grown(dir, ours, theirs) do
+    repo = GitRepo.new(dir)
+    Host.mix_project(repo, :shop)
+    cart = fn rest -> "defmodule Shop.Cart do\n  def total(cart), do: cart\n#{rest}end\n" end
+    mix = File.read!(Path.join(repo, "mix.exs"))
+    GitRepo.commit(repo, %{"mix.exs" => mix, "lib/cart.ex" => cart.("")}, "base")
+    GitRepo.branch(repo, "side")
+    GitRepo.commit(repo, %{"lib/cart.ex" => cart.(ours)}, "ours change")
+    GitRepo.checkout(repo, "side")
+    GitRepo.commit(repo, %{"lib/cart.ex" => cart.(theirs)}, "theirs change")
+    assert {:error, _} = GitRepo.try_git(repo, ["rebase", "main"])
+    repo
+  end
+
+  @tag timeout: 150_000
+  test "--all both on an Elixir file keeps each side's new function, compiles and continues", %{tmp_dir: dir} do
+    repo = mix_grown(dir, "\n  @doc \"a\"\n  def a(c), do: c\n", "\n  @doc \"b\"\n  def b(c), do: c\n")
+
+    assert {:ok, reply} = resolve(repo, "lib/cart.ex", [], %{all: "both"})
+
+    assert %{merged_by: "function", ours: ["Shop.Cart.a/1"], theirs: ["Shop.Cart.b/1"]} = reply
+    assert %{compile: %{ok: true}, continued: true, done: true} = reply
+
+    assert File.read!(Path.join(repo, "lib/cart.ex")) == """
+           defmodule Shop.Cart do
+             def total(cart), do: cart
+
+             @doc "a"
+             def a(c), do: c
+
+             @doc "b"
+             def b(c), do: c
+           end
+           """
+  end
+
+  test "both on an Elixir file where both sides wrote one function is refused with its hunk",
+       %{tmp_dir: dir} do
+    repo = stopped(dir)
+    before = File.read!(Path.join(repo, "lib/cart.ex"))
+
+    assert {:error, message} = resolve(repo, "lib/cart.ex", ["1=both", "2=both"])
+    assert message =~ "both sides changed Shop.Cart.total/1, Shop.Cart.same/1: resolve hunks 1, 2"
+    assert File.read!(Path.join(repo, "lib/cart.ex")) == before
+  end
 end
