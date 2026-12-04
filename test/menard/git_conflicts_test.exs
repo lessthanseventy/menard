@@ -141,6 +141,30 @@ defmodule Menard.GitConflictsTest do
   end
 
   @tag :tmp_dir
+  test "an am stopped on a conflict answers am, not rebase", %{tmp_dir: dir} do
+    repo = elixir_conflict(dir)
+    patches = GitRepo.git!(repo, ["format-patch", "-1", "side", "-o", Path.join(dir, "patches")])
+    assert {:error, _} = GitRepo.try_git(repo, ["am", "--3way", Path.expand(patches, repo)])
+
+    assert {:ok, %{op: "am", files: [%{hunks: [%{in: "Shop.Cart.total/1"}]}]} = reply} = conflicts(repo)
+    refute Map.has_key?(reply, :commit)
+  end
+
+  @tag :tmp_dir
+  test "a revert stopped on a conflict answers its hunks", %{tmp_dir: dir} do
+    repo = GitRepo.new(dir)
+    GitRepo.commit(repo, %{"lib/cart.ex" => @base}, "base")
+
+    first =
+      GitRepo.commit(repo, %{"lib/cart.ex" => String.replace(@base, "sum(cart)", "sum(cart) + 1")}, "first")
+
+    GitRepo.commit(repo, %{"lib/cart.ex" => String.replace(@base, "sum(cart)", "sum(cart) + 2")}, "second")
+    assert {:error, _} = GitRepo.try_git(repo, ["revert", "--no-edit", first])
+
+    assert {:ok, %{op: "revert", commit: %{subject: "first"}, files: [%{hunks: [_]}]}} = conflicts(repo)
+  end
+
+  @tag :tmp_dir
   test "a delete/modify conflict answers its kind and no hunks", %{tmp_dir: dir} do
     repo = GitRepo.new(dir)
     GitRepo.commit(repo, %{"a.txt" => "one\n"}, "base")

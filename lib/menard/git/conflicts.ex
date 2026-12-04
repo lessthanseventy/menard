@@ -1,6 +1,6 @@
 defmodule Menard.Git.Conflicts do
   @moduledoc """
-  The conflicts of a rebase, merge or cherry-pick in progress, as data. What is in progress comes
+  The conflicts of a rebase, merge, cherry-pick, am or revert in progress, as data. What is in progress comes
   from the checkout's own git dir (so a linked worktree reads its own); the hunks of a file come
   from re-merging its three index stages with `git merge-file --diff3`, never from the markers in
   the working file, which the user's `merge.conflictStyle` changes.
@@ -11,11 +11,16 @@ defmodule Menard.Git.Conflicts do
   alias Menard.ZigOutline
 
   @kinds %{[1, 3] => "deleted_by_us", [1, 2] => "deleted_by_them", [2, 3] => "both_added"}
-  @heads %{"rebase" => "REBASE_HEAD", "merge" => "MERGE_HEAD", "cherry_pick" => "CHERRY_PICK_HEAD"}
+  @heads %{
+    "rebase" => "REBASE_HEAD",
+    "merge" => "MERGE_HEAD",
+    "cherry_pick" => "CHERRY_PICK_HEAD",
+    "revert" => "REVERT_HEAD"
+  }
 
   @doc """
-  What is in progress in `dir` and each unmerged file: `op` (`rebase`, `merge`, `cherry_pick` or
-  `none`), the `commit` being applied, a rebase's `step: [n, of]`, and `files`. A file with all
+  What is in progress in `dir` and each unmerged file: `op` (`rebase`, `merge`, `cherry_pick`, `am`,
+  `revert` or `none`), the `commit` being applied (an am has none), a rebase's `step: [n, of]`, and `files`. A file with all
   three stages answers its `hunks` (`n`, `line` of its first marker in the working file, `ours`,
   `base`, `theirs`, and `in`, the function on the ours side, with `in_theirs` when that differs);
   a delete/modify or add/add file answers its `kind` instead, and so does a binary one.
@@ -78,11 +83,15 @@ defmodule Menard.Git.Conflicts do
     with {:ok, rebase_merge} <- git_path(dir, "rebase-merge"),
          {:ok, rebase_apply} <- git_path(dir, "rebase-apply"),
          {:ok, merge_head} <- git_path(dir, "MERGE_HEAD"),
-         {:ok, pick_head} <- git_path(dir, "CHERRY_PICK_HEAD") do
+         {:ok, pick_head} <- git_path(dir, "CHERRY_PICK_HEAD"),
+         {:ok, revert_head} <- git_path(dir, "REVERT_HEAD") do
       cond do
-        File.dir?(rebase_merge) or File.dir?(rebase_apply) -> {:ok, "rebase"}
+        File.dir?(rebase_merge) -> {:ok, "rebase"}
+        File.exists?(Path.join(rebase_apply, "applying")) -> {:ok, "am"}
+        File.dir?(rebase_apply) -> {:ok, "rebase"}
         File.exists?(merge_head) -> {:ok, "merge"}
         File.exists?(pick_head) -> {:ok, "cherry_pick"}
+        File.exists?(revert_head) -> {:ok, "revert"}
         true -> {:ok, "none"}
       end
     end
@@ -94,7 +103,8 @@ defmodule Menard.Git.Conflicts do
   end
 
   defp put_commit(reply, dir, op) do
-    with {:ok, sha} <- Git.git(dir, ["rev-parse", "--verify", "-q", Map.fetch!(@heads, op)]),
+    with head when is_binary(head) <- @heads[op],
+         {:ok, sha} <- Git.git(dir, ["rev-parse", "--verify", "-q", head]),
          sha = String.trim(sha),
          {:ok, subject} <- Git.git(dir, ["log", "-1", "--format=%s", sha]) do
       Map.put(reply, :commit, %{sha: sha, subject: String.trim(subject)})

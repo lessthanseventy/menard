@@ -195,6 +195,23 @@ defmodule Menard.GitResolveTest do
     assert File.read!(Path.join(repo, "f.txt")) == "two\nb\nc\n"
   end
 
+  test "an am and a revert stopped on a conflict continue with their own verb", %{tmp_dir: dir} do
+    repo = stopped(dir)
+    GitRepo.git!(repo, ["rebase", "--abort"])
+    GitRepo.checkout(repo, "main")
+    patches = GitRepo.git!(repo, ["format-patch", "-1", "side", "-o", Path.join(dir, "patches")])
+    assert {:error, _} = GitRepo.try_git(repo, ["am", "--3way", Path.expand(patches, repo)])
+
+    assert {:ok, %{open: [], done: true}} = resolve(repo, "lib/cart.ex", ["1=ours", "2=theirs"])
+    assert GitRepo.git!(repo, ["status", "--porcelain"]) == ""
+    assert GitRepo.git!(repo, ["log", "-1", "--format=%s"]) == "theirs change"
+
+    first = GitRepo.git!(repo, ["rev-parse", "HEAD~1"])
+    assert {:error, _} = GitRepo.try_git(repo, ["revert", "--no-edit", first])
+    assert {:ok, %{open: [], done: true}} = resolve(repo, "lib/cart.ex", ["1=ours"])
+    assert GitRepo.git!(repo, ["log", "-1", "--format=%s"]) =~ "Revert"
+  end
+
   test "both and given text, and a merge continues", %{tmp_dir: dir} do
     repo = GitRepo.new(dir)
     GitRepo.commit(repo, %{"f.txt" => "a\nb\nc\nd\n"}, "base")

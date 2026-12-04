@@ -16,7 +16,13 @@ defmodule Menard.Git.Resolve do
   alias Menard.Git.MergeByFunction
 
   @takes ~w(ours theirs both)
-  @continues %{"rebase" => "rebase", "merge" => "merge", "cherry_pick" => "cherry-pick"}
+  @continues %{
+    "rebase" => "rebase",
+    "merge" => "merge",
+    "cherry_pick" => "cherry-pick",
+    "am" => "am",
+    "revert" => "revert"
+  }
 
   @type take :: :ours | :theirs | :both | {:text, String.t()}
 
