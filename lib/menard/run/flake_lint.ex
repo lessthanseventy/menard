@@ -165,7 +165,7 @@ defmodule Menard.Run.FlakeLint do
   defp hits(line, rules, async?) do
     for rule <- rules,
         hit?(rule, line, async?),
-        do: "#{elem(rule, 1)}: #{elem(rule, 2)} (Flake)"
+        do: "#{elem(rule, 1)}: #{elem(rule, 2)} (Flake) `#{String.trim(line)}`"
   end
 
   defp hit?({re, _, _}, line, _), do: line =~ re

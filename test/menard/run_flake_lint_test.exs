@@ -18,6 +18,7 @@ defmodule Menard.RunFlakeLintTest do
     assert lines(found) == [2, 3]
     assert [%{kind: "flake", message: msg} | _] = found
     assert msg =~ "sleeps in a test: wait on the event"
+    assert msg =~ "`" <> "Process" <> ".sleep(100)`"
   end
 
   test "a wall-clock read compared for equality, not for a range" do
