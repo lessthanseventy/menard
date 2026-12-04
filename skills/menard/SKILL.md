@@ -71,6 +71,7 @@ as `test "its name"`, or `FILE.zig:LINE`) reads one. Then match the SHAPE of the
 | a rebase, merge, cherry-pick, am or revert stopped on conflicts | `git {verb: "conflicts"}` lists each hunk with its function; `git {verb: "resolve", file, hunks: [{n, take: "ours" \| "theirs" \| "both"}], all?: "ours" \| "theirs" \| "both"}` resolves, stages and continues; `continue: false` stops before |
 | a stack's branches onto main | `git {verb: "chain", branches: [bottom, …, top], onto?}`: each rebased onto the one below, bottom first; refused on a dirty worktree. A stop on conflicts is resolved with `git resolve`, then `git {verb: "chain", continue: true}`; `abort: true` puts every branch back |
 | what changed between two revs, by function | `git {verb: "diff", a, b}` |
+| two versions of a branch (before and after a rebase), commit by commit | `git {verb: "diff", a, b, range: true, base?}`: names the dropped, added and changed commits and the functions they touch |
 | a whole new file | `write {file, code}` |
 
 **`head` is an address: the clause's CURRENT head, copied from `outline`** (`head:
