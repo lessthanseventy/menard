@@ -64,8 +64,8 @@ defmodule Menard.Git do
            git(dir, ["log", "--reverse", "--no-merges", "--format=%H%x00%s", range, "--"]),
          {:ok, ids} <- patch_ids(dir, range) do
       {:ok,
-       for line <- String.split(log, "\n", trim: true) do
-         [sha, subject] = String.split(line, "\0", parts: 2)
+       for line <- String.split(log, "\n", trim: true),
+           [sha, subject] <- [String.split(line, "\0", parts: 2)] do
          %{sha: sha, subject: subject, patch_id: ids[sha]}
        end}
     end
@@ -106,8 +106,9 @@ defmodule Menard.Git do
          ) do
       {out, 0} ->
         {:ok,
-         for line <- String.split(out, "\n", trim: true), into: %{} do
-           [id, sha] = String.split(line, " ")
+         for line <- String.split(out, "\n", trim: true),
+             [id, sha] <- [String.split(line, " ")],
+             into: %{} do
            {sha, id}
          end}
 

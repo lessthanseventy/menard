@@ -32,7 +32,8 @@ defmodule Menard.Verbs.Git do
       read as `merge-base(rev, base)..rev` with `base` default `main`): the two versions compared
       commit by commit. The counts `same`, `changed`, `dropped` and `added` lead; `commits` lists
       each commit's `state`, `subject`, `sha`s, and for `changed` the `functions` (and `hunks` of
-      a file that does not parse) its two patches touch differently.
+      a file that does not parse) its two patches touch differently. `commits` is not in branch
+      order: `dropped` first, then `same`, `changed` and `added`, each oldest first.
 
       `diff` (with `a` and `b`, two revs, and `dir` for another checkout): what changed between them
       by function. Each changed file answers its `status` and, for Elixir (`Module.name/arity`) and
@@ -179,7 +180,7 @@ defmodule Menard.Verbs.Git do
 
     functions =
       for k <- Enum.uniq(Map.keys(old_fns) ++ Map.keys(new_fns)),
-          old_fns[k] != new_fns[k],
+          Map.fetch(old_fns, k) != Map.fetch(new_fns, k),
           do: k
 
     hunks = for {path, h} <- new_hunks, old_hunks[path] != h, do: %{path: path}

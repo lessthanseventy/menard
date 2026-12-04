@@ -63,6 +63,23 @@ defmodule Menard.GitRangeTest do
   end
 
   @tag :tmp_dir
+  test "a def only one version of a commit deletes is named", %{tmp_dir: dir} do
+    repo = GitRepo.new(dir)
+    both = mod("  def a(x), do: x\n  def b(x), do: x\n")
+    GitRepo.commit(repo, %{"lib/a.ex" => both}, "root")
+    GitRepo.branch(repo, "old")
+    GitRepo.checkout(repo, "old")
+    GitRepo.commit(repo, %{"lib/a.ex" => mod("  def a(x), do: x\n")}, "trim")
+    GitRepo.checkout(repo, "main")
+    GitRepo.branch(repo, "new")
+    GitRepo.checkout(repo, "new")
+    GitRepo.commit(repo, %{"lib/a.ex" => mod("  def a(x), do: x + 1\n  def b(x), do: x\n")}, "trim")
+
+    assert {:ok, %{changed: 1, commits: [c]}} = range(repo, "old", "new")
+    assert c.functions == ["lib/a.ex Shop.Cart.a/1", "lib/a.ex Shop.Cart.b/1"]
+  end
+
+  @tag :tmp_dir
   test "a commit only the new side has is added", %{tmp_dir: dir} do
     {repo, old, new, _} = rebased(dir)
     GitRepo.commit(repo, %{"lib/d.ex" => mod("  def d(x), do: x\n")}, "add d")
