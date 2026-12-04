@@ -68,11 +68,19 @@ defmodule Menard.Verbs.Run do
       process is gone and it never said it ended), `done`, `failed`, `last`, `elapsed_s`, `quiet_s`
       since a unit last finished, `running_unit` (the open mix task) with `running_for_s`, and the
       `tests` and `tests_failed` so far.
-      `wait: true` (`--wait`) runs them here and answers when done, as does any run outside a
-      ticket's worktree. Any other run from the shell in a ticket's worktree (`test`, `compile`,
-      `build`) answers as it ends, or, still running after 100 seconds (the shell tool gives up at
-      120), `{queued, run, result, notify}` and goes on detached: babylon types the result into
-      your pane, so end your turn; `result` is the file the answer lands in.
+      No run is killed for taking long. Every run, by MCP or from the shell, in a ticket's worktree
+      or outside one, answers as it ends, or, still running after 100 seconds (the shell tool gives
+      up at 120), `{queued, run, log, result, notify}` and goes on detached; `result` is the file the
+      answer lands in, `log` what it has said so far. In a ticket's worktree babylon types the result
+      into your pane, so end your turn; elsewhere read `result` when it is time. A detached run is
+      stopped only when it stalls: no unit finished and no test counted for 10 minutes (a wait for a
+      job slot is not quiet). The failure `{kind: "timeout"}` names the unit and the test it was
+      in, the test files it never reached, and says to run fewer files. `wait: true` (`--wait`) keeps
+      the run here and answers when done, within the tool's own limit.
+
+      In a babylon ticket's worktree a `test` of the whole suite (no files, or directories holding
+      more than half the test files) is refused: the gate runs the whole suite; name the files you
+      changed.
 
       `last` answers this checkout's last run again, from what menard kept, so a session that did not
       start it (a handoff, a new shell) never reruns it to learn what it said: its own reply, plus `of`
@@ -183,8 +191,10 @@ defmodule Menard.Verbs.Run do
   def run(%{verb: verb} = p) when verb in @verbs do
     with {:ok, base} <- resolve(p[:dir] || ".", p),
          {:ok, dir, args} <- project(verb, p[:dir], base, p[:args] || []),
+         :ok <- partial_suite(verb, dir, args, p[:committed]),
          {:ok, dir, said} <- at(dir, verb, p[:committed]) do
       opts = if ms = p[:timeout], do: [last: true, timeout: ms], else: [last: true]
+      opts = if s = p[:stall_s], do: [stall_s: s] ++ opts, else: opts
       opts = if id = p[:run_id], do: [run_id: id, ticket: Queue.ticket(dir)] ++ opts, else: opts
       timer = if p[:wait], do: nil, else: Queue.timer(dir)
 
@@ -290,6 +300,34 @@ defmodule Menard.Verbs.Run do
     else
       _ -> nil
     end
+  end
+
+  # in a babylon worktree the whole suite is the gate's: a `test` names the files it changed
+  defp partial_suite("test", dir, args, committed) when committed != true do
+    with true <- File.regular?(Path.join(dir, "mix.exs")),
+         true <- Queue.worktree_ticket(dir) != nil,
+         false <- Enum.any?(args, &(&1 in ["--failed", "--flaky", "--changed"])),
+         true <- whole_suite?(dir, args) do
+      {:error,
+       "the gate runs the whole suite; name the files you changed (a directory holding more than half the test files is the whole suite)"}
+    else
+      _ -> :ok
+    end
+  end
+
+  defp partial_suite(_verb, _dir, _args, _committed), do: :ok
+
+  defp whole_suite?(dir, args) do
+    named = for arg <- args, path = Path.expand(bare(arg), dir), File.exists?(path), uniq: true, do: path
+    total = dir |> Path.join("test/**/*_test.exs") |> Path.wildcard() |> length()
+
+    named == [] or
+      (total > 0 and
+         named |> Enum.flat_map(&test_files/1) |> Enum.uniq() |> length() |> Kernel.*(2) |> Kernel.>(total))
+  end
+
+  defp test_files(path) do
+    if File.dir?(path), do: Path.wildcard(Path.join(path, "**/*_test.exs")), else: [path]
   end
 
   defp bare(path), do: Regex.replace(~r/(:\d+)+$/, path, "")

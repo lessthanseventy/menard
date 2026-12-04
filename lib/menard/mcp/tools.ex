@@ -3,6 +3,7 @@ if Code.ensure_loaded?(Anubis.Server) do
   defmodule Menard.MCP.Reply do
     @moduledoc false
     alias Anubis.Server.Response
+    alias Menard.Run.Queue
     alias Menard.Verbs
 
     require Logger
@@ -33,8 +34,21 @@ if Code.ensure_loaded?(Anubis.Server) do
     file that could not be formatted blocks, which is how its reason reaches the agent.
     """
     @spec call(module(), map(), Anubis.Server.Frame.t(), pos_integer()) :: reply()
-    def call(Verbs.Run = verbs, params, frame, ms),
-      do: answer(frame, verbs.run(params |> params() |> Map.put(:timeout, ms - 20_000)))
+    def call(Verbs.Run = verbs, params, frame, ms) do
+      params = params(params)
+
+      if params[:wait] == true or params[:verb] in ["status", "last", "cancel"] do
+        answer(frame, verbs.run(Map.put(params, :timeout, ms - 20_000)))
+      else
+        # past `Queue.early/0` the caller is answered `queued` and the run goes on, stopped only if it stalls
+        dir = with {:ok, dir} <- Verbs.resolve(params[:dir] || ".", params), do: dir
+
+        answer(
+          frame,
+          Queue.within(if(is_binary(dir), do: dir, else: "."), fn -> verbs.run(params) end)
+        )
+      end
+    end
 
     def call(Verbs.Hook = verbs, params, frame, _ms) do
       # this server outlives the call: what can wait (credo) answers with the session's next one

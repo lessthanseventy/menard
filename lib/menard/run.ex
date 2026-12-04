@@ -51,7 +51,9 @@ defmodule Menard.Run do
     # the run's context, handed to every mix it makes: its deadline, and its one log (the MCP server
     # lives across calls, and each call's output is its own)
     log = log_path(dir, [verb | args])
-    opts = Keyword.merge(opts, dir: dir, what: Enum.join([verb | args], " "))
+    # a handed-over run's caller is told where to read it (`Menard.Run.Queue.handed_reply/2`)
+    Process.put(:menard_run_log, log)
+    opts = Keyword.merge(opts, dir: dir, what: Enum.join([verb | args], " "), stall_s: stall_s(opts))
 
     run = %{
       dir: dir,
@@ -60,29 +62,27 @@ defmodule Menard.Run do
       stuck_ms: opts[:stuck_ms],
       slot_env: Process.get(:menard_slot_env, []),
       deadline: if(ms = opts[:timeout], do: System.monotonic_time(:millisecond) + ms),
-      progress:
-        cond do
-          verb in @reporting or (verb == "test" and Flaky.flaky?(args)) ->
-            Progress.start(opts |> Keyword.put(:fail_fast, "--fail-fast" in args) |> Keyword.put(:log, log))
-
-          verb == "compile" ->
-            Progress.start(opts |> Keyword.put(:phases, true) |> Keyword.put(:log, log))
-
-          true ->
-            nil
-        end
+      progress: progress(verb, args, Keyword.put(opts, :log, log))
     }
 
     started = System.monotonic_time(:second)
 
-    kept(opts[:last], {dir, verb, args}, fn ->
-      reply = run(run, verb, args)
-      Again.remember(dir, verb, args, reply)
-      if run.progress, do: Progress.finish(run.progress, reply[:ok] == true)
-      reply = if File.exists?(run.log), do: Map.put(reply, :log, run.log), else: reply
+    reply =
+      kept(opts[:last], {dir, verb, args}, fn ->
+        reply = run(run, verb, args)
+        stalled = run.progress && Progress.stalled(run.progress)
+        reply = reply |> stopped_for(stalled, args) |> advised(args)
+        Again.remember(dir, verb, args, reply)
+        if run.progress, do: Progress.finish(run.progress, reply[:ok] == true)
+        reply = if File.exists?(run.log), do: Map.put(reply, :log, run.log), else: reply
 
-      queued_said(Map.merge(reply, Map.merge(Slot.take(), Menard.take_strays()))) |> small_said(run, started)
-    end)
+        queued_said(Map.merge(reply, Map.merge(Slot.take(), Menard.take_strays())))
+        |> small_said(run, started)
+      end)
+
+    # nothing is left in the caller's dictionary
+    Process.delete(:menard_run_log)
+    reply
   end
 
   @doc """
@@ -548,4 +548,74 @@ defmodule Menard.Run do
 
   defp kept(true, {dir, verb, args}, fun), do: Last.guard(dir, verb, args, fun)
   defp kept(_last, _call, fun), do: fun.()
+
+  # a run is stopped when it stalls, not for taking long: 10 minutes with no unit finished and no
+  # test counted (`MENARD_STALL_S` shortens it for a test's stub)
+  defp stall_s(opts) do
+    opts[:stall_s] || String.to_integer(System.get_env("MENARD_STALL_S") || "600")
+  end
+
+  defp progress(verb, args, opts) do
+    cond do
+      verb in @reporting or (verb == "test" and Flaky.flaky?(args)) ->
+        Progress.start(Keyword.put(opts, :fail_fast, "--fail-fast" in args))
+
+      verb == "compile" ->
+        Progress.start(Keyword.put(opts, :phases, true))
+
+      verb == "test" ->
+        Progress.start(Keyword.put(opts, :always_test, true))
+
+      true ->
+        nil
+    end
+  end
+
+  defp stopped_for(reply, nil, _args), do: reply
+
+  defp stopped_for(reply, %{quiet_s: quiet, unit: unit, tests: tests}, _args) do
+    in_flight = for %{kind: "timeout", name: name} <- reply[:failures] || [], do: name
+
+    where =
+      cond do
+        in_flight != [] -> "; in test #{Enum.join(in_flight, ", ")}"
+        reply[:order] not in [nil, []] -> "; the last test to finish was #{List.last(reply.order)}"
+        true -> ""
+      end
+
+    message =
+      "stalled: no unit finished and no test counted for #{quiet}s; stopped in " <>
+        "#{unit || "its first unit"} after #{tests} tests#{where}"
+
+    reply
+    |> Map.put(:ok, false)
+    |> Map.update(:failures, [], &(&1 ++ [%{kind: "timeout", message: message}]))
+  end
+
+  # what to do after a run was stopped: the files it never reached, and fewer files next time
+  defp advised(%{failures: failures} = reply, args) when is_list(failures) do
+    if Enum.any?(failures, &(&1[:kind] == "timeout" and not Map.has_key?(&1, :name))) do
+      files = for arg <- args, arg =~ ~r/\.exs?(:\d+)*$/, do: Regex.replace(~r/(:\d+)+$/, arg, "")
+      reached = for at <- reply[:order] || [], do: at |> String.split(":") |> hd()
+      missed = if reply[:order] == nil, do: [], else: Enum.uniq(files) -- reached
+      not_reached = if missed == [], do: "", else: " Not reached: #{Enum.join(missed, ", ")}."
+      advice = not_reached <> " Run fewer files; the gate runs the whole suite."
+
+      %{
+        reply
+        | failures:
+            Enum.map(failures, fn
+              %{kind: "timeout"} = f when not is_map_key(f, :name) ->
+                %{f | message: f.message <> "." <> advice}
+
+              f ->
+                f
+            end)
+      }
+    else
+      reply
+    end
+  end
+
+  defp advised(reply, _args), do: reply
 end

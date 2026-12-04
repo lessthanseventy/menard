@@ -51,12 +51,14 @@ defmodule Mix.Tasks.Menard.Run do
     {committed, args} = {"--committed" in args, args -- ["--committed"]}
     {wait, args} = {"--wait" in args, args -- ["--wait"]}
     {timeout, args} = split_deadline(args, nil, [])
+    {stall, args} = split_stall(args, nil, [])
     {run_id, args} = split_run_id(args, nil, [])
 
     case args do
       [verb | rest] when verb in ~w(check test format compile build credo e2e status last cancel) ->
         params = %{verb: verb, args: rest, dir: dir, committed: committed, wait: wait}
         params = if timeout, do: Map.put(params, :timeout, timeout), else: params
+        params = if stall, do: Map.put(params, :stall_s, stall), else: params
         finish(Verbs.Run.run(if(run_id, do: Map.put(params, :run_id, run_id), else: params)))
 
       _ ->
@@ -75,6 +77,11 @@ defmodule Mix.Tasks.Menard.Run do
 
   defp split_deadline([arg | rest], ms, acc), do: split_deadline(rest, ms, [arg | acc])
   defp split_deadline([], ms, acc), do: {ms, Enum.reverse(acc)}
+
+  # `--stall SECONDS` is menard's too: the quiet that stops a run, in place of a wall-clock limit
+  defp split_stall(["--stall", s | rest], _s, acc), do: split_stall(rest, String.to_integer(s), acc)
+  defp split_stall([arg | rest], s, acc), do: split_stall(rest, s, [arg | acc])
+  defp split_stall([], s, acc), do: {s, Enum.reverse(acc)}
 
   # `--run-id N` is menard's too: the babylon run this one is, whose progress `run status N` reads
   defp split_run_id(["--run-id", id | rest], _id, acc), do: split_run_id(rest, String.to_integer(id), acc)

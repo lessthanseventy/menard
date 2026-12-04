@@ -32,6 +32,11 @@ defmodule Menard.Run.Progress do
           log: opts[:log],
           fail_fast: opts[:fail_fast] == true,
           started: now,
+          moved: now,
+          stall_s: opts[:stall_s],
+          stalled: nil,
+          slot_wait: false,
+          always_test: opts[:always_test] == true,
           started_at: System.os_time(:second),
           done: 0,
           failed: [],
@@ -79,11 +84,22 @@ defmodule Menard.Run.Progress do
   @spec lines(pid(), [String.t()], String.t()) :: :ok | :halt
   def lines(pid, lines, raw \\ "") do
     Agent.get_and_update(pid, fn state ->
-      state = Enum.reduce(lines, state, fn l, s -> line(s, unprefixed(l)) end)
-      state = state |> counted(raw) |> ticked()
-      {if(state.fail_fast and state.failed != [], do: :halt, else: :ok), save(state)}
+      state = Enum.reduce(lines, state, fn l, s -> s |> line(unprefixed(l)) |> slot(unprefixed(l)) end)
+      state = state |> counted(raw) |> ticked() |> stall()
+      halt? = (state.fail_fast and state.failed != []) or state.stalled != nil
+      {if(halt?, do: :halt, else: :ok), save(state)}
     end)
   end
+
+  @doc """
+  Why the run was halted as stalled, `nil` when it was not: no unit finished and no test was counted
+  for `quiet_s` seconds (`stall_s:` of `start/1`). `unit` is the open mix task or the last unit that
+  finished, `tests` how many had run. Time spent waiting for a job slot is the machine's load, not a
+  stall.
+  """
+  @spec stalled(pid()) ::
+          %{quiet_s: non_neg_integer(), unit: String.t() | nil, tests: non_neg_integer()} | nil
+  def stalled(pid), do: Agent.get(pid, & &1.stalled)
 
   @doc "Ends the report: a mix task started and never finished is the failed one when the run was not `ok`."
   @spec finish(pid(), boolean()) :: :ok
@@ -198,6 +214,29 @@ defmodule Menard.Run.Progress do
     end
   end
 
+  # a wait for a job slot is admission, not the run: the stall clock starts when the slot is held
+  defp slot(state, text) do
+    cond do
+      text =~ ~r/^job-slot: all \d+ slots busy, waiting/ -> %{state | slot_wait: true, moved: tick()}
+      text =~ ~r/^job-slot: got slot/ -> %{state | slot_wait: false, moved: tick()}
+      true -> state
+    end
+  end
+
+  defp stall(%{stall_s: nil} = state), do: state
+  defp stall(%{stalled: %{}} = state), do: state
+  defp stall(%{slot_wait: true} = state), do: state
+
+  defp stall(state) do
+    quiet = tick() - state.moved
+
+    if quiet >= state.stall_s,
+      do: %{state | stalled: %{quiet_s: quiet, unit: List.last(state.open) || state.last, tests: state.tests}},
+      else: state
+  end
+
+  defp tick, do: System.monotonic_time(:second)
+
   defp compile_phase(text) do
     cond do
       text =~ ~r/^job-slot: all \d+ slots busy, waiting/ ->
@@ -229,7 +268,13 @@ defmodule Menard.Run.Progress do
       |> Menard.encode()
     )
 
-    %{state | phase: phase, phase_since: System.os_time(:second), waited_s: waited || state.waited_s}
+    %{
+      state
+      | phase: phase,
+        phase_since: System.os_time(:second),
+        waited_s: waited || state.waited_s,
+        moved: tick()
+    }
   end
 
   defp errored(state, text) do
@@ -274,6 +319,7 @@ defmodule Menard.Run.Progress do
 
   defp unfinished(state, _ok), do: state
 
+  defp test_stage?(%{always_test: true}), do: true
   defp test_stage?(%{open: []}), do: false
   defp test_stage?(%{open: open}), do: List.last(open) =~ ~r/^test\b/
 
@@ -306,13 +352,17 @@ defmodule Menard.Run.Progress do
     case Regex.run(~r/^\s+(\S+\.exs?:\d+)$/, text) do
       [_, at] ->
         state = %{state | test_failures: [%{failure | at: at} | rest]}
-        said(test_line(state))
+        tell_test(state)
         state
 
       nil ->
         trace(state, text)
     end
   end
+
+  # a plain `test` counts for the stall clock alone: it has never said its count
+  defp tell_test(%{always_test: true}), do: :ok
+  defp tell_test(state), do: said(test_line(state))
 
   defp test_line(state) do
     Menard.encode(%{
@@ -326,8 +376,10 @@ defmodule Menard.Run.Progress do
     })
   end
 
-  defp count(state, "F"), do: %{state | tests: state.tests + 1, tests_failed: state.tests_failed + 1}
-  defp count(state, _pass), do: %{state | tests: state.tests + 1}
+  defp count(state, "F"),
+    do: %{state | tests: state.tests + 1, tests_failed: state.tests_failed + 1, moved: tick()}
+
+  defp count(state, _pass), do: %{state | tests: state.tests + 1, moved: tick()}
 
   # the count so far, a line every `@tick` seconds a test stage has run more
   defp ticked(%{tests: tests, counted: tests} = state), do: state
@@ -338,7 +390,7 @@ defmodule Menard.Run.Progress do
     if now - state.ticked < state.tick do
       state
     else
-      said(test_line(state))
+      tell_test(state)
 
       %{state | ticked: now, counted: state.tests}
     end
@@ -356,7 +408,7 @@ defmodule Menard.Run.Progress do
       |> Menard.encode()
 
     said(line)
-    state = %{state | done: done, failed: failed, last: name, last_at: System.os_time(:second)}
+    state = %{state | done: done, failed: failed, last: name, last_at: System.os_time(:second), moved: tick()}
     if result == "failed" and not state.told, do: told(state, line), else: state
   end
 

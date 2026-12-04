@@ -377,12 +377,7 @@ defmodule Menard.Door do
   defp watch_on(request, {pid, mon}, timeout, early, {parent, ref}) do
     case Queue.hand_over(request.cwd) do
       {:ok, handed} ->
-        queued = %{
-          queued: true,
-          run: String.to_integer(handed.run),
-          notify: "babylon will type the result into this pane; end your turn"
-        }
-
+        queued = Queue.handed_reply(handed, pid)
         send(parent, {ref, :handed, {JSON.encode!(queued) <> "\n", "", 0}})
         Queue.close(handed, closing(await(pid, mon, timeout, early)))
 

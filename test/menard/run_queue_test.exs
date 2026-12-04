@@ -245,6 +245,32 @@ defmodule Menard.RunQueueTest do
     assert await_match(calls, ~r/run-queue done 77 5 \{.*"ok":true/)
   end
 
+  test "the launcher answers queued outside a ticket worktree too, and the result lands in the file named",
+       %{repo: repo, calls: calls, tmp_dir: dir} do
+    gate = Path.join(dir, "build.gate")
+    File.mkdir_p!(Path.join(repo, ".mise/tasks"))
+    build_task(repo, gated_build(gate))
+    System.put_env("MENARD_HANDOFF_AFTER", "500")
+    on_exit(fn -> System.delete_env("MENARD_HANDOFF_AFTER") end)
+
+    {out, status} =
+      System.cmd(Path.expand("bin/menard"), ["--frozen", "run", "build"],
+        cd: repo,
+        env: [{"MIX_ENV", "dev"}, {"MENARD_CWD", repo}, {"MENARD_HANDOFF", nil}],
+        stderr_to_stdout: true
+      )
+
+    assert status == 0, out
+
+    assert %{"queued" => true, "run" => _, "result" => result, "notify" => notify} =
+             out |> String.trim() |> JSON.decode!()
+
+    assert notify =~ result
+    File.write!(gate, "")
+    assert %{"ok" => true} = result |> await() |> String.trim() |> JSON.decode!()
+    refute File.exists?(calls)
+  end
+
   test "a run that ends before the handover is answered as it always was", %{wt: wt, calls: calls} do
     build_task(wt, "echo built")
     # past the module's 180 s timeout: no clock margin decides the outcome
@@ -335,12 +361,31 @@ defmodule Menard.RunQueueTest do
     assert {:ok, %{ok: true, cancelled: [_, _]}} = Verbs.Run.run(%{verb: "cancel", args: [], dir: wt})
   end
 
-  test "a run past its deadline ends, with the processes it started", %{wt: wt, tmp_dir: dir} do
-    pidfile = Path.join(dir, "sleeper.pid")
-    e2e_task(wt, "sleep 300 &\necho $! >#{pidfile}\nwait")
+  test "a whole-suite test run is refused in a ticket's worktree", %{wt: wt} do
+    File.write!(Path.join(wt, "mix.exs"), "defmodule X.MixProject do\nend\n")
+    File.mkdir_p!(Path.join(wt, "test/sub"))
+    for name <- ~w(a b c), do: File.write!(Path.join(wt, "test/#{name}_test.exs"), "")
+    File.write!(Path.join(wt, "test/sub/d_test.exs"), "")
 
-    assert {:ok, %{queued: true, result: result}} = Queue.start(wt, "e2e", [], 77, seconds: 4)
-    assert %{"ok" => false} = result |> await() |> String.trim() |> Jason.decode!()
+    for args <- [[], ["test"], ["test/a_test.exs", "test/b_test.exs", "test/c_test.exs"]] do
+      assert {:error, message} = Verbs.Run.run(%{verb: "test", args: args, dir: wt})
+      assert message =~ "the gate runs the whole suite; name the files you changed"
+    end
+  end
+
+  test "a run that goes silent is stopped as stalled, with the processes it started", %{wt: wt, tmp_dir: dir} do
+    pidfile = Path.join(dir, "sleeper.pid")
+    e2e_task(wt, "echo 'ok  first step'\nsleep 300 &\necho $! >#{pidfile}\nwait")
+
+    assert {:ok, %{queued: true, result: result}} = Queue.start(wt, "e2e", [], 77, stall_s: 4)
+
+    assert %{"ok" => false, "failures" => failures} =
+             result |> await() |> String.trim() |> JSON.decode!()
+
+    assert %{"message" => message} = Enum.find(failures, &(&1["kind"] == "timeout"))
+    assert message =~ "stalled: no unit finished and no test counted for"
+    assert message =~ "first step"
+    assert message =~ "Run fewer files; the gate runs the whole suite"
 
     pid = pidfile |> File.read!() |> String.trim()
 

@@ -2,16 +2,15 @@ defmodule Menard.Run.Queue do
   @moduledoc """
   A long run (`check`, `e2e`) inside a babylon ticket's worktree does not hold its caller: it is
   registered with babylon (`babylon run-queue N`), answered at once as `queued`, and runs on as a
-  detached child of the same verb with `--wait`, under its own lock and a deadline. Its one-line
+  detached child of the same verb with `--wait`, under its own lock. It has no wall-clock limit: it
+  is stopped only when it stalls (`Menard.Run.Progress`). Its one-line
   result goes beside its log and to babylon, which types it into the session's pane.
   """
 
   alias Menard.Run
 
-  # verb => {babylon's kind, the child's deadline in seconds}
-  @long %{"check" => {"test", 900}, "e2e" => {"e2e", 1800}, "flaky" => {"test", 1800}}
-  # the child's own deadline kills what the run started; this outer one only catches a stuck child
-  @backstop 60
+  # verb => babylon's kind
+  @long %{"check" => "test", "e2e" => "e2e", "flaky" => "test"}
   # what every process of a queued run carries in its environment, for `cancel` to find it by
   @dir_key "MENARD_QUEUED_DIR"
   @what_key "MENARD_QUEUED_WHAT"
@@ -129,14 +128,13 @@ defmodule Menard.Run.Queue do
   @doc """
   `verb` registered with babylon for `ticket` and started detached in `dir`: `{:ok, reply}` with
   `queued`, `run`, `log` and `notify`, or `{:ok, %{ok: true, queued: false, green: line}}` when
-  babylon answers that this run is already green at the head (nothing runs); `seconds:` replaces
-  the verb's deadline. `:sync` when it could not be queued (babylon refused, no
+  babylon answers that this run is already green at the head (nothing runs); `stall_s:` replaces
+  the seconds of silence that stop it. `:sync` when it could not be queued (babylon refused, no
   `setsid`, no `bin/menard` to run the child): the caller runs it as it always did.
   """
   @spec start(String.t(), String.t(), [String.t()], pos_integer(), keyword()) :: {:ok, map()} | :sync
   def start(dir, verb, args, ticket, opts \\ []) do
-    {kind, long} = Map.fetch!(@long, kind_of(verb, args))
-    seconds = opts[:seconds] || long
+    kind = Map.fetch!(@long, kind_of(verb, args))
     env = [{"TMUX_PANE", pane()}]
     what = Enum.join([verb | args], " ")
 
@@ -170,21 +168,12 @@ defmodule Menard.Run.Queue do
           dir,
           "--wait",
           "--run-id",
-          run,
-          "--deadline",
-          Integer.to_string(seconds * 1000),
-          verb | args
-        ]
-
-      guard =
-        case System.find_executable("timeout") do
-          nil -> []
-          timeout -> [timeout, "-k", "10", Integer.to_string(seconds + @backstop)]
-        end
+          run
+        ] ++ if(opts[:stall_s], do: ["--stall", Integer.to_string(opts[:stall_s])], else: []) ++ [verb | args]
 
       case System.cmd(
              setsid,
-             ["-f", "sh", "-c", @script, "sh", log, result, Integer.to_string(ticket), run] ++ guard ++ child,
+             ["-f", "sh", "-c", @script, "sh", log, result, Integer.to_string(ticket), run] ++ child,
              env: [
                {"BABYLON_RUN", run},
                {@dir_key, Path.expand(dir)},
@@ -234,19 +223,20 @@ defmodule Menard.Run.Queue do
 
   @doc """
   The timer of a run the launcher may hand over (`MENARD_HANDOFF` names the directory it waits in,
-  see `bin/menard`): a process that, when the run is still going after `MENARD_HANDOFF_AFTER` ms
-  (default #{@early}), registers it with babylon and tells the launcher by writing `handoff` there,
-  so the caller is answered `queued` while the run goes on. `nil` where there is nothing to hand
-  over to: no launcher waiting, or not a ticket's worktree.
+  see `bin/menard`): a process that, when the run is still going after `early/0` ms, registers it
+  with babylon (in a ticket's worktree; elsewhere it is numbered here) and tells the launcher by
+  writing `handoff` there, so the caller is answered `queued` while the run goes on. `nil` where no
+  launcher waits.
   """
   @spec timer(String.t()) :: pid() | nil
   def timer(dir) do
-    with hdir when is_binary(hdir) <- System.get_env("MENARD_HANDOFF"),
-         ticket when ticket != nil <- ticket(dir) do
-      after_ms = String.to_integer(System.get_env("MENARD_HANDOFF_AFTER") || Integer.to_string(@early))
-      spawn_link(fn -> wait_out(hdir, %{ticket: ticket, pane: pane()}, after_ms) end)
-    else
-      _ -> nil
+    case System.get_env("MENARD_HANDOFF") do
+      nil ->
+        nil
+
+      hdir ->
+        verb = self()
+        spawn_link(fn -> wait_out(hdir, %{ticket: ticket(dir), pane: pane()}, early(), verb) end)
     end
   end
 
@@ -272,42 +262,89 @@ defmodule Menard.Run.Queue do
   @doc """
   The run of the verb in `dir` registered with babylon where the caller's session cannot say whose
   it is (a door's request carries no environment): the ticket is the worktree's, the pane the one
-  that holds it. `:none` outside a ticket's worktree, or when babylon refuses.
+  that holds it. `result` is the file its answer lands in. Outside a ticket's worktree, or when
+  babylon refuses, `local` has it numbered here (no ticket, no pane); without it, `:none`.
   """
-  @spec hand_over(String.t()) :: {:ok, %{ticket: pos_integer(), run: String.t(), pane: String.t()}} | :none
-  def hand_over(dir) do
+  @spec hand_over(String.t(), boolean()) :: {:ok, map()} | :none
+  def hand_over(dir, local \\ false) do
     with ticket when ticket != nil <- worktree_ticket(dir),
          {out, 0} <- System.cmd("babylon", ["show", Integer.to_string(ticket)], stderr_to_stdout: true),
          {:ok, %{"claimed_by" => "%" <> _ = pane}} <- JSON.decode(out),
          {:ok, run} <- register(ticket, "test", pane) do
-      {:ok, %{ticket: ticket, run: run, pane: pane}}
+      {:ok, handed(dir, %{ticket: ticket, run: run, pane: pane})}
     else
+      _ when local -> {:ok, handed(dir, %{ticket: nil, run: local_run(), pane: nil})}
       _ -> :none
     end
   end
 
-  @doc "A handed-over run closed at babylon with its result `json`, which types it into the pane."
-  @spec close(%{ticket: pos_integer(), run: String.t(), pane: String.t()} | nil, String.t()) :: :ok
+  @doc """
+  The answer to a caller whose run `pid` was handed over: `queued`, the run's number, the `log` it
+  writes and the `result` file its answer lands in, and what to do now.
+  """
+  @spec handed_reply(map(), pid()) :: map()
+  def handed_reply(handed, pid) do
+    log =
+      with {:dictionary, dict} <- Process.info(pid, :dictionary), do: dict[:menard_run_log]
+
+    %{
+      queued: true,
+      run: String.to_integer(handed.run),
+      log: log,
+      result: handed.result,
+      notify: notify(handed)
+    }
+    |> Map.reject(fn {_k, v} -> v == nil end)
+  end
+
+  @doc """
+  `fun`'s answer, `{:ok, map}` or `{:error, why}`, run here in a process of its own: when it is still
+  going after `early/0` ms the caller is answered `queued` (`handed_reply/2`) and the run goes on,
+  its answer written to `result` (and, in a ticket's worktree, typed into the session's pane).
+  """
+  @spec within(String.t(), (-> {:ok, map()} | {:error, String.t()})) :: {:ok, map()} | {:error, String.t()}
+  def within(dir, fun) do
+    {pid, mon} = spawn_monitor(fn -> exit({:ran, Menard.Calls.run(fun)}) end)
+
+    receive do
+      {:DOWN, ^mon, :process, ^pid, {:ran, reply}} -> reply
+      {:DOWN, ^mon, :process, ^pid, reason} -> {:error, "the run died: #{inspect(reason)}"}
+    after
+      early() ->
+        {:ok, handed} = hand_over(dir, true)
+        reply = handed_reply(handed, pid)
+        spawn(fn -> closing(handed, pid) end)
+        Process.demonitor(mon, [:flush])
+        {:ok, reply}
+    end
+  end
+
+  @doc "A handed-over run closed with its result `json`: written to its `result` file, and, in a ticket's worktree, closed at babylon, which types it into the pane."
+  @spec close(map() | nil, String.t()) :: :ok
   def close(nil, _json), do: :ok
 
-  def close(%{ticket: ticket, run: run, pane: pane}, json) do
-    System.cmd("babylon", ["run-queue", "done", Integer.to_string(ticket), run, json],
-      env: [{"TMUX_PANE", pane}],
-      stderr_to_stdout: true
-    )
+  def close(%{ticket: ticket, run: run, pane: pane} = handed, json) do
+    if file = handed[:result], do: File.write(file, json <> "\n")
+
+    if ticket do
+      System.cmd("babylon", ["run-queue", "done", Integer.to_string(ticket), run, json],
+        env: [{"TMUX_PANE", pane}],
+        stderr_to_stdout: true
+      )
+    end
 
     :ok
   end
 
   @doc "How long a verb in a ticket's worktree runs before it is answered `queued`, in ms: the launcher's and the door's."
   @spec early() :: pos_integer()
-  def early, do: @early
+  def early, do: String.to_integer(System.get_env("MENARD_HANDOFF_AFTER") || Integer.to_string(@early))
 
   @doc false
   @spec script() :: String.t()
   def script, do: @script
 
-  defp wait_out(hdir, %{ticket: ticket, pane: pane}, after_ms) do
+  defp wait_out(hdir, %{ticket: ticket, pane: pane}, after_ms, verb) do
     receive do
       {:stop, from} -> send(from, {:timer, nil})
     after
@@ -315,12 +352,9 @@ defmodule Menard.Run.Queue do
         handed =
           case register(ticket, "test", pane) do
             {:ok, run} ->
-              reply = %{
-                queued: true,
-                run: String.to_integer(run),
-                result: Path.join(hdir, "out"),
-                notify: "babylon will type the result into this pane; end your turn"
-              }
+              handed = %{ticket: ticket, run: run, pane: pane, result: Path.join(hdir, "out")}
+
+              reply = handed_reply(handed, verb)
 
               File.write!(Path.join(hdir, "handoff.tmp"), JSON.encode!(reply) <> "\n")
               File.rename!(Path.join(hdir, "handoff.tmp"), Path.join(hdir, "handoff"))
@@ -335,6 +369,8 @@ defmodule Menard.Run.Queue do
         end
     end
   end
+
+  defp register(nil, _kind, _pane), do: {:ok, local_run()}
 
   defp register(ticket, kind, pane) do
     with {out, 0} <-
@@ -376,4 +412,26 @@ defmodule Menard.Run.Queue do
       _ -> :error
     end
   end
+
+  defp handed(dir, handed),
+    do: Map.put(handed, :result, Run.log_path(dir, ["handed", handed.run]) <> ".result.json")
+
+  defp closing(handed, pid) do
+    ref = Process.monitor(pid)
+
+    receive do
+      {:DOWN, ^ref, :process, ^pid, {:ran, {:ok, reply}}} -> close(handed, Menard.encode(reply))
+      {:DOWN, ^ref, :process, ^pid, {:ran, {:error, why}}} -> close(handed, failed(why))
+      {:DOWN, ^ref, :process, ^pid, reason} -> close(handed, failed("the run died: #{inspect(reason)}"))
+    end
+  end
+
+  defp failed(why), do: JSON.encode!(%{ok: false, v: 1, failures: [%{kind: "error", message: why}]})
+
+  defp local_run, do: Integer.to_string(System.os_time(:millisecond))
+
+  defp notify(%{ticket: nil, result: result}),
+    do: "read #{result} when it ends: it is the run's answer; the log has what it said so far"
+
+  defp notify(_handed), do: "babylon will type the result into this pane; end your turn"
 end
