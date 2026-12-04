@@ -98,6 +98,49 @@ defmodule Menard.RunFlakyHuntTest do
     assert stopped == "stopped at the deadline after 2 of 6 runs, none failed"
   end
 
+  # a test fails and another is still running when the kill lands: the formatter's snapshot lists
+  # the failure first and the running test after it. The fixture kills itself once the snapshot
+  # holds both, so nothing here rests on how long a snapshot takes
+  test "a hunt the deadline stops after a test failed does not count that round", %{tmp_dir: dir} do
+    project(dir)
+
+    File.write!(Path.join(dir, "test/killed_test.exs"), """
+    defmodule FailsTest do
+      use ExUnit.Case, async: true
+      test "fails", do: flunk("boom")
+    end
+
+    defmodule KilledTest do
+      use ExUnit.Case, async: true
+
+      defp snapshot_holds_both? do
+        with {:ok, bin} <- File.read(System.get_env("MENARD_EXUNIT_OUT")),
+             %{failures: [_ | _], running: [_ | _]} <- :erlang.binary_to_term(bin),
+             do: true,
+             else: (_ -> false)
+      end
+
+      defp wait_for_snapshot(0), do: :ok
+      defp wait_for_snapshot(n), do: if(snapshot_holds_both?(), do: :ok, else: (receive do after 50 -> wait_for_snapshot(n - 1) end))
+
+      test "a" do
+        if ExUnit.configuration()[:seed] == #{Flaky.seed(1)} do
+          wait_for_snapshot(400)
+          System.halt(124)
+        end
+      end
+    end
+    """)
+
+    reply =
+      Run.lean(Run.result(dir, "test", ["--flaky", "--runs", "6", "test/killed_test.exs"], timeout: 300_000))
+
+    assert %{ok: false, stopped: "stopped at the deadline after 1 of 6 runs, 1 test missed", results: [fails]} =
+             reply
+
+    assert %{name: "fails", runs: 1} = fails
+  end
+
   test "a round is not started when the longest so far no longer fits before the deadline" do
     refute Flaky.no_time_for_another?(nil, 300, 1_000)
     refute Flaky.no_time_for_another?(2_000, 0, 1_999)
