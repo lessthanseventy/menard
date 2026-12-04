@@ -32,12 +32,16 @@ defmodule Menard.RunLintChangedTest do
     git(dir, ["init", "-q"])
     File.write!(Path.join(dir, "old.ex"), "one\n")
     File.write!(Path.join(dir, "edited.ex"), "one\ntwo\n")
+    File.write!(Path.join(dir, "cut.ex"), "one\ntwo\n")
     commit(dir)
     File.write!(Path.join(dir, "edited.ex"), "one\nTWO\n")
+    File.write!(Path.join(dir, "cut.ex"), "one\n")
     File.write!(Path.join(dir, "new.ex"), "x\n")
 
-    unparsed = issues(~w(old.ex:1 edited.ex:1 new.ex:1))
-    assert unparsed |> Lint.only_changed_files(dir) |> Enum.map(& &1.at) == ~w(edited.ex:1 new.ex:1)
+    unparsed = issues(~w(old.ex:1 edited.ex:1 cut.ex:1 new.ex:1))
+
+    assert unparsed |> Lint.only_changed_files(dir) |> Enum.map(& &1.at) ==
+             ~w(edited.ex:1 cut.ex:1 new.ex:1)
   end
 
   test "a changed file that is not Elixir is not parsed as Elixir", %{tmp_dir: dir} do

@@ -109,8 +109,13 @@ defmodule Menard.Run.Lint do
   def only_changed_files([], _dir), do: []
 
   def only_changed_files(issues, dir) do
-    {lines, _hunks} = changes(issues, dir)
-    Enum.filter(issues, &(lines[&1.at |> split_at() |> hd()] not in [MapSet.new(), nil]))
+    # a file in the diff is changed even when its hunks only delete lines, and so hold none
+    {lines, hunks} = changes(issues, dir)
+
+    Enum.filter(issues, fn %{at: at} ->
+      file = at |> split_at() |> hd()
+      lines[file] == :all or Map.has_key?(hunks, file)
+    end)
   end
 
   @doc "`FILE:LINE` as `[file, line]`, split at the last colon: a path may hold one."
