@@ -1,0 +1,73 @@
+defmodule Menard.RunLastTest do
+  use ExUnit.Case, async: true
+
+  alias Menard.Run.Last
+  alias Menard.Verbs.Run
+
+  @moduletag :tmp_dir
+
+  setup %{tmp_dir: dir} do
+    {_, 0} = System.cmd("git", ["init", "-q", dir])
+
+    {_, 0} =
+      System.cmd("git", [
+        "-C",
+        dir,
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@t",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "i"
+      ])
+
+    File.write!(Path.join(dir, "a.txt"), "a")
+    :ok
+  end
+
+  defp last(dir, args \\ []) do
+    {:ok, out} = Run.run(%{verb: "last", dir: dir, args: args})
+    out
+  end
+
+  test "the reply of a finished run is answered again while the tree is unchanged", %{tmp_dir: dir} do
+    Last.start(dir, "test", ["a_test.exs"])
+    Last.finish(dir, "test", ["a_test.exs"], %{ok: true, v: 1, tests: 3})
+
+    assert %{"ok" => true, "tests" => 3, "of" => "test a_test.exs"} = last(dir)
+  end
+
+  test "a changed tree makes it stale, naming the command", %{tmp_dir: dir} do
+    Last.start(dir, "test", [])
+    Last.finish(dir, "test", [], %{ok: true, v: 1})
+    File.write!(Path.join(dir, "a.txt"), "b")
+
+    assert %{ok: false, was_ok: true, failures: [%{message: "stale: " <> _}]} = last(dir)
+  end
+
+  test "a run of Menard.Run.result is what last answers", %{tmp_dir: dir} do
+    File.mkdir_p!(Path.join(dir, ".mise/tasks"))
+    task = Path.join(dir, ".mise/tasks/e2e")
+    File.write!(task, "#!/bin/sh\necho 'ok    one'\n")
+    File.chmod!(task, 0o755)
+    System.cmd("git", ["-C", dir, "add", "-A"])
+    System.cmd("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "e2e"])
+
+    ran = Menard.Run.result(dir, "e2e", [])
+
+    assert %{"ok" => true, "of" => "e2e"} = last(dir)
+    assert ran[:ok]
+  end
+
+  test "a run still going says so", %{tmp_dir: dir} do
+    Last.start(dir, "check", [])
+    assert %{running: true, of: "check"} = last(dir)
+  end
+
+  test "nothing run says so", %{tmp_dir: dir} do
+    assert %{ok: false, failures: [%{message: "no run has been recorded" <> _}]} = last(dir)
+  end
+end

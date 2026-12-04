@@ -8,6 +8,7 @@ defmodule Menard.Verbs.Run do
 
   alias Menard.Run.Again
   alias Menard.Run.Committed
+  alias Menard.Run.Last
   alias Menard.Run.Progress
   alias Menard.Run.Queue
 
@@ -22,7 +23,7 @@ defmodule Menard.Verbs.Run do
     %{
       name: "run",
       usage:
-        "mix menard.run [--in DIR] [--committed] (check [--strict]|test [FILE[:LINE]] [MIX TEST FLAGS]|format [FILES]|compile|build|credo [FILES] [--strict] [--changed]|e2e [--only REGEX]|again [--wider]|cancel [RUN])",
+        "mix menard.run [--in DIR] [--committed] (check [--strict]|test [FILE[:LINE]] [MIX TEST FLAGS]|format [FILES]|compile|build|credo [FILES] [--strict] [--changed]|e2e [--only REGEX]|again [--wider]|last [--wait]|cancel [RUN])",
       doc: """
       In a directory with no mix.exs, `check`, `test` and `compile` run its mise task of that name
       and answer with its tail; with a build.zig and no such task, `zig build` (`test`, and for `check`
@@ -72,6 +73,12 @@ defmodule Menard.Verbs.Run do
       `build`) answers as it ends, or, still running after 100 seconds (the shell tool gives up at
       120), `{queued, run, result, notify}` and goes on detached: babylon types the result into
       your pane, so end your turn; `result` is the file the answer lands in.
+
+      `last` answers this checkout's last run again, from what menard kept, so a session that did not
+      start it (a handoff, a new shell) never reruns it to learn what it said: its own reply, plus `of`
+      (the command), when the tree (HEAD, the diff and the untracked files) is unchanged; `{running,
+      of}` while it goes on, and with `--wait` it waits for the end; `stale` (an error naming the
+      command) when the tree changed since or the run's process died; an error when none was run.
 
       `again` reruns only what this checkout's last `test`, `check` and `e2e` runs left failing, the
       same in every repo: the failing ExUnit tests (by `file:line`), Zig tests (`--test-filter`) and
@@ -131,6 +138,7 @@ defmodule Menard.Verbs.Run do
              "smoke",
              "again",
              "status",
+             "last",
              "judge",
              "cancel"
            ],
@@ -147,6 +155,10 @@ defmodule Menard.Verbs.Run do
   @spec run(Menard.Verbs.params()) :: Menard.Verbs.result()
   def run(%{verb: "status"} = p) do
     with {:ok, dir} <- resolve(p[:dir] || ".", p), do: status(p[:args] || [], dir)
+  end
+
+  def run(%{verb: "last"} = p) do
+    with {:ok, dir} <- resolve(p[:dir] || ".", p), do: {:ok, Last.answer(dir, p[:wait] == true)}
   end
 
   def run(%{verb: "cancel"} = p) do

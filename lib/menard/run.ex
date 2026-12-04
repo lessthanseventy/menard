@@ -13,6 +13,7 @@ defmodule Menard.Run do
   alias Menard.Run.Flaky
   alias Menard.Run.FormatterConfig
   alias Menard.Run.Judge
+  alias Menard.Run.Last
   alias Menard.Run.Lint
   alias Menard.Run.Lock
   alias Menard.Run.MixRunner
@@ -71,11 +72,17 @@ defmodule Menard.Run do
     }
 
     started = System.monotonic_time(:second)
+    Last.start(dir, verb, args)
     reply = run(run, verb, args)
     Again.remember(dir, verb, args, reply)
     if run.progress, do: Progress.finish(run.progress, reply[:ok] == true)
     reply = if File.exists?(run.log), do: Map.put(reply, :log, run.log), else: reply
-    queued_said(Map.merge(reply, Map.merge(Slot.take(), Menard.take_strays()))) |> small_said(run, started)
+
+    reply =
+      queued_said(Map.merge(reply, Map.merge(Slot.take(), Menard.take_strays()))) |> small_said(run, started)
+
+    Last.finish(dir, verb, args, reply)
+    reply
   end
 
   @doc """
