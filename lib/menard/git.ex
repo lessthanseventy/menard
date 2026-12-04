@@ -97,7 +97,9 @@ defmodule Menard.Git do
 
   # sha => patch-id, one pass over the whole range
   defp patch_ids(dir, range) do
-    script = ~s(git log -p --reverse --no-merges "$1" -- | git patch-id --stable)
+    # the user's format.pretty or color.ui would hide the "commit SHA" lines patch-id reads
+    script =
+      ~s(git log -p --pretty=medium --no-color --no-ext-diff --reverse --no-merges "$1" -- | git patch-id --stable)
 
     case System.cmd("sh", ["-c", script, "sh", range],
            cd: dir,

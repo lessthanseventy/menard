@@ -80,6 +80,22 @@ defmodule Menard.GitRangeTest do
   end
 
   @tag :tmp_dir
+  test "a changed commit whose file has no functions names the file by its hunks", %{tmp_dir: dir} do
+    repo = GitRepo.new(dir)
+    GitRepo.commit(repo, %{"README" => "hi\n"}, "root")
+    GitRepo.branch(repo, "old")
+    GitRepo.checkout(repo, "old")
+    GitRepo.commit(repo, %{"notes.txt" => "one\n"}, "notes")
+    GitRepo.checkout(repo, "main")
+    GitRepo.branch(repo, "new")
+    GitRepo.checkout(repo, "new")
+    GitRepo.commit(repo, %{"notes.txt" => "two\n"}, "notes")
+
+    assert {:ok, %{changed: 1, commits: [c]}} = range(repo, "old", "new")
+    assert %{state: "changed", functions: [], hunks: [%{path: "notes.txt"}]} = c
+  end
+
+  @tag :tmp_dir
   test "a commit only the new side has is added", %{tmp_dir: dir} do
     {repo, old, new, _} = rebased(dir)
     GitRepo.commit(repo, %{"lib/d.ex" => mod("  def d(x), do: x\n")}, "add d")
