@@ -13,7 +13,8 @@ defmodule Mix.Tasks.Menard.Run do
                                           # --changed, only lines changed since the last commit (clean tree: since main)
       mix menard.run e2e [--only REGEX]   # the repo's own e2e mise task: {ok, failures: [{kind: "e2e", name, screen}], tail};
                                           # --only sets E2E_ONLY, to run the matching steps alone
-      mix menard.run status ID            # what run ID (a queued run, `--run-id ID`) has done so far, from its progress lines
+      mix menard.run status [ID]          # what run ID (a queued run, `--run-id ID`) has done so far, from its progress lines;
+                                          # no ID (or one that is no run): this checkout's runs, newest first
       mix menard.run cancel [RUN]         # ends this checkout's running queued run (RUN: that one only), its processes killed: {ok, cancelled}
       mix menard.run check --committed   # check, test or compile on the last commit, in a worktree
                                           # menard keeps: the files can be edited while it runs
