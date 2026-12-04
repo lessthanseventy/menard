@@ -46,6 +46,15 @@ defmodule Menard.Run.Flaky do
     end
   end
 
+  # a round that will not fit what is left of the deadline is not started: the deadline would kill
+  # it, and the rounds already counted would be lost with it
+  @doc false
+  @spec no_time_for_another?(integer() | nil, non_neg_integer(), integer()) :: boolean()
+  def no_time_for_another?(deadline, took, now) when is_integer(deadline),
+    do: took > 0 and deadline - now < took
+
+  def no_time_for_another?(nil, _took, _now), do: false
+
   defp refused(message), do: %{ok: false, exit: 1, failures: [%{kind: "error", message: message}]}
 
   defp hunt_tests(run, files, runs) do
@@ -353,15 +362,6 @@ defmodule Menard.Run.Flaky do
     end
   end
 
-  # a round that will not fit what is left of the deadline is not started: the deadline would kill
-  # it, and the rounds already counted would be lost with it
-  @doc false
-  @spec no_time_for_another?(integer() | nil, non_neg_integer(), integer()) :: boolean()
-  def no_time_for_another?(deadline, took, now) when is_integer(deadline),
-    do: took > 0 and deadline - now < took
-
-  def no_time_for_another?(nil, _took, _now), do: false
-
   defp hunt_round(run, files, neighbours, runs, i, acc, took) do
     started = System.monotonic_time(:millisecond)
 
@@ -388,7 +388,13 @@ defmodule Menard.Run.Flaky do
   end
 
   defp stopped(reply, asked) do
-    missed = if reply.failures == [], do: "none failed", else: "#{length(reply.failures)} tests missed"
+    missed =
+      case length(reply.failures) do
+        0 -> "none failed"
+        1 -> "1 test missed"
+        n -> "#{n} tests missed"
+      end
+
     note = "stopped at the deadline after #{reply.runs} of #{asked} runs, #{missed}"
 
     Map.merge(reply, %{ok: false, stopped: note})
