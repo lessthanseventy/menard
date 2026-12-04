@@ -4,6 +4,7 @@ defmodule Menard.RunTest do
   use ExUnit.Case, async: true
 
   alias Menard.Run
+  alias Menard.Run.Flaky
   alias Menard.Run.Output
   alias Menard.Test.Host
 
@@ -228,6 +229,21 @@ defmodule Menard.RunTest do
 
     assert [%{kind: "timeout"}] = Enum.filter(failures, &(&1.kind == "timeout"))
     assert Enum.any?(failures, &(&1.kind == "test"))
+  end
+
+  test "a run killed with a test failed and another running, as the formatter saw it, has one timeout after the failure" do
+    held = %{
+      tests: 1,
+      failed: 1,
+      failures: [%{kind: "test", name: "fails", at: "test/t_test.exs:3", message: "boom"}],
+      running: [%{name: "a", at: "test/t_test.exs:9"}]
+    }
+
+    out = "menard: mix test did not finish in 30s, and was stopped\n"
+    reply = Output.parse_test(out, 124, held)
+
+    assert [%{kind: "test", name: "fails"}, %{kind: "timeout"}] = reply.failures
+    assert Flaky.timed_out?(reply)
   end
 
   test "a warning mix prints with no place is not given the next diagnostic's" do

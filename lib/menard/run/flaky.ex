@@ -46,6 +46,10 @@ defmodule Menard.Run.Flaky do
     end
   end
 
+  @doc "Whether the deadline killed the run, wherever its timeout stands among the failures."
+  @spec timed_out?(%{failures: [map()]}) :: boolean()
+  def timed_out?(%{failures: failures}), do: Enum.any?(failures, &(&1[:kind] == "timeout"))
+
   # a round that will not fit what is left of the deadline is not started: the deadline would kill
   # it, and the rounds already counted would be lost with it
   @doc false
@@ -217,8 +221,6 @@ defmodule Menard.Run.Flaky do
         end
     }
   end
-
-  defp timed_out?(%{failures: failures}), do: Enum.any?(failures, &(&1[:kind] == "timeout"))
 
   defp fresh_cache(run, fun) do
     cache = Path.join(System.tmp_dir!(), "menard-flaky-zig-#{System.unique_integer([:positive])}")
