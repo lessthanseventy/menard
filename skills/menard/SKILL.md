@@ -191,7 +191,8 @@ and `test` of the whole suite are the big runs: outside a babylon ticket's workt
 change is whole; in one they are babylon's gate, run once by `submit_ticket`, so run only the changed or failed
 tests and `credo --changed`, then submit. After a fix, `run {verb: "again"}` reruns only what the last `test`,
 `check` or `e2e` left failing (ExUnit by `file:line`, Zig tests by name, e2e sections by `--only`), never the
-whole suite; `args: ["--wider"]` goes one ring out (the failing tests' whole files, plus the repo's `smoke` task
+whole suite; a session that did not start a run (a handoff, a new shell) reads it with `run {verb: "last"}`
+(`wait: true` waits for one still going; `stale` means the tree changed since) instead of rerunning; `args: ["--wider"]` goes one ring out (the failing tests' whole files, plus the repo's `smoke` task
 where it has one); nothing failed, it says so and runs nothing. Never sit on a big run to learn what a focused
 test would have said. `check` is format, warnings-as-errors and the tests in one JSON line: green, `ok`
 and the counts; red, the failures. Every `run` verb answers `failures` in one shape: `kind` (`test`, `error`, `warning`, `format`, `credo`, `compile`, `build` (a Zig build error outside any file), `crash` (a Zig test that died on a signal, counted in `failed`), `excluded` (every test excluded by the project's tags), `lock` (a Zig cache lock another process holds), `timeout` (a run or a test that did not finish), `e2e`, and `step`: a precommit step nothing else read, named in `step`), `message`

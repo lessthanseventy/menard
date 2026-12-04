@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `run last` answers a checkout's last run again, from what menard kept: its reply while the tree is
+  unchanged, `running` (`--wait` waits, up to the deadline) while it goes on, and `stale` once the
+  tree changed. A session that did not start the run no longer reruns it to learn what it said.
 - A `run` verb (`test`, `compile`, `build`), and any verb the session's server answers (`edit
   --then compile`), in a babylon ticket's worktree that is still going after 100 seconds answers
   `queued` and finishes detached, its result typed into the session's pane by babylon, so the

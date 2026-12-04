@@ -72,8 +72,7 @@ defmodule Menard.Run do
     }
 
     started = System.monotonic_time(:second)
-    Last.start(dir, verb, args)
-    reply = run(run, verb, args)
+    reply = Last.guard(dir, verb, args, fn -> run(run, verb, args) end)
     Again.remember(dir, verb, args, reply)
     if run.progress, do: Progress.finish(run.progress, reply[:ok] == true)
     reply = if File.exists?(run.log), do: Map.put(reply, :log, run.log), else: reply

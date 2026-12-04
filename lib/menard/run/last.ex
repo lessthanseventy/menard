@@ -2,7 +2,8 @@ defmodule Menard.Run.Last do
   @moduledoc """
   The last run of a checkout, kept in menard's log directory so it outlives the session that
   started it: its verb and args, the tree it ran on, and its reply, or that it is still running.
-  `run last` answers it (`answer/2`).
+  `run last` answers it (`answer/2`). One record per checkout: of two runs at once, the later
+  start's is kept.
   """
 
   @doc "Records that `verb` with `args` has started in `dir`, on the tree as it is now."
@@ -17,12 +18,32 @@ defmodule Menard.Run.Last do
     })
   end
 
-  @doc "Records `reply` as what the run begun by `start/3` answered, on the tree it ended on."
+  @doc """
+  Runs `fun`, the run of `verb` with `args` in `dir`, recorded by `start/3`: a run that raises or
+  exits is closed with an error reply before the failure goes on, so it never stays `running`.
+  """
+  @spec guard(String.t(), String.t(), [String.t()], (-> map())) :: map()
+  def guard(dir, verb, args, fun) do
+    start(dir, verb, args)
+    fun.()
+  catch
+    kind, reason ->
+      message = Exception.format(kind, reason, __STACKTRACE__)
+      finish(dir, verb, args, %{ok: false, v: 1, failures: [%{kind: "error", message: message}]})
+      :erlang.raise(kind, reason, __STACKTRACE__)
+  end
+
+  @doc """
+  Records `reply` as what the run begun by `start/3` answered, valid for the tree it started on. A
+  `check` or `format` writes files itself, so its reply is of the tree it ended on.
+  """
   @spec finish(String.t(), String.t(), [String.t()], map()) :: :ok
   def finish(dir, verb, args, reply) do
+    started = with %{"tree" => tree} <- read(dir), do: tree
+
     write(dir, %{
       "of" => Enum.join([verb | args], " "),
-      "tree" => tree(dir),
+      "tree" => if(verb in ~w(check format) or not is_binary(started), do: tree(dir), else: started),
       "state" => "done",
       "reply" => reply
     })
@@ -31,10 +52,11 @@ defmodule Menard.Run.Last do
   @doc """
   What `dir`'s last run says now: its stored reply (with `of`) when the tree is unchanged since it
   started; `running: true` while it goes on (its process is alive); `stale` when the tree changed
-  or the run's process died without an answer; `none` when nothing was run.
+  or the run's process died without an answer; `none` when nothing was run. `wait_ms` is how long
+  to wait for a run that is still going before saying `running`.
   """
-  @spec answer(String.t(), boolean()) :: map()
-  def answer(dir, wait? \\ false) do
+  @spec answer(String.t(), non_neg_integer()) :: map()
+  def answer(dir, wait_ms \\ 0) do
     case read(dir) do
       nil ->
         error("no run has been recorded for this checkout")
@@ -42,7 +64,7 @@ defmodule Menard.Run.Last do
       %{"state" => "running"} = saved ->
         cond do
           not alive?(saved["pid"]) -> error("the run `#{saved["of"]}` died without an answer")
-          wait? -> Process.sleep(250) && answer(dir, true)
+          wait_ms > 0 -> Process.sleep(250) && answer(dir, max(wait_ms - 250, 0))
           true -> %{ok: false, v: 1, running: true, of: saved["of"], pid: saved["pid"]}
         end
 

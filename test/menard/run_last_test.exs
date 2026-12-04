@@ -62,6 +62,26 @@ defmodule Menard.RunLastTest do
     assert ran[:ok]
   end
 
+  test "a run that raises is closed with its error, not left running", %{tmp_dir: dir} do
+    assert_raise RuntimeError, fn -> Last.guard(dir, "test", [], fn -> raise "boom" end) end
+
+    assert %{"ok" => false, "failures" => [%{"message" => "** (RuntimeError) boom" <> _}]} = last(dir)
+  end
+
+  test "a reply is of the tree the run started on, even when it was edited meanwhile", %{tmp_dir: dir} do
+    Last.start(dir, "test", [])
+    File.write!(Path.join(dir, "a.txt"), "edited during the run")
+    Last.finish(dir, "test", [], %{ok: true, v: 1})
+
+    assert %{ok: false, failures: [%{message: "stale: " <> _}]} = last(dir)
+  end
+
+  test "--wait on a run that goes on answers running when its time is up", %{tmp_dir: dir} do
+    Last.start(dir, "check", [])
+    {:ok, out} = Run.run(%{verb: "last", dir: dir, args: [], wait: true, timeout: 300})
+    assert %{running: true} = out
+  end
+
   test "a run still going says so", %{tmp_dir: dir} do
     Last.start(dir, "check", [])
     assert %{running: true, of: "check"} = last(dir)

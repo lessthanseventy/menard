@@ -158,7 +158,8 @@ defmodule Menard.Verbs.Run do
   end
 
   def run(%{verb: "last"} = p) do
-    with {:ok, dir} <- resolve(p[:dir] || ".", p), do: {:ok, Last.answer(dir, p[:wait] == true)}
+    with {:ok, dir} <- resolve(p[:dir] || ".", p),
+         do: {:ok, Last.answer(dir, if(p[:wait] == true, do: p[:timeout] || 100_000, else: 0))}
   end
 
   def run(%{verb: "cancel"} = p) do
