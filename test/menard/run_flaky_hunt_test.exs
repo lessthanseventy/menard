@@ -115,7 +115,9 @@ defmodule Menard.RunFlakyHuntTest do
 
       test "a" do
         if ExUnit.configuration()[:seed] == #{Flaky.seed(1)} do
+          # flake-ok: the fixture runs in its own mix; the formatter snapshots once a second, so the kill must land after one
           Enum.find(1..100, fn _ -> File.exists?(#{inspect(marker)}) or (Process.sleep(100) && false) end)
+          # flake-ok: as above, the snapshot must hold the running test before the kill
           Process.sleep(2_500)
           System.halt(124)
         end
