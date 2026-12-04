@@ -23,8 +23,8 @@ defmodule Menard.Layout do
       the others, before them where it was written above them (a catch-all last stays last), else
       after them. Public or private, split clauses do not build with warnings as errors.
     * a module with more private functions than it had: each new one with a public definition
-      below it goes to the module's end. A rename, or an arity changed, adds none and moves none;
-      a private macro stays above its use.
+      below it goes to the module's end. A rename, or an arity changed, adds none and moves none,
+      even beside a function that is new; a private macro stays above its use.
     * a module attribute it did not have, set once and read, below the first function: up above
       it, with its comment. Set twice, its place is its meaning; reading one set below the first
       function, it cannot go above it; read by nothing, it is the next definition's own.
@@ -226,6 +226,7 @@ defmodule Menard.Layout do
     before = Map.get(was, mod, [])
     privates = fn defs -> for({kind, na} <- defs, kind in @private, uniq: true, do: na) end
     old = privates.(before)
+    changed = substituted(before, defs)
 
     last_public =
       defs |> Enum.with_index() |> Enum.reject(fn {{kind, _}, _} -> kind in @private end) |> List.last()
@@ -235,7 +236,7 @@ defmodule Menard.Layout do
          # a private macro is defined above its first use, or the module does not compile
          {{_kind, na}, _i} <-
            Enum.find(Enum.with_index(defs), fn {{kind, na}, i} ->
-             kind == :defp and na not in old and i < last
+             kind == :defp and na not in old and na not in changed and i < last
            end),
          # a module the file defines twice cannot be addressed by name: its layout stays as written
          {:ok, spans} <- Menard.Clause.spans(content, "#{mod}.#{na}") do
@@ -246,6 +247,36 @@ defmodule Menard.Layout do
       _ -> nil
     end
   end
+
+  # the private functions of `defs` that took the place of one in `before` (an arity changed, a
+  # rename): where the definitions differ, a removed private and an added one side by side are one
+  # edited function, the same name first, then in order
+  defp substituted(before, defs) do
+    before
+    |> List.myers_difference(defs)
+    |> Enum.chunk_while(
+      {[], []},
+      fn
+        {:eq, _}, acc -> {:cont, acc, {[], []}}
+        {:del, d}, {_, i} -> {:cont, {d, i}}
+        {:ins, i}, {d, _} -> {:cont, {d, i}}
+      end,
+      &{:cont, &1, {[], []}}
+    )
+    |> Enum.flat_map(fn {removed, added} -> paired(privates_of(removed), privates_of(added)) end)
+    |> MapSet.new()
+  end
+
+  defp privates_of(defs), do: for({kind, na} <- defs, kind in @private, do: na)
+
+  defp paired(removed, added) do
+    same = for na <- added, Enum.any?(removed, &(name(&1) == name(na))), do: na
+    rest = Enum.reject(added, &(&1 in same))
+    left = Enum.reject(removed, fn r -> Enum.any?(added, &(name(&1) == name(r))) end)
+    same ++ Enum.take(rest, length(left))
+  end
+
+  defp name(na), do: na |> String.split("/") |> hd()
 
   # the lines of `spans` (0-based `{a, b}`) taken out and put back before line `to`, or after it, a
   # blank line between them and their new neighbour, and between two where one was; where a span

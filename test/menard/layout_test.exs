@@ -119,6 +119,57 @@ defmodule Menard.LayoutTest do
     assert Layout.private_last(was, renamed) == {renamed, []}
   end
 
+  test "a defp that sits between defs and is renamed stays in place when another defp is added" do
+    was = """
+    defmodule T do
+      def a, do: 1
+
+      defp m(x), do: x
+
+      def b, do: 2
+
+      defp n(x), do: x
+
+      def c, do: 3
+    end
+    """
+
+    after_edit = """
+    defmodule T do
+      def a, do: new_one(1)
+
+      defp new_one(x), do: x
+
+      defp m(x, y), do: x + y
+
+      def b, do: 2
+
+      defp n(x), do: x + 1
+
+      def c, do: 3
+    end
+    """
+
+    assert {code, ["new_one/1 to the module's end, below its public functions"]} =
+             Layout.private_last(was, after_edit)
+
+    assert code == """
+           defmodule T do
+             def a, do: new_one(1)
+
+             defp m(x, y), do: x + y
+
+             def b, do: 2
+
+             defp n(x), do: x + 1
+
+             def c, do: 3
+
+             defp new_one(x), do: x
+           end
+           """
+  end
+
   test "an original that does not parse (a rebase conflict) has nothing to compare: no layout move" do
     was = """
     defmodule T do
