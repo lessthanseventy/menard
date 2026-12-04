@@ -43,7 +43,9 @@ defmodule Menard.Git.Chain do
           }
         end)
 
-      go(dir, file, %{onto: onto_sha, steps: steps, at: 0})
+      state = %{onto: onto_sha, steps: steps, at: 0}
+      save(file, state)
+      go(dir, file, state)
     end
   end
 
@@ -173,13 +175,14 @@ defmodule Menard.Git.Chain do
     end
   end
 
+  # the stopped step too: resolve may have finished its rebase before the abort
   defp put_back(dir, state) do
     state.steps
-    |> Enum.take(state.at)
-    |> Enum.reject(&(&1.new == &1.old))
+    |> Enum.take(state.at + 1)
+    |> Enum.reject(&(tip!(dir, &1.branch) == &1.old))
     |> Enum.reduce_while(:ok, fn step, :ok ->
       result =
-        if step.worktree,
+        if is_binary(step.worktree) and not step.temp,
           do: Git.git(step.worktree, ["reset", "-q", "--keep", step.old]),
           else: Git.git(dir, ["update-ref", "refs/heads/" <> step.branch, step.old])
 

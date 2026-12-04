@@ -163,4 +163,33 @@ defmodule Menard.GitChainTest do
     assert GitRepo.git!(tree2, ["status", "--porcelain"]) == ""
     refute Chain.in_progress?(repo)
   end
+
+  test "--abort after resolve finished step 2's rebase puts every branch back", %{tmp_dir: dir} do
+    {repo, tree2} = conflicted(dir)
+    old = Map.new(~w(s1 s2 s3), &{&1, tip(repo, &1)})
+
+    assert {:ok, %{done: false}} = chain(repo, %{branches: ~w(s1 s2 s3)})
+
+    assert {:ok, %{done: true}} =
+             Verbs.Git.run(%{verb: "resolve", dir: tree2, file: "a.txt", hunks: ["1=theirs"]})
+
+    refute tip(repo, "s2") == old["s2"]
+
+    assert {:ok, %{aborted: true}} = chain(repo, %{abort: true})
+    assert Map.new(~w(s1 s2 s3), &{&1, tip(repo, &1)}) == old
+    assert GitRepo.git!(tree2, ["status", "--porcelain"]) == ""
+  end
+
+  test "a chain already in place answers every branch unchanged", %{tmp_dir: dir} do
+    repo = repo(dir)
+    step(repo, "s1", "main")
+    step(repo, "s2", "s1")
+    old = {tip(repo, "s1"), tip(repo, "s2")}
+
+    assert {:ok,
+            %{chain_ok: true, branches: [%{unchanged: true, commits: 1}, %{unchanged: true, commits: 1}]}} =
+             chain(repo, %{branches: ~w(s1 s2)})
+
+    assert {tip(repo, "s1"), tip(repo, "s2")} == old
+  end
 end
