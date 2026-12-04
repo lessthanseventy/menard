@@ -224,7 +224,7 @@ defmodule Menard.RunTest do
     menard: mix test did not finish in 30s, and was stopped
     """
 
-    assert Enum.any?(Output.parse_test(out, 124).failures, &(&1.kind == "timeout"))
+    assert [%{kind: "timeout"} | _] = Output.parse_test(out, 124).failures
   end
 
   test "a warning mix prints with no place is not given the next diagnostic's" do

@@ -415,17 +415,13 @@ defmodule Menard.Run.Flaky do
   end
 
   # a run the deadline killed is that, not a failure of its tests: the runs before it still count
-  defp counted(%{failures: [_ | _]} = reply, files, plan, acc) do
-    if timed_out?(reply), do: :deadline, else: counted_run(reply, files, plan, acc)
-  end
-
-  defp counted(reply, files, plan, acc), do: counted_run(reply, files, plan, acc)
+  defp counted(%{failures: [%{kind: "timeout"} | _]}, _files, _plan, _acc), do: :deadline
 
   # a red run that ran no test (a file that does not compile) is that, not a flake
-  defp counted_run(%{slowest: nil}, _files, _plan, _acc), do: :unrun
-  defp counted_run(%{ok: false, slowest: [], failures: [_ | _]}, _files, _plan, _acc), do: :unrun
+  defp counted(%{slowest: nil}, _files, _plan, _acc), do: :unrun
+  defp counted(%{ok: false, slowest: [], failures: [_ | _]}, _files, _plan, _acc), do: :unrun
 
-  defp counted_run(reply, files, plan, acc) do
+  defp counted(reply, files, plan, acc) do
     failed = for f <- reply.failures, f[:kind] == "test", into: %{}, do: {key(f), f}
     ran = for t <- reply.slowest, in_files?(t.at, files), into: %{}, do: {key(t), t}
     ran = Map.merge(ran, Map.filter(failed, fn {_k, f} -> f[:at] == nil or in_files?(f.at, files) end))

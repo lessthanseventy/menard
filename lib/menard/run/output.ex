@@ -23,7 +23,7 @@ defmodule Menard.Run.Output do
     # an umbrella's apps each print a run, and each may hold a test file's errors
     suites = suites(held)
     compile = runs |> Enum.take(max(2, suites + 1)) |> Enum.join() |> diagnostics(dir)
-    failures = failures ++ compile ++ stopped(out, failures)
+    failures = stopped(out, failures) ++ failures ++ compile
     # every test filtered out is no green, whatever mix's exit: `ok, tests: 0` read as "it passes"
     # (up3-oban 03: a new test under a tag the test_helper excludes, and ~30 calls to find out why)
     none_ran? = tests == 0 and (excluded || 0) > 0
