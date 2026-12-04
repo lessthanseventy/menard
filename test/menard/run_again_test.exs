@@ -69,6 +69,7 @@ defmodule Menard.RunAgainTest do
     assert Again.plan(dir, false) == [{"test", ["test/a_test.exs:5"]}]
   end
 
+  @tag skip: System.find_executable("mise") == nil && "needs mise on PATH"
   test "--wider runs the failing files and the failing e2e section, plus smoke where the repo has it",
        %{tmp_dir: dir} do
     task = Path.join(dir, ".mise/tasks/smoke")
@@ -97,8 +98,13 @@ defmodule Menard.RunAgainTest do
     Again.remember(dir, "test", ["test/a_test.exs:5"], %{ok: true, failures: []})
     assert Again.plan(dir, false) == []
 
-    red(dir, "test", [], [%{kind: "test", name: "parses x", message: "no"}])
+    red(dir, "test", [], [%{kind: "test", name: "parses x", at: "src/x.zig:12", message: "no"}])
     Again.remember(dir, "test", ["--test-filter", "parses x"], %{ok: true, failures: []})
+    assert Again.plan(dir, false) == []
+
+    red(dir, "e2e", [], [%{kind: "e2e", name: "a|b", screen: "x"}, @e2e])
+    [{"e2e", args}] = Again.plan(dir, false)
+    Again.remember(dir, "e2e", args, %{ok: true, failures: []})
     assert Again.plan(dir, false) == []
   end
 

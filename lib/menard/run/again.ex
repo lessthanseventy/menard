@@ -109,7 +109,11 @@ defmodule Menard.Run.Again do
   # what a run of `verb` with `args` covers of each kind: :all, :none (only adds), `{:files, fs}`
   # or `{:entries, entries}`
   defp scopes("e2e", ["--only", "^(" <> rest]) do
-    names = rest |> String.trim_trailing(")$") |> String.split("|") |> Enum.map(&%{"name" => unescape(&1)})
+    names =
+      ~r/(?:\\.|[^|\\])+/
+      |> Regex.scan(String.trim_trailing(rest, ")$"))
+      |> Enum.map(fn [alternative] -> %{"name" => unescape(alternative)} end)
+
     [{"e2e", {:entries, names}}]
   end
 
@@ -153,7 +157,9 @@ defmodule Menard.Run.Again do
   defp kept(_old, :all), do: []
   defp kept(old, :none), do: old
   defp kept(old, {:files, files}), do: Enum.reject(old, &(file(&1["at"]) in files))
-  defp kept(old, {:entries, entries}), do: old -- entries
+
+  defp kept(old, {:entries, entries}),
+    do: Enum.reject(old, fn entry -> Enum.any?(entries, &(Map.take(entry, Map.keys(&1)) == &1)) end)
 
   defp entries(failures, "test"),
     do: for(%{kind: "test", at: at} <- failures, is_binary(at), at =~ ~r/\.exs?:\d+$/, do: %{"at" => at})
