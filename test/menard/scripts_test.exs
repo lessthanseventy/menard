@@ -309,6 +309,8 @@ defmodule Menard.ScriptsTest do
     end
 
     for command <- [
+          "zig build -h",
+          "zig build --help",
           "zig build run",
           "zig build -Dx run",
           "mise run check",
@@ -319,6 +321,16 @@ defmodule Menard.ScriptsTest do
         ] do
       refute refused?(command), command
     end
+  end
+
+  test "a build run past menard with no filter on it is not told it has one" do
+    for command <- ["zig build test > /tmp/out 2>&1", "zig build test"] do
+      why = Scripts.refused(command, @menard)
+      assert why =~ "#{@menard} run test", command
+      refute why =~ "filter", command
+    end
+
+    assert Scripts.refused("zig build test | tail", @menard) =~ "a filter on it drops the summary"
   end
 
   test "a refused script is told the shell's edit first: the agent refused is in the shell" do

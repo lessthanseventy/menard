@@ -58,7 +58,8 @@ defmodule Menard.Scripts do
   # its `test` step), `zig test`. `zig build run` and other steps are the project's own
   # a flag's value is let through only where it is known (`--summary all`, `-j4`): `-Dx run` is
   # a step, not a value
-  @zig_flags ~S"(?:\s+(?:--summary\s+\w+|-j\s*\d+|-\S+))*"
+  # `-h`/`--help` is no build: text for whoever reads it
+  @zig_flags ~S"(?:\s+(?:--summary\s+\w+|-j\s*\d+|-(?!h(?:\s|$)|-help(?:\s|$))\S+))*"
   @built Regex.compile!(
            @starts <>
              @wrapped <>
@@ -82,7 +83,12 @@ defmodule Menard.Scripts do
         filtered_why(command)
 
       built = built(command) ->
-        "`#{built}` runs the build or the tests around menard, and a filter on it drops the summary. " <>
+        why =
+          if Regex.match?(~r/\|/, commands_of(command)),
+            do: "a filter on it drops the summary",
+            else: "its output is not the summary menard answers with"
+
+        "`#{built}` runs the build or the tests around menard, and #{why}. " <>
           "Run `#{menard} run build` or `#{menard} run test`: one JSON line, read whole."
 
       why = waiting(command) ->
