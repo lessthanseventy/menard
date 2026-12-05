@@ -284,7 +284,7 @@ fi
 self="$PWD/bin/menard"
 
 # every lib/mix/tasks/menard.*.ex (a test holds the two to each other)
-verbs="help|edit|outline|find|deps|attr|clause|stmt|block|module|directive|rename|write|run|map|where|mcp|guard|hook|version|git"
+verbs="help|edit|outline|find|deps|attr|clause|stmt|block|module|directive|rename|write|run|mutate|map|where|mcp|guard|hook|version|git"
 
 verb="${1:-}"
 # `--help`, and `VERB --help`: the help, of everything or of the verb

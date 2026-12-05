@@ -77,6 +77,7 @@ defmodule Menard.Verbs.Noun do
       Verbs.Find,
       Verbs.Git,
       Verbs.Run,
+      Verbs.Mutate,
       Verbs.Hook
     ]
   end

@@ -60,6 +60,7 @@ module     one whole module of a file that holds several
 write      a whole file, parse-checked and formatted
 deps       what a function uses; a dependency added or upgraded
 run        tests, the gate, compile, format, credo: one JSON line, every failure with its file and line
+mutate     prove a test bites: blank or replace a line, run the test expecting red, always restore
 map        every module of the project, its file and public functions
 where      the function a file:line is in
 version    which menard, on which Elixir and OTP; in a session, its server's, and if it is behind

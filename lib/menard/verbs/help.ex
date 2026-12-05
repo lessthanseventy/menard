@@ -51,6 +51,8 @@ defmodule Menard.Verbs.Help do
      ["menard deps lib/shop/cart.ex total/2", ~s(menard deps add '{:req, "~> 0.5"}')]},
     {"run", "tests, the gate, compile, format, credo: one JSON line, every failure with its file and line",
      ["menard run test test/shop/cart_test.exs:12", "menard run check"]},
+    {"mutate", "prove a test bites: blank or replace a line, run the test expecting red, always restore",
+     ["menard mutate lib/shop/cart.ex:42 --test test/shop/cart_test.exs"]},
     {"map", "every module of the project, its file and public functions", ["menard map"]},
     {"where", "the function a file:line is in", ["menard where lib/shop/cart.ex:42"]},
     {"version", "which menard this is: in a session's shell, the one its server runs, and if it is behind",

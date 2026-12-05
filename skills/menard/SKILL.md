@@ -85,6 +85,10 @@ as `test "its name"`, or `FILE.zig:LINE`) reads one. Then match the SHAPE of the
 
 A function name repeated across modules is `Mod.Name.fun/2`.
 
+Does a new test bite? `mutate {at: ["lib/a.ex:42"], test: "test/a_test.exs", with?}` blanks (or
+replaces) the line, runs that test file and restores the file, always: `red` bites, `green` does not
+cover the line, `broke` the mutant did not compile (give a `with` that does).
+
 ## The language server
 
 Claude Code also has the Elixir language server (expert, the plugin's `lspServers`), through its
