@@ -453,6 +453,7 @@ defmodule Menard.RunQueueTest do
       sleeper(dir, "x")
       File.rm!(Path.join(dir, "pid-x"))
       {:ok, %{run: 6}} = run(%{verb: "e2e", args: ["--only", "x"], dir: wt})
+      sleeper(dir, "x")
 
       assert [%{"id" => 5}, %{"id" => 5, "result" => "cancelled"}, %{"id" => 6, "target" => "e2e --only x"}] =
                lines(feed)
@@ -490,9 +491,37 @@ defmodule Menard.RunQueueTest do
       assert [_, %{"id" => 9, "ended_at" => _, "result" => "green"}] = lines(feed)
     end
 
-    test "a queued run's child ends its line green or red", %{wt: wt, feed: feed} do
-      assert {:ok, %{ok: true}} = run(%{verb: "format", args: [], dir: wt, wait: true, run_id: 8})
-      assert [%{"kind" => "run", "id" => 8, "result" => "green"}] = lines(feed)
+    test "the script that holds a queued run ends its line green, red, and red for a dead child",
+         %{tmp_dir: dir, feed: feed} do
+      env = [{"PATH", Path.join(dir, "bin") <> ":" <> System.get_env("PATH")}]
+
+      for {cmd, n} <- [
+            {"echo '{\"ok\":true,\"v\":1}'", 8},
+            {"echo '{\"ok\":false,\"v\":1}'", 9},
+            {"kill -9 $$", 10}
+          ] do
+        args = [
+          "-c",
+          Queue.script(),
+          "sh",
+          dir <> "/log#{n}",
+          dir <> "/res#{n}",
+          "77",
+          "#{n}",
+          feed,
+          "sh",
+          "-c",
+          cmd
+        ]
+
+        assert {_, 0} = System.cmd("sh", args, env: env, stderr_to_stdout: true)
+      end
+
+      assert [
+               %{"id" => 8, "result" => "green", "ended_at" => _},
+               %{"id" => 9, "result" => "red"},
+               %{"id" => 10, "result" => "red"}
+             ] = lines(feed)
     end
   end
 

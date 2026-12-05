@@ -6,7 +6,6 @@ defmodule Menard.Verbs.Run do
   false is an answer, never a refusal.
   """
 
-  alias Menard.Hook.Pulse
   alias Menard.Run.Again
   alias Menard.Run.Committed
   alias Menard.Run.Last
@@ -219,9 +218,6 @@ defmodule Menard.Verbs.Run do
 
       reply = result |> Menard.Run.lean() |> Map.merge(said) |> Map.merge(where(dir))
       Queue.settle(timer, reply, qopts)
-
-      if id = p[:run_id],
-        do: Pulse.ended(Menard.session_env("CLAUDE_CODE_SESSION_ID"), id, Menard.encode(reply), p[:pulse_dir])
 
       {:ok, reply}
     end

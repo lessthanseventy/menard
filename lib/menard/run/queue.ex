@@ -21,15 +21,21 @@ defmodule Menard.Run.Queue do
   # how long a launcher waits on a run before handing it over, in ms
   @early 100_000
 
-  # runs as `sh -c SCRIPT sh LOG RESULT TICKET RUN CMD…`; the shell's own stdio goes to the log
-  # first, so the caller's pipe is not held open
+  # runs as `sh -c SCRIPT sh LOG RESULT TICKET RUN FEED CMD…`; the shell's own stdio goes to the log
+  # first, so the caller's pipe is not held open. It ends the run's feed line, so a child that dies
+  # without an answer does not leave the run open there.
   @script ~S"""
-  log=$1 result=$2 ticket=$3 run=$4; shift 4
+  log=$1 result=$2 ticket=$3 run=$4 feed=$5; shift 5
   exec </dev/null >"$log" 2>&1
   "$@"; code=$?
   grep '^{' "$log" | grep -v '^{"progress":true' | tail -n 1 >"$result"
   if [ ! -s "$result" ]; then
     printf '{"ok":false,"v":1,"failures":[{"kind":"error","message":"the run ended with exit %s and gave no result; its output is %s"}]}\n' "$code" "$log" >"$result"
+  fi
+  if [ -n "$feed" ]; then
+    if grep -q '"ok":true' "$result"; then verdict=green; else verdict=red; fi
+    now=$(date +%s)
+    printf '{"v":1,"at":%s,"kind":"run","id":%s,"ended_at":%s,"result":"%s"}\n' "$now" "$run" "$now" "$verdict" >>"$feed"
   fi
   babylon run-queue done "$ticket" "$run" "$(cat "$result")"
   """
@@ -176,7 +182,8 @@ defmodule Menard.Run.Queue do
 
       case System.cmd(
              setsid,
-             ["-f", "sh", "-c", @script, "sh", log, result, Integer.to_string(ticket), run] ++ child,
+             ["-f", "sh", "-c", @script, "sh", log, result, Integer.to_string(ticket), run] ++
+               [Pulse.feed(session, opts[:pulse_dir])] ++ child,
              env: [
                {"BABYLON_RUN", run},
                {@dir_key, Path.expand(dir)},

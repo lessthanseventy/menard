@@ -58,6 +58,17 @@ defmodule Menard.Hook.Pulse do
     run_line(session, run, %{ended_at: now, result: result(json)}, in_dir)
   end
 
+  @doc "The file a session's run lines go to, `\"\"` where there is no sessions directory or no session."
+  @spec feed(String.t() | nil, String.t() | nil) :: String.t()
+  def feed(session, in_dir \\ nil) do
+    with dir when is_binary(dir) <- in_dir || dir(),
+         true <- is_binary(session) and session != "none" and File.dir?(dir) do
+      path(dir, session)
+    else
+      _ -> ""
+    end
+  end
+
   @doc "Removes session `session`'s file, at its end."
   @spec forget(String.t() | nil, String.t()) :: :ok
   def forget(dir, session) do
