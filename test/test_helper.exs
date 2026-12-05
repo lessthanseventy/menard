@@ -4,8 +4,15 @@
 # tests past their timeout, and finished no sooner (374 s against 397 s, 1 timeout against 0)
 # :expert_index waits on a real language server's index, which the suite's own load starves:
 # `mix precommit` runs it alone after
+# a branch's suite leaves out the tiers whose code it did not change (Menard.Test.Tiers), and the
+# files babylon's own stage ran green on this tree just before: both are in ExUnit's "Excluding" line
+tiers =
+  for tier <- Menard.Test.Tiers.skipped_here(Path.expand("..", __DIR__), System.argv()), do: {:tier, tier}
+
+ran = for file <- String.split(System.get_env("BABYLON_OWN_GREEN", "")), do: {:file, Path.expand(file)}
+
 ExUnit.start(
-  exclude: [:corpus, :expert_index],
+  exclude: [:corpus, :expert_index] ++ tiers ++ ran,
   max_cases: max(div(System.schedulers_online(), 2), 2),
   formatters: [ExUnit.CLIFormatter, Menard.Test.Slowest]
 )

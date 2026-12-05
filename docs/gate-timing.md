@@ -36,3 +36,19 @@ seed 2, same machine: 661 tests, 155 s summed, before; 111 tests, 76 s summed, a
 2026-12-04: at most 8 edits still cost 242 s of CPU per gate run, 15% of the suite (the suite's
 CPU read from its own systemd scope, which load does not move). The gate now takes at most 2; every
 edit is still taken over successive seeds and at release (`MENARD_IDENTITY=full`).
+
+2026-12-05: a gate's wall time is the suite's CPU (about 1,100 s) over the cores the gate gets:
+238.6 s on a quiet machine (4.6 cores), 600-750 s beside two other gates and a dozen sessions
+(1.5-1.8 cores). Nothing waits on a lock or a pool, so only less CPU makes a loaded gate shorter.
+Three cuts, none of which a session can show by a run of its own (the next gates' logs do):
+
+- **Tiers** (`test/support/tiers.ex`). Three groups of tests against real processes each guard one
+  part of menard: the launcher and install tests (about 200 s of CPU), the zig runner's (113 s), the
+  flaky hunt, judge and flake tests (about 137 s). A branch's suite leaves a tier out when no file
+  it changed is on the tier's paths; main, a release, CI and a run that names its test files run
+  them all. A change outside a tier's paths that breaks it shows on the next run that includes
+  the tier, not on its own gate: that is the trade, and the identity corpus stays in every gate.
+- **The own stage's files** are not run a second time by the full check, once babylon names them
+  in `BABYLON_OWN_GREEN` (they were 95-412 s of a 520-1,050 s gate).
+- **The suite ends its output with its slowest modules and tests**, so a gate's log answers "where
+  did the time go" without a serial run by hand.

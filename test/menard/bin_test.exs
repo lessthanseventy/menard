@@ -9,6 +9,7 @@ defmodule Menard.BinTest do
 
   # A verb run without --frozen compiles menard first, and in a fresh worktree every dep with it:
   # 28 s cold at load average 17, past ExUnit's 60 s default on a host loaded 60 and more
+  @moduletag tier: :launcher
   @moduletag timeout: 300_000
 
   @root Path.expand("../..", __DIR__)

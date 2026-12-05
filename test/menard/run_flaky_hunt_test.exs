@@ -8,6 +8,7 @@ defmodule Menard.RunFlakyHuntTest do
   alias Menard.Run.Slot
   alias Menard.Test.Host
 
+  @moduletag tier: :flaky
   @moduletag timeout: 300_000
   @moduletag :tmp_dir
 

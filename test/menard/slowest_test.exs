@@ -6,7 +6,6 @@ defmodule Menard.SlowestTest do
   defp finished(module, line, ms) do
     %ExUnit.Test{
       module: module,
-      name: :test,
       time: ms * 1000,
       tags: %{file: Path.expand("test/a_test.exs"), line: line}
     }

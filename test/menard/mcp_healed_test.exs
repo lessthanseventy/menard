@@ -4,6 +4,7 @@ defmodule Menard.MCPHealedTest do
   # server starts the session again itself, initialized as the client left it.
   use ExUnit.Case, async: true
 
+  @moduletag tier: :launcher
   @moduletag timeout: 300_000
   @moduletag :tmp_dir
 

@@ -5,6 +5,8 @@ defmodule Menard.RunZigTest do
 
   alias Menard.Run.Zig
 
+  @moduletag tier: :zig_runner
+
   # one `zig init` with its build runner compiled, copied into each test: a fresh project's first
   # build compiles build.zig (~3 s of CPU). No test step has run in it, so no test's run is cached.
   setup_all do

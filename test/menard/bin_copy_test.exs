@@ -7,6 +7,7 @@ defmodule Menard.BinCopyTest do
 
   # a copy builds menard from its deps: 22 s at load 55 for the first verb; the cold mcp case
   # past 60 s there
+  @moduletag tier: :launcher
   @moduletag timeout: 300_000
 
   import Menard.Test.Checkout

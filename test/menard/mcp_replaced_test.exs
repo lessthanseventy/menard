@@ -9,6 +9,7 @@ defmodule Menard.MCPReplacedTest do
   alias Menard.MCP.Reply
   alias Menard.Test.SharedVM
 
+  @moduletag tier: :launcher
   @moduletag timeout: 300_000
   @moduletag :tmp_dir
 

@@ -2,6 +2,8 @@ defmodule Menard.InstallLocalTest do
   # scripts/install-local.sh against a stub repo whose bin/menard stands in for the build
   use ExUnit.Case, async: true
 
+  @moduletag tier: :launcher
+
   @script Path.expand("../../scripts/install-local.sh", __DIR__)
 
   defp setup_repo(dir, build) do

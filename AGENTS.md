@@ -11,6 +11,10 @@ with the plugin as a skill, and it is the one copy of that reference.
   without `--frozen` the tool locks itself out of finishing its own change.
 - The gate is `bin/menard run check`: format, warnings-as-errors, and the tests, including the
   identity corpus (`test/menard/identity_test.exs` over this repo and `test/fixtures/weird.ex`).
+  On a branch the suite leaves out a tier (`@moduletag tier:`: the launcher and install tests, the
+  zig runner's, the flaky hunt's) whose code the branch did not change: `test/support/tiers.ex`
+  has each tier's paths, and a new file a tier's tests stand on is added there. On main, at a
+  release and in a run that names its test files, every tier runs.
 - A verb's stdout is its answer (for `run`, one JSON line: `ok` and the counts when green, the
   `failures` when red) and stderr is only a refusal or a real error; menard building itself is
   silent unless the build fails. A write's or a `run`'s reply piped through `jq`/`head`/`grep` is

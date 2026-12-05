@@ -3,6 +3,7 @@ defmodule Menard.CheckoutCopyTest do
 
   import Menard.Test.Checkout
 
+  @moduletag tier: :launcher
   @moduletag timeout: 300_000
 
   # a source this checkout edited since its own build is compiled in the copy too (that is bin/menard's

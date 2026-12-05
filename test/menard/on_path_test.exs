@@ -3,6 +3,8 @@ defmodule Menard.OnPathTest do
   # bin/menard (a worktree's own code), anywhere else the checkout it was installed from.
   use ExUnit.Case, async: true
 
+  @moduletag tier: :launcher
+
   @shim Path.expand("../../scripts/menard-on-path", __DIR__)
 
   defp git_init!(dir), do: {_, 0} = System.cmd("git", ["init", "-q", dir])

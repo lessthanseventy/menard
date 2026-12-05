@@ -5,6 +5,7 @@ defmodule Menard.BinCopyReadonlyTest do
 
   import Menard.Test.Checkout
 
+  @moduletag tier: :launcher
   @moduletag timeout: 300_000
 
   @tag :tmp_dir

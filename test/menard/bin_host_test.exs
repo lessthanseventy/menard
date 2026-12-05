@@ -5,6 +5,7 @@ defmodule Menard.BinHostTest do
   use ExUnit.Case, async: true
 
   # a first verb after menard's source changed compiles it: past 60 s on a loaded box
+  @moduletag tier: :launcher
   @moduletag timeout: 300_000
 
   alias Menard.Test.Host

@@ -5,6 +5,7 @@ defmodule Menard.BinCopyLockTest do
 
   import Menard.Test.Checkout
 
+  @moduletag tier: :launcher
   @moduletag timeout: 300_000
 
   @root Path.expand("../..", __DIR__)

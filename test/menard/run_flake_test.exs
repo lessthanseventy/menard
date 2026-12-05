@@ -7,6 +7,7 @@ defmodule Menard.RunFlakeTest do
   alias Menard.Test.Host
 
   # real mix runs in a tmp project, stretched by the box's load (see Menard.RunTest)
+  @moduletag tier: :flaky
   @moduletag timeout: 150_000
   @moduletag :tmp_dir
 

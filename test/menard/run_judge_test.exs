@@ -6,6 +6,7 @@ defmodule Menard.RunJudgeTest do
   alias Menard.Run
   alias Menard.Test.Host
 
+  @moduletag tier: :flaky
   @moduletag timeout: 300_000
   @moduletag :tmp_dir
 
