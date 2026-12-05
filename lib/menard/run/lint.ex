@@ -103,7 +103,9 @@ defmodule Menard.Run.Lint do
 
   def only_changed(issues, dir) do
     {lines, hunks} = changes(issues, dir)
-    defs = Map.new(Map.keys(hunks), &{&1, def_spans(Path.join(dir, &1))})
+    # def spans are Elixir's: another language's file (zlint's .zig) is never parsed as Elixir
+    elixir = hunks |> Map.keys() |> Enum.filter(&String.ends_with?(&1, [".ex", ".exs"]))
+    defs = Map.new(elixir, &{&1, def_spans(Path.join(dir, &1))})
 
     Enum.filter(issues, fn %{at: at} ->
       [file, line] = split_at(at)

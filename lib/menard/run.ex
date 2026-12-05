@@ -654,8 +654,12 @@ defmodule Menard.Run do
         }
 
       exe ->
+        # zlint's own errors go in the reply's tail, not menard's stderr; JSON lines are read alone
         {out, status} =
-          System.cmd(exe, ["--format", "json", "--no-summary" | drop_format(files)], cd: run.dir)
+          System.cmd(exe, ["--format", "json", "--no-summary" | drop_format(files)],
+            cd: run.dir,
+            stderr_to_stdout: true
+          )
 
         zlint_reply(Lint.zlint_issues(out), status, out, run.dir, changed)
     end

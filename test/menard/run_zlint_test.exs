@@ -30,6 +30,18 @@ defmodule Menard.RunZlintTest do
   end
 
   @tag :tmp_dir
+  test "a zlint.json with no zlint on PATH fails, naming it, instead of skipping", %{tmp_dir: dir} do
+    File.write!(Path.join(dir, "zlint.json"), "{}")
+    File.mkdir_p!(Path.join(dir, "empty"))
+    path = System.get_env("PATH")
+    System.put_env("PATH", Path.join(dir, "empty"))
+    on_exit(fn -> System.put_env("PATH", path) end)
+
+    assert %{ok: false, failures: [%{kind: "error", message: "zlint is not installed" <> _}]} =
+             Run.result(dir, "credo", [])
+  end
+
+  @tag :tmp_dir
   test "run credo --changed runs zlint on a Zig repo and keeps the changed lines", %{tmp_dir: dir} do
     bin = Path.join(dir, "bin")
     File.mkdir_p!(bin)
