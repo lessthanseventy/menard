@@ -218,7 +218,6 @@ defmodule Menard.Verbs.Run do
 
       reply = result |> Menard.Run.lean() |> Map.merge(said) |> Map.merge(where(dir))
       Queue.settle(timer, reply, qopts)
-
       {:ok, reply}
     end
   end

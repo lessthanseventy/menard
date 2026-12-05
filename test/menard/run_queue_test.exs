@@ -96,6 +96,7 @@ defmodule Menard.RunQueueTest do
           result,
           "77",
           "5",
+          "",
           "sh",
           "-c",
           "echo '#{progress}'; exit 1"
