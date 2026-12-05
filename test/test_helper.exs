@@ -38,6 +38,15 @@ System.delete_env("CLAUDE_CODE_SESSION_ID")
 # and by its env file, which every SessionStart a test sends would append menard's PATH line to
 System.delete_env("CLAUDE_ENV_FILE")
 
+# no test reaches the machine's babylon (the gate's checkout is a ticket's worktree, where a
+# handed-over run registers with it); tests that exercise babylon put their own fake first on PATH
+fake_babylon = Path.join(System.tmp_dir!(), "menard-test-babylon-#{System.pid()}")
+File.mkdir_p!(fake_babylon)
+File.write!(Path.join(fake_babylon, "babylon"), "#!/bin/sh\nexit 1\n")
+File.chmod!(Path.join(fake_babylon, "babylon"), 0o755)
+System.put_env("PATH", fake_babylon <> ":" <> System.get_env("PATH"))
+ExUnit.after_suite(fn _ -> File.rm_rf(fake_babylon) end)
+
 # A verb given no root works where its caller stood, and for this VM that was this checkout: a
 # test that lost its root renamed through lib/. Where a test names no directory, an empty one.
 nowhere = Path.join(System.tmp_dir!(), "menard-test-nowhere-#{System.pid()}")
