@@ -492,7 +492,7 @@ defmodule Menard.Run.Progress do
       ])
       |> Map.put(:running_unit, List.last(state.open))
 
-    File.write(status_file(id), JSON.encode!(saved))
+    File.write(status_file(id), saved |> Menard.Run.Output.scrub() |> JSON.encode!())
     state
   end
 

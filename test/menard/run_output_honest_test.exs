@@ -3,6 +3,15 @@ defmodule Menard.RunOutputHonestTest do
 
   alias Menard.Run.Output
 
+  test "scrub replaces invalid bytes anywhere in a reply, so the JSON encode of a red e2e run holds" do
+    out = "FAIL  plan board\n      | bad \xFF byte\n"
+    reply = Output.scrub(%{ok: false, failures: Output.e2e_failures(out), tail: Output.tail(out), n: 1})
+
+    assert [%{screen: "bad � byte"}] = reply.failures
+    assert reply.tail =~ "bad � byte"
+    assert is_binary(JSON.encode!(reply))
+  end
+
   test "a green exit with no counts in its output says it parsed nothing" do
     assert %{ok: true, tests: nil, parsed: false} = Output.parse_test("compiled\n", 0)
     assert %{ok: true, tests: nil, parsed: false} = Output.parse_check("compiled\n", 0, [], ".")

@@ -120,6 +120,17 @@ defmodule Menard.Run.Output do
   @spec e2e_failures(String.t()) :: [map()]
   def e2e_failures(out), do: out |> String.split("\n") |> Enum.map(&unprefixed/1) |> e2e_entries()
 
+  @doc """
+  `reply` with every invalid UTF-8 byte in its strings replaced by U+FFFD: a run's output is the
+  tool's, and one stray byte must not lose the reply to the JSON encode.
+  """
+  @spec scrub(term()) :: term()
+  def scrub(text) when is_binary(text), do: String.replace_invalid(text)
+  def scrub(%{__struct__: _} = struct), do: struct
+  def scrub(map) when is_map(map), do: Map.new(map, fn {k, v} -> {k, scrub(v)} end)
+  def scrub(list) when is_list(list), do: Enum.map(list, &scrub/1)
+  def scrub(other), do: other
+
   @doc "The last lines of `out`: what a verb with nothing parsed has to show."
   @spec tail(String.t()) :: String.t()
   def tail(out), do: out |> String.split("\n") |> Enum.take(-12) |> Enum.join("\n")
