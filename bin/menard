@@ -244,7 +244,28 @@ if ((!frozen)) && [[ ! -d deps && ! -d "_build/${MIX_ENV:-dev}" ]]; then
     seed=${seed%/"$fetched"}
     cp -a "$seed/deps" deps
     mkdir -p _build
-    [[ -d "$seed/_build/${MIX_ENV:-dev}" ]] && cp -a "$seed/_build/${MIX_ENV:-dev}" "_build/${MIX_ENV:-dev}"
+    if [[ -d "$seed/_build/${MIX_ENV:-dev}" ]]; then
+      cp -a "$seed/_build/${MIX_ENV:-dev}" "_build/${MIX_ENV:-dev}"
+      # mix's manifest names the directory it built in and rebuilds every file anywhere else, so
+      # name this one; it keeps its mtime, so the sources that changed since still compile
+      seed_built_at=$(cat "$seed/_build/${MIX_ENV:-dev}/.menard-built-at" 2>/dev/null || true)
+      ${run[@]+"${run[@]}"} elixir -e '
+        [manifest, old, new] = System.argv()
+        if File.regular?(manifest) do
+          {:ok, %{mtime: mtime}} = File.stat(manifest, time: :posix)
+          term =
+            manifest
+            |> File.read!()
+            |> :erlang.binary_to_term()
+            |> Tuple.to_list()
+            |> Enum.map(fn ^old -> new; other -> other end)
+            |> List.to_tuple()
+          File.write!(manifest, :erlang.term_to_binary(term, [:compressed]))
+          File.touch!(manifest, mtime)
+        end
+      ' "_build/${MIX_ENV:-dev}/lib/menard/.mix/compile.elixir" "${seed_built_at:-$(cd "$seed" && pwd)}" "$PWD" </dev/null 2>/dev/null &&
+        printf '%s' "$PWD" >"_build/${MIX_ENV:-dev}/.menard-built-at"
+    fi
   fi
 fi
 # A build this process cannot write (a sandboxed seat) can be neither fetched for nor compiled

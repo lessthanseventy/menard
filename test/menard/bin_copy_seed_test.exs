@@ -18,6 +18,9 @@ defmodule Menard.BinCopySeedTest do
     File.write!(Path.join(built, "deps/.seeded-from-sibling"), "")
     fresh = tracked_copy!(dir, "next")
     refute File.exists?(Path.join(fresh, "deps"))
+    beams = Path.wildcard(Path.join(built, "_build/dev/lib/menard/ebin/*.beam"))
+    assert length(beams) > 50
+    before = Map.new(beams, &{Path.basename(&1), File.stat!(&1, time: :posix).mtime})
 
     assert {"menard " <> _, 0} =
              System.cmd(Path.join(fresh, "bin/menard"), ["version"],
@@ -28,5 +31,16 @@ defmodule Menard.BinCopySeedTest do
     assert File.exists?(Path.join(fresh, "deps/.seeded-from-sibling"))
     assert File.dir?(Path.join(fresh, "_build/dev/lib/sourceror/ebin"))
     assert File.dir?(Path.join(fresh, "_build/dev/lib/menard/ebin"))
+
+    # the seeded manifest names the fresh dir, so most beams are the sibling's, not rebuilt
+    kept =
+      Enum.count(before, fn {beam, mtime} ->
+        match?(
+          {:ok, %{mtime: ^mtime}},
+          File.stat(Path.join(fresh, "_build/dev/lib/menard/ebin/#{beam}"), time: :posix)
+        )
+      end)
+
+    assert kept > map_size(before) / 2
   end
 end
