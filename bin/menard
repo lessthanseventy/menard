@@ -305,13 +305,14 @@ for a in "$@"; do if [[ "$a" == "--stdin" ]]; then from_stdin=1; else args+=("$a
 set -- ${args[@]+"${args[@]}"}
 
 # The session's server, warm, answers most verbs with no VM started here (Menard.Door). Not `run`,
-# whose minutes of mix would hold the server, and not from inside menard's own checkout, where the
+# whose minutes of mix would hold the server, nor `mutate`, whose runs a door would hand over after
+# Queue.early with the mutation still in the file; and not from inside menard's own checkout, where the
 # server running is the installed plugin's build and `--frozen` means the working tree's. A door
 # that does not answer (a stale file, a server gone) costs one refused connection: the verb runs below.
 door_stdin=
 door_stdin_read=0
 door() {
-  case "$verb" in run | mcp | hook | guard | help | map) return 1 ;; esac
+  case "$verb" in run | mutate | mcp | hook | guard | help | map) return 1 ;; esac
   [[ "$MENARD_CWD" == "$PWD" || "$MENARD_CWD" == "$PWD/"* ]] && return 1
   local hello a len out err status
   find_door || return 1
