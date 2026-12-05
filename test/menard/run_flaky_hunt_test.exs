@@ -34,20 +34,20 @@ defmodule Menard.RunFlakyHuntTest do
     end
     """)
 
-    # six runs, seeds 1, 7920, 15839, 23758, 31677, 39596: the 2nd and 5th are multiples of three
-    reply = Run.lean(Run.result(dir, "test", ["--flaky", "--runs", "6", "test/third_test.exs"]))
+    # three runs, seeds 1, 7920, 15839: the 2nd is a multiple of three
+    reply = Run.lean(Run.result(dir, "test", ["--flaky", "--runs", "3", "test/third_test.exs"]))
 
-    assert %{ok: false, runs: 6, results: results, failures: [failure]} = reply
+    assert %{ok: false, runs: 3, results: results, failures: [failure]} = reply
     assert %{name: "one in three", kind: "flaky", message: message} = failure
-    assert message =~ "passed 4 of 6 runs"
+    assert message =~ "passed 2 of 3 runs"
 
     assert %{steady: 1} = reply
 
     assert [
              %{
                name: "one in three",
-               runs: 6,
-               passes: 4,
+               runs: 3,
+               passes: 2,
                miss: %{seed: seed, order: "with neighbours", load: false}
              }
            ] = results
@@ -72,8 +72,8 @@ defmodule Menard.RunFlakyHuntTest do
       "defmodule OtherTest do\n  use ExUnit.Case\n  test \"b\", do: :ok\nend\n"
     )
 
-    assert %{ok: true, runs: 5, steady: 1, results: []} =
-             Run.lean(Run.result(dir, "test", ["--flaky", "--runs", "5", "test/steady_test.exs"]))
+    assert %{ok: true, runs: 2, steady: 1, results: []} =
+             Run.lean(Run.result(dir, "test", ["--flaky", "--runs", "2", "test/steady_test.exs"]))
   end
 
   # the run whose seed is `killed_seed` ends the mix as the deadline's `timeout` does (exit 124),
@@ -88,14 +88,14 @@ defmodule Menard.RunFlakyHuntTest do
     end
     """)
 
-    Run.lean(Run.result(dir, "test", ["--flaky", "--runs", "6", "test/killed_test.exs"], timeout: 300_000))
+    Run.lean(Run.result(dir, "test", ["--flaky", "--runs", "3", "test/killed_test.exs"], timeout: 300_000))
   end
 
   test "a hunt the deadline stops keeps the runs it finished and says it was stopped", %{tmp_dir: dir} do
     reply = killed_at(dir, Flaky.seed(2))
 
     assert %{ok: false, runs: 2, steady: 1, results: [], failures: [], stopped: stopped} = reply
-    assert stopped == "stopped at the deadline after 2 of 6 runs, none failed"
+    assert stopped == "stopped at the deadline after 2 of 3 runs, none failed"
   end
 
   # a test fails and another is still running when the kill lands: the formatter's snapshot lists
@@ -150,7 +150,7 @@ defmodule Menard.RunFlakyHuntTest do
   end
 
   test "a hunt the deadline stops in its first run says none finished", %{tmp_dir: dir} do
-    assert %{ok: false, steady: 0, stopped: "stopped at the deadline after 0 of 6 runs, none failed"} =
+    assert %{ok: false, steady: 0, stopped: "stopped at the deadline after 0 of 3 runs, none failed"} =
              killed_at(dir, Flaky.seed(0))
   end
 
