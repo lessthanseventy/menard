@@ -59,7 +59,7 @@ defmodule Menard.Scripts do
   # a flag's value is let through only where it is known (`--summary all`, `-j4`): `-Dx run` is
   # a step, not a value
   # `-h`/`--help` is no build: text for whoever reads it
-  @zig_flags ~S"(?:\s+(?:--summary\s+\w+|-j\s*\d+|-(?!h(?:\s|$)|-help(?:\s|$))\S+))*"
+  @zig_flags ~S"(?:\s+(?:--summary\s+\w+|-j\s*\d+|-(?!(?:h|-help)(?:[\s;&|)>]|$))\S+))*"
   @built Regex.compile!(
            @starts <>
              @wrapped <>

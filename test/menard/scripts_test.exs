@@ -311,6 +311,8 @@ defmodule Menard.ScriptsTest do
     for command <- [
           "zig build -h",
           "zig build --help",
+          "zig build -h; echo done",
+          "zig build --help&& echo done",
           "zig build run",
           "zig build -Dx run",
           "mise run check",
