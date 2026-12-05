@@ -76,8 +76,9 @@ defmodule Menard.Run.Output do
   @spec diagnostics(String.t(), String.t() | nil) :: [map()]
   def diagnostics(out, dir) do
     # its `└─` is the first below it: one with none (a deprecation mix prints bare) is not given
-    # the next diagnostic's place. In an umbrella the path may follow `(app 0.1.0) `
-    ~r/^([ \t]*)(warning|error): (.+\n(?:(?!\s*(?:warning|error): ).*\n)*?)\s*└─ (?:\([^)]*\) )?([^\s:]+):(\d+)/m
+    # the next diagnostic's place. In an umbrella the path may follow `(app 0.1.0) `. A warning a
+    # test file's compile prints lands on the line ExUnit's progress dots are on
+    ~r/^(?:[.*F]+)?([ \t]*)(warning|error): (.+\n(?:(?!\s*(?:warning|error): ).*\n)*?)\s*└─ (?:\([^)]*\) )?([^\s:]+):(\d+)/m
     |> Regex.scan(out, return: :index)
     |> Enum.flat_map(fn [{start, _} | groups] ->
       [indent, kind, block, file, line] = Enum.map(groups, fn {from, len} -> binary_part(out, from, len) end)

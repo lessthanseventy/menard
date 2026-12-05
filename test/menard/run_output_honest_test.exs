@@ -169,6 +169,25 @@ defmodule Menard.RunOutputHonestTest do
     assert [%{message: "project thing", at: "lib/a.ex:1"}] = Output.diagnostics(out, dir)
   end
 
+  @tag :tmp_dir
+  test "a warning printed after ExUnit's progress dots is still found", %{tmp_dir: dir} do
+    File.mkdir_p!(Path.join(dir, "test"))
+    File.write!(Path.join(dir, "test/a_test.exs"), "x\n")
+
+    out = """
+    ............    warning: incompatible types given to A.f/1:
+
+            A.f([])
+
+        └─ test/a_test.exs:10:35: ATest."test x"/1
+
+    ...........
+    """
+
+    assert [%{kind: "warning", at: "test/a_test.exs:10", message: "incompatible types" <> _}] =
+             Output.diagnostics(out, dir)
+  end
+
   test "a source lookup survives a path with a colon" do
     assert %{failures: [%{at: "weird:dir/a_test.exs:3"}]} =
              Output.with_sources(
