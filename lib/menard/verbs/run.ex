@@ -162,6 +162,17 @@ defmodule Menard.Verbs.Run do
     }
   end
 
+  @doc """
+  `run` for a caller that gives up on a long call: past the hand-over time it is answered `queued`
+  and the run goes on detached.
+  """
+  @spec detached(Path.t(), (-> Menard.Verbs.result())) :: Menard.Verbs.result()
+  def detached(dir, fun), do: Queue.within(dir, fun)
+
+  @doc "The seconds a call may run before it is handed over."
+  @spec hand_over_s() :: pos_integer()
+  def hand_over_s, do: div(Queue.early(), 1000)
+
   @spec run(Menard.Verbs.params()) :: Menard.Verbs.result()
   def run(%{verb: "status"} = p) do
     with {:ok, dir} <- resolve(p[:dir] || ".", p), do: status(p[:args] || [], dir)

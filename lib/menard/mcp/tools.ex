@@ -3,7 +3,6 @@ if Code.ensure_loaded?(Anubis.Server) do
   defmodule Menard.MCP.Reply do
     @moduledoc false
     alias Anubis.Server.Response
-    alias Menard.Run.Queue
     alias Menard.Verbs
 
     require Logger
@@ -46,12 +45,12 @@ if Code.ensure_loaded?(Anubis.Server) do
           answer(frame, noted(verbs.run(Map.put(params, :timeout, ms - 20_000)), ms))
 
         true ->
-          # past `Queue.early/0` the caller is answered `queued` and the run goes on, stopped only if it stalls
+          # past `hand_over_s/0` the caller is answered `queued` and the run goes on, stopped only if it stalls
           dir = with {:ok, dir} <- Verbs.resolve(params[:dir] || ".", params), do: dir
 
           answer(
             frame,
-            Queue.within(if(is_binary(dir), do: dir, else: "."), fn -> verbs.run(params) end)
+            verbs.detached(if(is_binary(dir), do: dir, else: "."), fn -> verbs.run(params) end)
           )
       end
     end
@@ -407,7 +406,7 @@ if Code.ensure_loaded?(Anubis.Server) do
        Map.put(
          reply,
          :wait,
-         "held here and stopped at #{div(ms - 20_000, 1000)}s; without `wait` the run detaches after #{div(Queue.early(), 1000)}s and is stopped only if it stalls"
+         "held here and stopped at #{div(ms - 20_000, 1000)}s; without `wait` the run detaches after #{Verbs.Run.hand_over_s()}s and is stopped only if it stalls"
        )}
     end
 
