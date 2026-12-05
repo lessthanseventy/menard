@@ -47,7 +47,13 @@ defmodule Menard.Run.Queue do
     now=$(date +%s)
     printf '{"v":1,"at":%s,"kind":"run","id":%s,"ended_at":%s,"result":"%s"}\n' "$now" "$run" "$now" "$verdict" >>"$feed"
   fi
-  babylon run-queue done "$ticket" "$run" "$(cat "$result")"
+  tries=0
+  until out=$(babylon run-queue done "$ticket" "$run" "$(cat "$result")" 2>&1); do
+    case $out in *"no server"*) ;; *) break ;; esac
+    tries=$((tries + 1)); [ "$tries" -ge 60 ] && break
+    sleep "${MENARD_DONE_POLL:-2}"
+  done
+  printf '%s\n' "$out"
   """
 
   @doc "The verbs that are long enough to queue."
@@ -228,7 +234,7 @@ defmodule Menard.Run.Queue do
               ]
             })
 
-          babylon(["run-queue", "done", Integer.to_string(ticket), run, failure], opts)
+          done(ticket, run, failure, opts)
           Pulse.ended(session, run, failure, opts[:pulse_dir])
 
           :sync
@@ -377,7 +383,7 @@ defmodule Menard.Run.Queue do
   def close(%{ticket: ticket, run: run, pane: pane} = handed, json, opts) do
     if file = handed[:result], do: File.write(file, json <> "\n")
 
-    if ticket, do: babylon(["run-queue", "done", Integer.to_string(ticket), run, json], opts, pane: pane)
+    if ticket, do: done(ticket, run, json, opts, pane)
 
     Pulse.ended(handed[:session], run, json, opts[:pulse_dir])
   end
@@ -435,6 +441,21 @@ defmodule Menard.Run.Queue do
     else
       _ when tries > 1 -> register(ticket, kind, pane, opts, tries - 1)
       _ -> :error
+    end
+  end
+
+  # a result given while babylon restarts is lost and its run stays open: given again until it is
+  # back (a restart takes seconds), but not when babylon refuses it
+  defp done(ticket, run, json, opts, pane \\ nil, tries \\ 60) do
+    case babylon(["run-queue", "done", Integer.to_string(ticket), run, json], opts, pane: pane) do
+      {out, code} when code != 0 and tries > 1 ->
+        if out =~ "no server" do
+          Process.sleep(Keyword.get(opts, :done_poll, 2_000))
+          done(ticket, run, json, opts, pane, tries - 1)
+        end
+
+      _ ->
+        :ok
     end
   end
 

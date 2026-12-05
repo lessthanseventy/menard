@@ -408,6 +408,49 @@ defmodule Menard.RunQueueTest do
     end
   end
 
+  describe "a result babylon is down for" do
+    setup %{tmp_dir: dir} do
+      bin = Path.join(dir, "flakybin")
+      File.mkdir_p!(bin)
+      File.write!(Path.join(bin, "babylon"), flaky_babylon(dir))
+      File.chmod!(Path.join(bin, "babylon"), 0o755)
+      %{opts: queue(path: bin <> ":" <> System.get_env("PATH"), done_poll: 10)}
+    end
+
+    defp done_tries(dir),
+      do: dir |> Path.join("done.tries") |> File.read!() |> String.split("\n", trim: true) |> length()
+
+    test "is given again until babylon is back from its restart", %{opts: opts, tmp_dir: dir} do
+      File.write!(Path.join(dir, "done_fails"), "3")
+
+      Queue.close(%{ticket: 77, run: "9", pane: "%42"}, ~s({"ok":true,"v":1}), opts)
+
+      assert done_tries(dir) == 4
+    end
+
+    test "is not given again when babylon refuses it", %{opts: opts, tmp_dir: dir} do
+      File.write!(Path.join(dir, "done_fails"), "3")
+      File.write!(Path.join(dir, "done_says"), "babylon: run #9 is not open")
+
+      Queue.close(%{ticket: 77, run: "9", pane: "%42"}, ~s({"ok":true,"v":1}), opts)
+
+      assert done_tries(dir) == 1
+    end
+
+    test "from the script that holds a queued run is given again too", %{tmp_dir: dir} do
+      File.write!(Path.join(dir, "done_fails"), "1")
+      log = Path.join(dir, "script.log")
+      result = Path.join(dir, "script.result")
+
+      {_, 0} =
+        System.cmd("sh", ["-c", Queue.script(), "sh", log, result, "77", "9", "", "sh", "-c", @ran],
+          env: [{"PATH", queue()[:path]}, {"SEEN", Path.join(dir, "seen")}, {"MENARD_DONE_POLL", "0.01"}]
+        )
+
+      assert done_tries(dir) == 2
+    end
+  end
+
   # a run that ends only when `gate` is written, after the caller has been answered
   defp gated_run(gate) do
     fn ->
@@ -423,7 +466,14 @@ defmodule Menard.RunQueueTest do
     #!/bin/sh
     case "$1 $2" in
       "show "*) echo '{"claimed_by":"%42"}' ;;
-      "run-queue done") ;;
+      "run-queue done")
+        echo x >>#{dir}/done.tries
+        left=$(cat #{dir}/done_fails 2>/dev/null || echo 0)
+        if [ "$left" -gt 0 ]; then
+          echo $((left-1)) >#{dir}/done_fails
+          echo "$(cat #{dir}/done_says 2>/dev/null || echo 'babylon: no server at http://127.0.0.1:1/mcp')" >&2
+          exit 1
+        fi ;;
       run-queue*)
         echo x >>#{dir}/register.tries
         left=$(cat #{dir}/register_fails)
