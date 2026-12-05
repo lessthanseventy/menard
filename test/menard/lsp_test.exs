@@ -97,7 +97,7 @@ defmodule Menard.LspTest do
   # expert's index is minutes of work that a loaded suite can starve: `mix precommit` runs this
   # alone, after the suite
   @tag :expert_index
-  @tag timeout: 400_000
+  @tag timeout: 1_800_000
   @tag skip: @expert_unusable
   test "a warm server adds what the AST cannot see, as references", %{project: project} do
     Menard.Lsp.warm(project)
@@ -243,10 +243,13 @@ defmodule Menard.LspTest do
       end)
 
     ref = Process.monitor(pid)
-    ask_until(ref, {System.monotonic_time(:millisecond) + ms, ms, project}, ask)
+    ask_until(ref, {ms, ms, project, System.monotonic_time(:millisecond)}, ask)
   end
 
-  defp ask_until(ref, {deadline, ms, project} = wait, ask) do
+  # `left` is spent in time the machine could have given the server: a second on a box with three
+  # times the cores' worth of runnable work counts a third, since expert's index is CPU work whose
+  # wall time grows with the load, and a fixed wall deadline fails it for the neighbours' sake.
+  defp ask_until(ref, {left, ms, project, last}, ask) do
     receive do
       {:DOWN, ^ref, _, _, reason} ->
         flunk("the language server stopped before it answered: #{inspect(reason)}#{logs(project)}")
@@ -256,12 +259,28 @@ defmodule Menard.LspTest do
           ask.() == :ok ->
             :ok
 
-          System.monotonic_time(:millisecond) > deadline ->
+          left <= 0 ->
             flunk("#{Menard.Lsp.server()} did not answer in #{div(ms, 1000)} s (#{load()})#{logs(project)}")
 
           true ->
-            Process.sleep(100) && ask_until(ref, wait, ask)
+            receive do
+              {:DOWN, ^ref, _, _, reason} ->
+                flunk("the language server stopped before it answered: #{inspect(reason)}#{logs(project)}")
+            after
+              100 ->
+                now = System.monotonic_time(:millisecond)
+                ask_until(ref, {left - round((now - last) / slowdown()), ms, project, now}, ask)
+            end
         end
+    end
+  end
+
+  defp slowdown do
+    with {:ok, avg} <- File.read("/proc/loadavg"),
+         {load, _} <- Float.parse(avg) do
+      max(1.0, load / System.schedulers_online())
+    else
+      _ -> 1.0
     end
   end
 
