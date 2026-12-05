@@ -247,12 +247,14 @@ if ((!frozen)) && [[ ! -d deps && ! -d "_build/${MIX_ENV:-dev}" ]]; then
     if [[ -d "$seed/_build/${MIX_ENV:-dev}" ]]; then
       cp -a "$seed/_build/${MIX_ENV:-dev}" "_build/${MIX_ENV:-dev}"
       # mix's manifest names the directory it built in and rebuilds every file anywhere else, so
-      # name this one; it keeps its mtime, so the sources that changed since still compile
+      # name this one. Its mtime goes to the epoch: an install unpacked by `git archive` stamps
+      # every source with the commit's time, which can be older than the sibling's last compile,
+      # and a source not newer than the manifest is never digested. Mix then digests them all and
+      # compiles only the ones whose content changed.
       seed_built_at=$(cat "$seed/_build/${MIX_ENV:-dev}/.menard-built-at" 2>/dev/null || true)
       ${run[@]+"${run[@]}"} elixir -e '
         [manifest, old, new] = System.argv()
         if File.regular?(manifest) do
-          {:ok, %{mtime: mtime}} = File.stat(manifest, time: :posix)
           term =
             manifest
             |> File.read!()
@@ -261,7 +263,7 @@ if ((!frozen)) && [[ ! -d deps && ! -d "_build/${MIX_ENV:-dev}" ]]; then
             |> Enum.map(fn ^old -> new; other -> other end)
             |> List.to_tuple()
           File.write!(manifest, :erlang.term_to_binary(term, [:compressed]))
-          File.touch!(manifest, mtime)
+          File.touch!(manifest, 0)
         end
       ' "_build/${MIX_ENV:-dev}/lib/menard/.mix/compile.elixir" "${seed_built_at:-$(cd "$seed" && pwd)}" "$PWD" </dev/null 2>/dev/null &&
         printf '%s' "$PWD" >"_build/${MIX_ENV:-dev}/.menard-built-at"

@@ -17,6 +17,18 @@ defmodule Menard.BinCopySeedTest do
     File.cp!(Path.join(built, "mix.lock"), Path.join(built, "deps/.menard-mix-lock"))
     File.write!(Path.join(built, "deps/.seeded-from-sibling"), "")
     fresh = tracked_copy!(dir, "next")
+    # a version that differs in one file, as `git archive` unpacks it: every file stamped with the
+    # commit's time, which may be older than the sibling's last compile
+    changed = Path.join(fresh, "lib/menard/diff.ex")
+    File.write!(changed, File.read!(changed) <> "\n# changed between versions\n")
+
+    sources =
+      [Path.join(fresh, "lib") | Path.wildcard(Path.join(fresh, "lib/**"))] ++
+        Path.wildcard(Path.join(fresh, "config/*.exs")) ++
+        [Path.join(fresh, "mix.exs"), Path.join(fresh, "mix.lock")]
+
+    for f <- sources, do: File.touch!(f, 1_000_000_000)
+
     refute File.exists?(Path.join(fresh, "deps"))
     beams = Path.wildcard(Path.join(built, "_build/dev/lib/menard/ebin/*.beam"))
     assert length(beams) > 50
@@ -42,5 +54,8 @@ defmodule Menard.BinCopySeedTest do
       end)
 
     assert kept > map_size(before) / 2
+
+    diff_beam = Path.join(fresh, "_build/dev/lib/menard/ebin/Elixir.Menard.Diff.beam")
+    assert File.stat!(diff_beam, time: :posix).mtime != before["Elixir.Menard.Diff.beam"]
   end
 end
