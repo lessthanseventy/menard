@@ -72,7 +72,8 @@ defmodule Menard.Verbs.Run do
       or outside one, answers as it ends, or, still running after 100 seconds (the shell tool gives
       up at 120), `{queued, run, log, result, notify}` and goes on detached; `result` is the file the
       answer lands in, `log` what it has said so far. In a ticket's worktree babylon types the result
-      into your pane, so end your turn; elsewhere read `result` when it is time. A detached run is
+      into your pane, so end your turn; elsewhere, or when `notify` says nothing will tell you (babylon
+      could not register it), wait with `run last --wait` or read `result`. A detached run is
       stopped only when it stalls: no unit finished and no test counted for 10 minutes (a wait for a
       job slot is not quiet; for `build`, `credo`, `smoke` and `judge`, which have no units, it is 10
       minutes with no output). The failure `{kind: "timeout"}` names the unit and the test it was
