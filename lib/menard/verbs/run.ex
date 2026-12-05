@@ -221,7 +221,7 @@ defmodule Menard.Verbs.Run do
       Queue.settle(timer, reply, qopts)
 
       if id = p[:run_id],
-        do: Pulse.ended(Menard.session_env("CLAUDE_CODE_SESSION_ID"), id, Menard.encode(reply))
+        do: Pulse.ended(Menard.session_env("CLAUDE_CODE_SESSION_ID"), id, Menard.encode(reply), p[:pulse_dir])
 
       {:ok, reply}
     end
@@ -341,7 +341,8 @@ defmodule Menard.Verbs.Run do
   # what Queue reads from the VM's environment, as a caller (a test) gives it: `path`, `pane`,
   # `handoff`, `handoff_after`
   defp queue_opts(p),
-    do: for(key <- [:path, :pane, :handoff, :handoff_after], is_map_key(p, key), do: {key, p[key]})
+    do:
+      for(key <- [:path, :pane, :handoff, :handoff_after, :pulse_dir], is_map_key(p, key), do: {key, p[key]})
 
   # a test file that is not there is said by name, not taken for "no files"
   defp suite_or_missing(dir, args) do

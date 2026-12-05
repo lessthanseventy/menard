@@ -415,7 +415,7 @@ defmodule Menard.RunQueueTest do
     setup %{tmp_dir: dir} do
       feed = Path.join(dir, "sessions")
       File.mkdir_p!(feed)
-      Process.put(:menard_pulse_dir, feed)
+      queue(pulse_dir: feed)
       Process.put(:menard_session, %{"CLAUDE_CODE_SESSION_ID" => "s1"})
       %{feed: Path.join(feed, "s1.menard")}
     end
@@ -435,6 +435,59 @@ defmodule Menard.RunQueueTest do
 
       assert [_, %{"kind" => "run", "id" => 5, "result" => "cancelled", "ended_at" => e}] = lines(feed)
       assert is_integer(e)
+    end
+
+    test "a setsid that fails ends the run it started as red", %{wt: wt, tmp_dir: dir, feed: feed} do
+      File.write!(Path.join([dir, "bin", "setsid"]), "#!/bin/sh\nexit 1\n")
+      File.chmod!(Path.join([dir, "bin", "setsid"]), 0o755)
+      e2e_task(wt, "echo stepped")
+      assert {:ok, _} = run(%{verb: "e2e", args: [], dir: wt})
+
+      assert [%{"id" => 5, "target" => "e2e"}, %{"id" => 5, "result" => "red"}] = lines(feed)
+    end
+
+    test "a newer run of the same target ends the older one as cancelled",
+         %{wt: wt, tmp_dir: dir, feed: feed} do
+      sleeping_task(wt, dir)
+      {:ok, %{run: 5}} = run(%{verb: "e2e", args: ["--only", "x"], dir: wt})
+      sleeper(dir, "x")
+      File.rm!(Path.join(dir, "pid-x"))
+      {:ok, %{run: 6}} = run(%{verb: "e2e", args: ["--only", "x"], dir: wt})
+
+      assert [%{"id" => 5}, %{"id" => 5, "result" => "cancelled"}, %{"id" => 6, "target" => "e2e --only x"}] =
+               lines(feed)
+
+      assert {:ok, %{ok: true}} = run(%{verb: "cancel", args: [], dir: wt})
+    end
+
+    test "a handed-over run writes both lines", %{wt: wt, tmp_dir: dir, feed: feed} do
+      bin = Path.join(dir, "handbin")
+      File.mkdir_p!(bin)
+
+      File.write!(Path.join(bin, "babylon"), """
+      #!/bin/sh
+      case "$1 $2" in
+        "show "*) echo '{"claimed_by":"%42"}' ;;
+        "run-queue done") ;;
+        run-queue*) echo "run #9 running" ;;
+      esac
+      """)
+
+      File.chmod!(Path.join(bin, "babylon"), 0o755)
+      opts = queue(path: bin <> ":" <> System.get_env("PATH"), handoff_after: 20)
+      gate = Path.join(dir, "run.gate")
+
+      fun = fn ->
+        Process.put(:menard_run_what, "check")
+        gated_run(gate).()
+      end
+
+      assert {:ok, %{queued: true, run: 9, result: result}} = Queue.within(wt, fun, opts)
+      assert [%{"id" => 9, "target" => "check", "started_at" => _}] = lines(feed)
+      File.write!(gate, "")
+      await(result)
+      assert await_match(feed, ~r/"result":"green"/)
+      assert [_, %{"id" => 9, "ended_at" => _, "result" => "green"}] = lines(feed)
     end
 
     test "a queued run's child ends its line green or red", %{wt: wt, feed: feed} do

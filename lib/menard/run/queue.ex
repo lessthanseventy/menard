@@ -102,6 +102,7 @@ defmodule Menard.Run.Queue do
   def replace(dir, what, opts \\ []) do
     for rec <- running(dir, opts), rec.what == what do
       kill_run(dir, rec.run)
+      Pulse.ended(rec.session, rec.run, JSON.encode!(%{cancelled: true}), opts[:pulse_dir])
       rec
     end
   end
@@ -158,6 +159,7 @@ defmodule Menard.Run.Queue do
            babylon(["run-queue", Integer.to_string(ticket), "--kind", kind, "--what", what], opts),
          {:queued, run} <- answer(out) do
       replaced = replace(dir, what, opts)
+      Pulse.started(session, run, what, opts[:pulse_dir])
       log = Run.log_path(dir, ["queued", verb | args])
       result = log <> ".result.json"
 
@@ -184,8 +186,6 @@ defmodule Menard.Run.Queue do
              stderr_to_stdout: true
            ) do
         {_, 0} ->
-          Pulse.started(session, run, what)
-
           reply = %{
             queued: true,
             run: String.to_integer(run),
@@ -212,6 +212,7 @@ defmodule Menard.Run.Queue do
             })
 
           babylon(["run-queue", "done", Integer.to_string(ticket), run, failure], opts)
+          Pulse.ended(session, run, failure, opts[:pulse_dir])
 
           :sync
       end
@@ -342,7 +343,7 @@ defmodule Menard.Run.Queue do
 
           {^ref, :running, pid} ->
             handed = handing_over(dir, opts)
-            send(closer, {:handed, Map.put(handed, :session, announce(handed.run, pid))})
+            send(closer, {:handed, Map.put(handed, :session, announce(handed.run, pid, opts))})
             {:ok, handed_reply(handed, pid)}
         end
     end
@@ -358,7 +359,7 @@ defmodule Menard.Run.Queue do
 
     if ticket, do: babylon(["run-queue", "done", Integer.to_string(ticket), run, json], opts, pane: pane)
 
-    Pulse.ended(handed[:session], run, json)
+    Pulse.ended(handed[:session], run, json, opts[:pulse_dir])
   end
 
   @doc "How long a verb in a ticket's worktree runs before it is answered `queued`, in ms: the launcher's and the door's."
@@ -388,7 +389,7 @@ defmodule Menard.Run.Queue do
 
               File.write!(Path.join(hdir, "handoff.tmp"), JSON.encode!(reply) <> "\n")
               File.rename!(Path.join(hdir, "handoff.tmp"), Path.join(hdir, "handoff"))
-              %{ticket: ticket, run: run, pane: pane, session: announce(run, verb)}
+              %{ticket: ticket, run: run, pane: pane, session: announce(run, verb, opts)}
 
             :error ->
               nil
@@ -544,14 +545,14 @@ defmodule Menard.Run.Queue do
   end
 
   # the work process `pid` is the session's: its dictionary has the session's env and what it runs
-  defp announce(run, pid) do
+  defp announce(run, pid, opts) do
     dict = with {:dictionary, dict} <- Process.info(pid, :dictionary), do: dict
 
     session =
       get_in(dict, [:menard_session, Access.key("CLAUDE_CODE_SESSION_ID")]) ||
         System.get_env("CLAUDE_CODE_SESSION_ID")
 
-    Pulse.started(session, run, dict[:menard_run_what])
+    Pulse.started(session, run, dict[:menard_run_what], opts[:pulse_dir])
     session
   end
 
