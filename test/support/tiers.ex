@@ -17,7 +17,7 @@ defmodule Menard.Test.Tiers do
     zig_runner:
       ~w(lib/menard.ex lib/menard/run.ex lib/menard/run/zig.ex lib/menard/run/zig/ lib/menard/run/tasks.ex
          lib/menard/run/output.ex lib/menard/run/progress.ex lib/menard/run/lock.ex lib/menard/run/lint.ex
-         lib/menard/verbs/run.ex),
+         lib/menard/verbs/run.ex lib/menard/verbs.ex),
     flaky: ~w(lib/menard.ex lib/menard/run.ex lib/menard/run/flaky.ex lib/menard/run/judge.ex
          lib/menard/run/flakes.ex lib/menard/run/mix_runner.ex lib/menard/run/slot.ex
          lib/menard/run/tasks.ex lib/menard/run/zig.ex lib/menard/run/output.ex
