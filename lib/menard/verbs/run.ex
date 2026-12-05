@@ -76,7 +76,9 @@ defmodule Menard.Verbs.Run do
       stopped only when it stalls: no unit finished and no test counted for 10 minutes (a wait for a
       job slot is not quiet). The failure `{kind: "timeout"}` names the unit and the test it was
       in, the test files it never reached, and says to run fewer files. `wait: true` (`--wait`) keeps
-      the run here and answers when done, within the tool's own limit.
+      the run here and answers when done, within the tool's own limit. From the shell only an
+      agent's session (`CLAUDECODE` or `CLAUDE_CODE_SESSION_ID` set, `MENARD_NO_HANDOFF` unset) is
+      handed over: a script, such as a gate or a release, waits for the end and its exit code.
 
       In a babylon ticket's worktree a `test` of the whole suite (no files, or directories holding
       more than half the test files) is refused: the gate runs the whole suite; name the files you
