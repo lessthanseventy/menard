@@ -4,7 +4,12 @@
 # tests past their timeout, and finished no sooner (374 s against 397 s, 1 timeout against 0)
 # :expert_index waits on a real language server's index, which the suite's own load starves:
 # `mix precommit` runs it alone after
-ExUnit.start(exclude: [:corpus, :expert_index], max_cases: max(div(System.schedulers_online(), 2), 2))
+ExUnit.start(
+  exclude: [:corpus, :expert_index],
+  max_cases: max(div(System.schedulers_online(), 2), 2),
+  formatters: [ExUnit.CLIFormatter, Menard.Test.Slowest]
+)
+
 # the suite's runs stay out of the machine's job pool: they would queue behind other sessions and
 # time out, or reply with a `waited_s` the assertions do not mean (Menard.RunSlotTest opts back in)
 System.put_env("MENARD_NO_SLOT", "1")
