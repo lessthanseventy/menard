@@ -28,18 +28,22 @@ dest="$cfg/cache/menard/menard/$id"
 current=$(jq -r '.plugins["menard@menard"][0].installPath' "$registry")
 [[ "$current" == "$dest" ]] && exit 0
 
-if [[ ! -d "$dest" ]]; then
-	# built where it stays: mix's manifest and bin/menard's .menard-built-at name the directory they
-	# were built in, so a build moved afterwards is rebuilt whole by its first session. Built before
-	# the registry points at it, since a first boot compiles deps and menard from nothing, longer than
-	# the harness waits for a server to connect.
-	trap 'rm -rf "$dest"; exit 1' INT TERM HUP
+# built where it stays: mix's manifest and bin/menard's .menard-built-at name the directory they
+# were built in, so a build moved afterwards is rebuilt whole by its first session. Built before
+# the registry points at it, since a first boot compiles deps and menard from nothing, longer than
+# the harness waits for a server to connect. A directory without the marker is a build that never
+# finished (killed, or still going in another run, which the lock makes this one wait for).
+mkdir -p "$cfg/cache/menard/menard"
+exec 9>"$cfg/cache/menard/menard/.install-local.lock"
+flock 9
+if [[ ! -f "$dest/.install-complete" ]]; then
+	rm -rf "$dest"
 	mkdir -p "$dest"
 	if ! { git -C "$repo" archive HEAD | tar -x -C "$dest" && (cd "$dest" && bin/menard version >/dev/null); }; then
 		rm -rf "$dest"
 		exit 1
 	fi
-	trap - INT TERM HUP
+	touch "$dest/.install-complete"
 fi
 
 full=$(git -C "$repo" rev-parse HEAD)
