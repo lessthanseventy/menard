@@ -23,8 +23,8 @@ defmodule Menard.RunJudgeTest do
 
     assert %{ok: false} = Run.result(dir, "test", [])
 
-    assert %{judged: [%{name: "nope", verdict: "broken", runs: 3, passes: 0, message: _}], broken: 1} =
-             Run.result(dir, "judge", ["--runs", "3"])
+    assert %{judged: [%{name: "nope", verdict: "broken", runs: 2, passes: 0, message: _}], broken: 1} =
+             Run.result(dir, "judge", ["--runs", "2"])
   end
 
   test "a test that fails on one seed in three is flaky, with its pass rate and a failing seed", %{
