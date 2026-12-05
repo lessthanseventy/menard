@@ -217,14 +217,14 @@ defmodule Menard.RunSlotTest do
 
     assert {:ok, reply} = Verbs.call(Verbs.Edit, params)
 
-    # the second run is given what the first left of the 4s, not 4s of its own
+    # the second run is given what the first left of the 6s, not 6s of its own
     assert [first, second] =
              for(
                [_, secs] <- Regex.scan(~r/--kill-after=\d+ (\d+) /, File.read!(given)),
                do: String.to_integer(secs)
              )
 
-    assert first <= 20 and second < first
+    assert first <= 6 and second < first
     assert [%{queued: true}, %{queued: true}] = reply.run
     assert File.read!(Path.join(dir, "b/lib/e.ex")) =~ "a, do: 2"
   end
