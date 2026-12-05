@@ -45,6 +45,7 @@ if Code.ensure_loaded?(Anubis.Server) do
     component(Menard.MCP.Find, name: "find")
     component(Menard.MCP.Git, name: "git")
     component(Menard.MCP.Run, name: "run")
+    component(Menard.MCP.Mutate, name: "mutate")
     component(Menard.MCP.Hook, name: "hook")
 
     # A call the schema refuses is a protocol error, "Invalid params", its why in the error's data,

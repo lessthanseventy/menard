@@ -4,7 +4,7 @@ defmodule Menard.MutateTest do
   alias Menard.Verbs.Mutate
 
   setup do
-    dir = Path.join(System.tmp_dir!(), "mutate-#{System.unique_integer([:positive])}")
+    dir = Path.join(System.tmp_dir!(), "mutate-#{System.pid()}-#{System.unique_integer([:positive])}")
     on_exit(fn -> File.rm_rf!(dir) end)
     File.mkdir_p!(Path.join(dir, "test"))
     File.write!(Path.join(dir, "mix.exs"), "")
