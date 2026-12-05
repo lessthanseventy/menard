@@ -27,7 +27,8 @@ defmodule Menard.Run.Queue do
   # first, so the caller's pipe is not held open. It waits for babylon's pool before the child starts
   # (exit 0 admitted: the child skips job-slot, babylon's unit counts it; 1 cancelled: nothing runs;
   # 2 babylon unreachable: go on). It ends the run's feed line, so a child that dies
-  # without an answer does not leave the run open there.
+  # without an answer does not leave the run open there. Its `run-queue done` is given again every
+  # MENARD_DONE_POLL s (2), up to 60 tries, while babylon answers "no server", as `done/6` does.
   @script ~S"""
   log=$1 result=$2 ticket=$3 run=$4 feed=$5; shift 5
   exec </dev/null >"$log" 2>&1
