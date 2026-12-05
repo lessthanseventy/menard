@@ -11,6 +11,33 @@ defmodule Menard.Hook.Session do
   @spec cwd_path(String.t(), String.t()) :: String.t()
   def cwd_path(state, session), do: Path.join(state, "menard-cwd-#{session}")
 
+  @doc """
+  The id the session of harness `pid` has now: its hooks record it at each call, as `/clear`
+  changes it under a connection that keeps the one it was started with. `env` is the connection's
+  (`Menard.session_env/1`'s map); with no record it is the id that env says.
+  """
+  @spec current(%{optional(String.t()) => String.t()}, String.t()) :: String.t() | nil
+  def current(env, state \\ System.tmp_dir!()) do
+    with pid when is_binary(pid) <- env["MENARD_HARNESS_PID"],
+         {:ok, id} <- File.read(harness_path(state, safe(pid))),
+         id when id != "" <- safe(id) do
+      id
+    else
+      _ -> env["CLAUDE_CODE_SESSION_ID"]
+    end
+  end
+
+  @doc "Records `hook`'s session id as the one its harness (`MENARD_HARNESS_PID`) is on."
+  @spec record(map()) :: :ok
+  def record(hook) do
+    pid = Menard.session_env("MENARD_HARNESS_PID")
+
+    if is_binary(pid) and hook.session != "none",
+      do: File.write(harness_path(hook.state, safe(pid)), hook.session)
+
+    :ok
+  end
+
   @doc "The mark that says menard's bin/ is on this session's PATH."
   @spec path_mark(map()) :: String.t()
   def path_mark(hook), do: Path.join(hook.state, "menard-path-#{hook.session}")
@@ -93,4 +120,6 @@ defmodule Menard.Hook.Session do
         Enum.all?([logs | Path.wildcard(Path.join(logs, "*"))], old?),
         do: File.rm_rf(logs)
   end
+
+  defp harness_path(state, pid), do: Path.join(state, "menard-harness-#{pid}")
 end

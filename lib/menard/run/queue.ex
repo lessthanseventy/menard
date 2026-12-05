@@ -10,6 +10,7 @@ defmodule Menard.Run.Queue do
   require Logger
 
   alias Menard.Hook.Pulse
+  alias Menard.Hook.Session
   alias Menard.Run
 
   # verb => babylon's kind
@@ -154,7 +155,7 @@ defmodule Menard.Run.Queue do
   @spec start(String.t(), String.t(), [String.t()], pos_integer(), keyword()) :: {:ok, map()} | :sync
   def start(dir, verb, args, ticket, opts \\ []) do
     kind = Map.fetch!(@long, kind_of(verb, args))
-    session = Menard.session_env("CLAUDE_CODE_SESSION_ID")
+    session = current_session(Process.get(:menard_session, %{}))
     env = child_env(opts) ++ if(session, do: [{"CLAUDE_CODE_SESSION_ID", session}], else: [])
     what = Enum.join([verb | args], " ")
 
@@ -558,13 +559,14 @@ defmodule Menard.Run.Queue do
   defp announce(run, pid, opts, what \\ nil) do
     dict = with {:dictionary, dict} <- Process.info(pid, :dictionary), do: dict
 
-    session =
-      get_in(dict, [:menard_session, Access.key("CLAUDE_CODE_SESSION_ID")]) ||
-        System.get_env("CLAUDE_CODE_SESSION_ID")
+    session = current_session(dict[:menard_session] || %{})
 
     Pulse.started(session, run, what || dict[:menard_run_what], opts[:pulse_dir])
     session
   end
+
+  defp current_session(env),
+    do: Session.current(env) || System.get_env("CLAUDE_CODE_SESSION_ID")
 
   defp reply_of({:ran, reply}), do: reply
   defp reply_of(reason), do: {:error, "the run died: #{inspect(reason)}"}

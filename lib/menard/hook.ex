@@ -45,6 +45,7 @@ defmodule Menard.Hook do
   @spec run(map(), keyword()) :: answer()
   def run(payload, opts \\ []) do
     hook = Map.merge(call(payload), settings(opts))
+    Session.record(hook)
     answer = hook |> tool() |> Report.with_pending(hook)
     Pulse.note(hook, answer)
     answer
