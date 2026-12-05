@@ -84,7 +84,7 @@ defmodule Menard.Scripts do
 
       built = built(command) ->
         why =
-          if Regex.match?(~r/\|/, commands_of(command)),
+          if piped?(command),
             do: "a filter on it drops the summary",
             else: "its output is not the summary menard answers with"
 
@@ -297,6 +297,21 @@ defmodule Menard.Scripts do
     case Regex.run(@built, command |> commands_of() |> String.replace(@heredoc, ""), capture: ["run"]) do
       [run] -> run
       nil -> nil
+    end
+  end
+
+  # the build's own stage is piped on: a single `|` after it, before the next separator
+  defp piped?(command) do
+    text = command |> commands_of() |> String.replace(@heredoc, "")
+
+    case Regex.run(@built, text, return: :index) do
+      [{start, length} | _] ->
+        text
+        |> binary_part(start + length, byte_size(text) - start - length)
+        |> then(&Regex.match?(~r/\A[^;&|\n]*\|(?!\|)/, &1))
+
+      nil ->
+        false
     end
   end
 

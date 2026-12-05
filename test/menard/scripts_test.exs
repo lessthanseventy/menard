@@ -324,7 +324,12 @@ defmodule Menard.ScriptsTest do
   end
 
   test "a build run past menard with no filter on it is not told it has one" do
-    for command <- ["zig build test > /tmp/out 2>&1", "zig build test"] do
+    for command <- [
+          "zig build test > /tmp/out 2>&1",
+          "zig build test",
+          "zig build test || exit 1",
+          "zig build test > f; ls | head"
+        ] do
       why = Scripts.refused(command, @menard)
       assert why =~ "#{@menard} run test", command
       refute why =~ "filter", command
