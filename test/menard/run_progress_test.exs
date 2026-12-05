@@ -256,6 +256,7 @@ defmodule Menard.RunProgressTest do
 
   test "status names what a run in flight has done and how long it has been quiet", %{dir: dir} do
     go = Path.join(dir, "go")
+    on_exit(fn -> File.touch!(go) end)
 
     e2e_task(dir, """
     echo "ok    first step"
