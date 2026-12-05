@@ -2,7 +2,8 @@ defmodule Menard.Run.Queue do
   @moduledoc """
   A long run (`check`, `e2e`) inside a babylon ticket's worktree does not hold its caller: it is
   registered with babylon (`babylon run-queue N`), answered at once as `queued`, and runs on as a
-  detached child of the same verb with `--wait`, under its own lock. It has no wall-clock limit: it
+  detached child of the same verb with `--wait`, under its own lock, once babylon's heavy pool admits
+  it (`babylon run-queue wait`; admitted, it skips job-slot). It has no wall-clock limit: it
   is stopped only when it stalls (`Menard.Run.Progress`). Its one-line
   result goes beside its log and to babylon, which types it into the session's pane.
   """
