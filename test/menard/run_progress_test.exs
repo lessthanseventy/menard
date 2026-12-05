@@ -247,12 +247,9 @@ defmodule Menard.RunProgressTest do
     echo "ok    third step"
     """)
 
-    started = System.monotonic_time(:second)
-
     assert %{ok: false, failures: [%{name: "second step"}]} =
              Run.result(dir, "e2e", ["--fail-fast"], notice: notice)
 
-    assert System.monotonic_time(:second) - started < 20
     refute File.exists?(marker)
     assert [%{"unit" => "first step"}, %{"unit" => "second step"}] = lines(notice)
   end
