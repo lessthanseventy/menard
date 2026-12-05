@@ -271,6 +271,49 @@ defmodule Menard.RunQueueTest do
     refute File.exists?(calls)
   end
 
+  test "a run that ends while it is being handed over still gives its own answer to the result",
+       %{wt: wt, tmp_dir: dir} do
+    # babylon's `show` is slow, and the run ends inside it
+    bin = Path.join(dir, "slowbin")
+    File.mkdir_p!(bin)
+    calls = Path.join(dir, "slow.calls")
+    showing = Path.join(dir, "showing")
+    gate = Path.join(dir, "end.gate")
+
+    File.write!(Path.join(bin, "babylon"), """
+    #!/bin/sh
+    echo "$@" >>#{calls}
+    case "$1 $2" in
+      "show "*) touch #{showing}; sleep 1; echo '{"claimed_by":"%42"}' ;;
+      "run-queue done") ;;
+      run-queue*) echo "run #9 running" ;;
+    esac
+    """)
+
+    File.chmod!(Path.join(bin, "babylon"), 0o755)
+    path = System.get_env("PATH")
+    System.put_env("PATH", bin <> ":" <> path)
+    System.put_env("MENARD_HANDOFF_AFTER", "200")
+
+    on_exit(fn ->
+      System.put_env("PATH", path)
+      System.delete_env("MENARD_HANDOFF_AFTER")
+    end)
+
+    release_when(showing, gate)
+
+    fun = fn ->
+      # flake-ok: a poll bounded at 30 s, on a file the test writes
+      Enum.find_value(1..600, fn _ -> File.exists?(gate) || (Process.sleep(50) && nil) end)
+      {:ok, %{ok: true, v: 1, marker: "real"}}
+    end
+
+    assert {:ok, %{queued: true, result: result}} = Queue.within(wt, fun)
+    assert %{"marker" => "real"} = result |> await() |> String.trim() |> JSON.decode!()
+    assert await_match(calls, ~r/run-queue done 77 9 \{.*"marker":"real"/)
+    refute File.read!(calls) =~ "noproc"
+  end
+
   test "a run that ends before the handover is answered as it always was", %{wt: wt, calls: calls} do
     build_task(wt, "echo built")
     # past the module's 180 s timeout: no clock margin decides the outcome

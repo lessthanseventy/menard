@@ -307,23 +307,33 @@ defmodule Menard.Run.Queue do
     # the run is its caller's, in a VM every session shares: it keeps the caller's session and directory
     {cwd, session} = {Process.get(:menard_cwd), Process.get(:menard_session)}
 
-    {pid, mon} =
-      spawn_monitor(fn ->
-        if cwd, do: Process.put(:menard_cwd, cwd)
-        if session, do: Process.put(:menard_session, session)
-        exit({:ran, Menard.Calls.run(fun)})
-      end)
+    work = fn ->
+      if cwd, do: Process.put(:menard_cwd, cwd)
+      if session, do: Process.put(:menard_session, session)
+      exit({:ran, Menard.Calls.run(fun)})
+    end
+
+    # the closer owns the run from its start, so a run that ends while it is being handed over
+    # still has its own answer, to give the caller or to close with
+    caller = self()
+    ref = make_ref()
+    closer = spawn(fn -> closer(work, caller, ref) end)
 
     receive do
-      {:DOWN, ^mon, :process, ^pid, {:ran, reply}} -> reply
-      {:DOWN, ^mon, :process, ^pid, reason} -> {:error, "the run died: #{inspect(reason)}"}
+      {^ref, :done, reply} -> reply
     after
       early() ->
-        {:ok, handed} = hand_over(dir, true)
-        reply = handed_reply(handed, pid)
-        spawn(fn -> closing(handed, pid) end)
-        Process.demonitor(mon, [:flush])
-        {:ok, reply}
+        send(closer, {:early, caller, ref})
+
+        receive do
+          {^ref, :done, reply} ->
+            reply
+
+          {^ref, :running, pid} ->
+            {:ok, handed} = hand_over(dir, true)
+            send(closer, {:handed, handed})
+            {:ok, handed_reply(handed, pid)}
+        end
     end
   end
 
@@ -424,16 +434,6 @@ defmodule Menard.Run.Queue do
   defp handed(dir, handed),
     do: Map.put(handed, :result, Run.log_path(dir, ["handed", handed.run]) <> ".result.json")
 
-  defp closing(handed, pid) do
-    ref = Process.monitor(pid)
-
-    receive do
-      {:DOWN, ^ref, :process, ^pid, {:ran, {:ok, reply}}} -> close(handed, Menard.encode(reply))
-      {:DOWN, ^ref, :process, ^pid, {:ran, {:error, why}}} -> close(handed, failed(why))
-      {:DOWN, ^ref, :process, ^pid, reason} -> close(handed, failed("the run died: #{inspect(reason)}"))
-    end
-  end
-
   defp failed(why), do: JSON.encode!(%{ok: false, v: 1, failures: [%{kind: "error", message: why}]})
 
   defp local_run, do: Integer.to_string(System.os_time(:millisecond))
@@ -442,4 +442,34 @@ defmodule Menard.Run.Queue do
     do: "read #{result} when it ends: it is the run's answer; the log has what it said so far"
 
   defp notify(_handed), do: "babylon will type the result into this pane; end your turn"
+
+  # runs the work; tells the caller its answer if it ends first, else closes the handed-over run with it
+  defp closer(work, caller, ref) do
+    {pid, mon} = spawn_monitor(work)
+
+    receive do
+      {:DOWN, ^mon, :process, ^pid, reason} ->
+        send(caller, {ref, :done, reply_of(reason)})
+
+      {:early, ^caller, ^ref} ->
+        send(caller, {ref, :running, pid})
+        await_handed(pid, mon)
+    end
+  end
+
+  defp await_handed(pid, mon, ended \\ nil, handed \\ nil)
+  defp await_handed(_pid, _mon, {_, _} = ended, %{} = handed), do: close(handed, ended_json(ended))
+
+  defp await_handed(pid, mon, ended, handed) do
+    receive do
+      {:DOWN, ^mon, :process, ^pid, reason} -> await_handed(pid, mon, reply_of(reason), handed)
+      {:handed, h} -> await_handed(pid, mon, ended, h)
+    end
+  end
+
+  defp reply_of({:ran, reply}), do: reply
+  defp reply_of(reason), do: {:error, "the run died: #{inspect(reason)}"}
+
+  defp ended_json({:ok, reply}), do: Menard.encode(reply)
+  defp ended_json({:error, why}), do: failed(why)
 end
