@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `run credo [--changed]` in a repo with a `zlint.json` and no credo runs zlint (the Zig linter, on
+  `PATH`) and answers `failures` of `kind: "zlint"` in credo's shape; `--changed` keeps the findings
+  on the lines changed. With zlint missing it fails, naming it, instead of skipping.
 - A queued or handed-over run writes its life to the session's `<session>.menard` feed: a
   `kind:"run"` line with `id`, `target` and `started_at` when it starts, and one with the same `id`,
   `ended_at` and `result` (`green`, `red` or `cancelled`) when it ends, including a run that is

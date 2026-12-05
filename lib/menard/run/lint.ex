@@ -40,6 +40,20 @@ defmodule Menard.Run.Lint do
       end
   end
 
+  @doc "Whether the project at `dir` opted in to zlint, the Zig linter, with a `zlint.json`."
+  @spec zlint?(String.t()) :: boolean()
+  def zlint?(dir), do: File.regular?(Path.join(dir, "zlint.json"))
+
+  @doc "The diagnostics in `zlint --format json` output (one object a line), as failures."
+  @spec zlint_issues(String.t()) :: [Run.issue()]
+  def zlint_issues(out) do
+    for line <- String.split(out, "\n", trim: true),
+        {:ok, %{"code" => code, "message" => message, "source_name" => file} = d} <- [JSON.decode(line)] do
+      line_no = get_in(d, ["labels", Access.at(0), "start", "line"]) || 1
+      %{kind: "zlint", message: "#{message} (#{code})", at: "#{file}:#{line_no}"}
+    end
+  end
+
   # `--format json` prints the report after whatever compiling said first: the object from a line
   # that opens a brace to the end, however it is laid out
   @doc "The issues in `credo --format json` output, as failures, or `:error` where it holds no report."

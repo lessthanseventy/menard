@@ -284,9 +284,11 @@ defmodule Menard.Run do
   end
 
   defp verb(run, "credo", args) do
-    if Lint.credo?(run.dir),
-      do: credo(run, args),
-      else: %{ok: true, failures: [], skipped: "no credo in this project"}
+    cond do
+      Lint.credo?(run.dir) -> credo(run, args)
+      Lint.zlint?(run.dir) -> zlint(run, args)
+      true -> %{ok: true, failures: [], skipped: "no credo in this project"}
+    end
   end
 
   # A precommit that failed in credo printed its report as text: the same report as data puts each
@@ -639,4 +641,37 @@ defmodule Menard.Run do
   end
 
   defp advised(reply, _args), do: reply
+
+  # A Zig repo's credo: zlint over the named files, or the whole project, as credo's one shape.
+  defp zlint(run, args) do
+    {changed, files} = {"--changed" in args, args -- ["--changed", "--strict"]}
+
+    case System.find_executable("zlint") do
+      nil ->
+        %{
+          ok: false,
+          failures: [%{kind: "error", message: "zlint is not installed: this repo has a zlint.json"}]
+        }
+
+      exe ->
+        {out, status} =
+          System.cmd(exe, ["--format", "json", "--no-summary" | drop_format(files)], cd: run.dir)
+
+        zlint_reply(Lint.zlint_issues(out), status, out, run.dir, changed)
+    end
+  end
+
+  defp zlint_reply([], status, out, _dir, _changed) when status != 0 do
+    %{
+      ok: false,
+      exit: status,
+      failures: [%{kind: "error", message: "zlint failed"}],
+      tail: Output.tail(out)
+    }
+  end
+
+  defp zlint_reply(issues, _status, _out, dir, changed) do
+    issues = if changed, do: Lint.only_changed(issues, dir), else: issues
+    %{ok: issues == [], failures: issues}
+  end
 end
