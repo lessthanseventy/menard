@@ -39,6 +39,11 @@ defmodule Menard.TiersTest do
     GitRepo.commit(repo, %{"lib/menard/clause.ex" => "a"}, "main")
     assert Tiers.skipped_here(repo, ["test"]) == []
 
+    # bin/release gates on main with CHANGELOG.md not yet committed: every tier still runs
+    File.write!(Path.join(repo, "CHANGELOG.md"), "## 1.0.0")
+    assert Tiers.skipped_here(repo, ["test"]) == []
+    File.rm!(Path.join(repo, "CHANGELOG.md"))
+
     GitRepo.checkout(repo, GitRepo.branch(repo, "work"))
     GitRepo.commit(repo, %{"lib/menard/clause.ex" => "b"}, "work")
     assert Enum.sort(Tiers.skipped_here(repo, ["test"])) == [:flaky, :launcher, :zig_runner]

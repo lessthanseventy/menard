@@ -21,7 +21,10 @@ defmodule Menard.Test.Tiers do
     flaky: ~w(lib/menard.ex lib/menard/run.ex lib/menard/run/flaky.ex lib/menard/run/judge.ex
          lib/menard/run/flakes.ex lib/menard/run/mix_runner.ex lib/menard/run/slot.ex
          lib/menard/run/tasks.ex lib/menard/run/zig.ex lib/menard/run/output.ex
-         lib/menard/run/progress.ex lib/menard/verbs/run.ex priv/ex_unit_formatter.exs)
+         lib/menard/run/progress.ex lib/menard/verbs/run.ex priv/ex_unit_formatter.exs
+         lib/menard/run/last.ex lib/menard/run/again.ex lib/menard/run/again/ lib/menard/run/stages.ex
+         lib/menard/run/lock.ex lib/menard/run/lint.ex lib/menard/run/flake_lint.ex
+         lib/menard/run/formatter_config.ex)
   }
 
   @doc "Every tier's paths and the paths all of them stand on, for the test that each still exists."
@@ -50,11 +53,14 @@ defmodule Menard.Test.Tiers do
 
   @doc """
   The tiers the suite started with `argv` in the checkout `root` leaves out: none when the run
-  names test files, or when git cannot say what differs from `main`.
+  names test files, when HEAD is `main` (whatever the working tree holds), or when git cannot say
+  what differs from `main`.
   """
   @spec skipped_here(Path.t(), [String.t()]) :: [atom()]
   def skipped_here(root, argv) do
+    # HEAD at main (main itself, `bin/release`'s gate with CHANGELOG.md not yet committed) runs all
     with false <- Enum.any?(argv, &(&1 =~ ~r{_test\.exs|(^|/)test/})),
+         {:ok, [head, main]} when head != main <- git(root, ~w(rev-parse HEAD main)),
          {:ok, branch} <- git(root, ~w(diff --name-only main...HEAD)),
          {:ok, tree} <- git(root, ~w(status --porcelain --untracked-files=all)) do
       changed = Enum.uniq(branch ++ Enum.map(tree, &String.slice(&1, 3..-1//1)))
