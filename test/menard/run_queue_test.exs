@@ -98,7 +98,9 @@ defmodule Menard.RunQueueTest do
           "sh",
           "-c",
           "echo '#{progress}'; exit 1"
-        ], env: [{"PATH", queue()[:path]}])
+        ],
+        env: [{"PATH", queue()[:path]}]
+      )
 
     assert %{"ok" => false, "failures" => [%{"message" => message}]} =
              result |> File.read!() |> JSON.decode!()
@@ -140,20 +142,20 @@ defmodule Menard.RunQueueTest do
   end
 
   test "a long run in a ticket worktree answers queued at once, and its result is kept and handed to babylon",
-       %{wt: wt, calls: calls} do
-    e2e_task(wt, "echo stepped")
+       %{wt: wt, calls: calls, tmp_dir: dir} do
+    gate = Path.join(dir, "e2e.gate")
+    e2e_task(wt, "while [ ! -e #{gate} ]; do sleep 0.1; done; echo stepped")
 
-    {us, {:ok, reply}} = :timer.tc(fn -> run(%{verb: "e2e", args: [], dir: wt}) end)
-
-    assert us < 1_000_000
+    # the task ends only when the gate is written, after this reply: it cannot have been waited for
+    assert {:ok, reply} = run(%{verb: "e2e", args: [], dir: wt})
     assert %{queued: true, run: 5, log: log, result: result, notify: notify} = reply
     assert notify =~ "babylon"
     assert log == String.replace_suffix(result, ".result.json", "")
+    File.write!(gate, "")
     assert %{"ok" => true} = result |> await() |> String.trim() |> Jason.decode!()
 
     assert await(calls) =~ "run-queue 77 --kind e2e"
-    Process.sleep(500)
-    assert File.read!(calls) =~ ~r/run-queue done 77 5 \{.*"ok":true/
+    await_match(calls, ~r/run-queue done 77 5 \{.*"ok":true/)
   end
 
   test "the run is registered with what it runs, and the queued child carries its run id",
@@ -202,7 +204,7 @@ defmodule Menard.RunQueueTest do
     setup %{tmp_dir: dir} do
       hdir = Path.join(dir, "handoff")
       File.mkdir_p!(hdir)
-      queue(handoff: hdir, handoff_after: 400)
+      queue(handoff: hdir, handoff_after: 20)
 
       %{hdir: hdir}
     end
@@ -243,7 +245,7 @@ defmodule Menard.RunQueueTest do
     {out, status} =
       System.cmd(Path.expand("bin/menard"), ["--frozen", "run", "build"],
         cd: wt,
-        env: launcher_env(wt, 500),
+        env: launcher_env(wt, 20),
         stderr_to_stdout: true
       )
 
@@ -264,7 +266,7 @@ defmodule Menard.RunQueueTest do
     {out, status} =
       System.cmd(Path.expand("bin/menard"), ["--frozen", "run", "build"],
         cd: repo,
-        env: launcher_env(repo, 500),
+        env: launcher_env(repo, 20),
         stderr_to_stdout: true
       )
 
@@ -299,7 +301,7 @@ defmodule Menard.RunQueueTest do
     """)
 
     File.chmod!(Path.join(bin, "babylon"), 0o755)
-    opts = queue(path: bin <> ":" <> System.get_env("PATH"), handoff_after: 200)
+    opts = queue(path: bin <> ":" <> System.get_env("PATH"), handoff_after: 20)
 
     release_when(showing, gate)
 
@@ -323,7 +325,7 @@ defmodule Menard.RunQueueTest do
     {out, status} =
       System.cmd(Path.expand("bin/menard"), ["--frozen", "run", "build"],
         cd: repo,
-        env: launcher_env(repo, 300, [{"CLAUDECODE", nil}, {"CLAUDE_CODE_SESSION_ID", nil}]),
+        env: launcher_env(repo, 20, [{"CLAUDECODE", nil}, {"CLAUDE_CODE_SESSION_ID", nil}]),
         stderr_to_stdout: true
       )
 
