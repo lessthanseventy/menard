@@ -9,6 +9,7 @@ defmodule Menard.Run.Queue do
 
   require Logger
 
+  alias Menard.Hook.Pulse
   alias Menard.Run
 
   # verb => babylon's kind
@@ -54,6 +55,7 @@ defmodule Menard.Run.Queue do
             run: String.to_integer(run),
             ticket: ticket,
             pane: env["TMUX_PANE"],
+            session: env["CLAUDE_CODE_SESSION_ID"],
             what: env["#{@what_key}"],
             result: env["#{@result_key}"]
           }
@@ -80,7 +82,13 @@ defmodule Menard.Run.Queue do
         })
 
       if rec.result, do: File.write!(rec.result, json <> "\n")
-      close(%{ticket: rec.ticket, run: Integer.to_string(rec.run), pane: rec.pane}, json, opts)
+
+      close(
+        %{ticket: rec.ticket, run: Integer.to_string(rec.run), pane: rec.pane, session: rec.session},
+        json,
+        opts
+      )
+
       rec
     end
   end
@@ -139,7 +147,8 @@ defmodule Menard.Run.Queue do
   @spec start(String.t(), String.t(), [String.t()], pos_integer(), keyword()) :: {:ok, map()} | :sync
   def start(dir, verb, args, ticket, opts \\ []) do
     kind = Map.fetch!(@long, kind_of(verb, args))
-    env = child_env(opts)
+    session = Menard.session_env("CLAUDE_CODE_SESSION_ID")
+    env = child_env(opts) ++ if(session, do: [{"CLAUDE_CODE_SESSION_ID", session}], else: [])
     what = Enum.join([verb | args], " ")
 
     # the child is `bin/menard`: where menard is a project's dependency it has none, and runs here
@@ -175,6 +184,8 @@ defmodule Menard.Run.Queue do
              stderr_to_stdout: true
            ) do
         {_, 0} ->
+          Pulse.started(session, run, what)
+
           reply = %{
             queued: true,
             run: String.to_integer(run),
@@ -331,7 +342,7 @@ defmodule Menard.Run.Queue do
 
           {^ref, :running, pid} ->
             handed = handing_over(dir, opts)
-            send(closer, {:handed, handed})
+            send(closer, {:handed, Map.put(handed, :session, announce(handed.run, pid))})
             {:ok, handed_reply(handed, pid)}
         end
     end
@@ -347,7 +358,7 @@ defmodule Menard.Run.Queue do
 
     if ticket, do: babylon(["run-queue", "done", Integer.to_string(ticket), run, json], opts, pane: pane)
 
-    :ok
+    Pulse.ended(handed[:session], run, json)
   end
 
   @doc "How long a verb in a ticket's worktree runs before it is answered `queued`, in ms: the launcher's and the door's."
@@ -377,7 +388,7 @@ defmodule Menard.Run.Queue do
 
               File.write!(Path.join(hdir, "handoff.tmp"), JSON.encode!(reply) <> "\n")
               File.rename!(Path.join(hdir, "handoff.tmp"), Path.join(hdir, "handoff"))
-              %{ticket: ticket, run: run, pane: pane}
+              %{ticket: ticket, run: run, pane: pane, session: announce(run, verb)}
 
             :error ->
               nil
@@ -530,6 +541,18 @@ defmodule Menard.Run.Queue do
     handed
   rescue
     e -> handed(dir, local_miss(:raised, Exception.message(e)))
+  end
+
+  # the work process `pid` is the session's: its dictionary has the session's env and what it runs
+  defp announce(run, pid) do
+    dict = with {:dictionary, dict} <- Process.info(pid, :dictionary), do: dict
+
+    session =
+      get_in(dict, [:menard_session, Access.key("CLAUDE_CODE_SESSION_ID")]) ||
+        System.get_env("CLAUDE_CODE_SESSION_ID")
+
+    Pulse.started(session, run, dict[:menard_run_what])
+    session
   end
 
   defp reply_of({:ran, reply}), do: reply

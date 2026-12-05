@@ -11,10 +11,14 @@ defmodule Menard.Hook.Pulse do
   @keep 100
   @cap 64 * 1024
 
-  @doc "The sessions directory: `config :menard, :pulse_dir`, else `$XDG_RUNTIME_DIR/sessions`, or nil."
+  @doc """
+  The sessions directory: the calling process's `:menard_pulse_dir` (a test's own), else
+  `config :menard, :pulse_dir`, else `$XDG_RUNTIME_DIR/sessions`, or nil.
+  """
   @spec dir() :: String.t() | nil
   def dir do
-    case {Application.get_env(:menard, :pulse_dir), System.get_env("XDG_RUNTIME_DIR")} do
+    case {Process.get(:menard_pulse_dir) || Application.get_env(:menard, :pulse_dir),
+          System.get_env("XDG_RUNTIME_DIR")} do
       {dir, _} when is_binary(dir) -> dir
       {nil, runtime} when runtime not in [nil, ""] -> Path.join(runtime, "sessions")
       _ -> nil
@@ -35,6 +39,26 @@ defmodule Menard.Hook.Pulse do
     end
 
     :ok
+  end
+
+  @doc """
+  A run's start, as a `kind: "run"` line: `run`'s number, what it runs and when it started. A run is
+  told by its number, so the line a run ends with (`ended/3`) is found by it.
+  """
+  @spec started(String.t() | nil, String.t() | integer(), String.t() | nil) :: :ok
+  def started(session, run, what) do
+    now = System.os_time(:second)
+    run_line(session, run, %{target: what || "run", started_at: now})
+  end
+
+  @doc """
+  A run's end, the same number with `ended_at` and its `result`: `green` or `red` from the run's JSON
+  answer `json`, `cancelled` when it says so.
+  """
+  @spec ended(String.t() | nil, String.t() | integer(), String.t()) :: :ok
+  def ended(session, run, json) do
+    now = System.os_time(:second)
+    run_line(session, run, %{ended_at: now, result: result(json)})
   end
 
   @doc "Removes session `session`'s file, at its end."
@@ -142,4 +166,25 @@ defmodule Menard.Hook.Pulse do
         File.write(path, line <> "\n", [:append])
     end
   end
+
+  defp result(json) do
+    case JSON.decode(json) do
+      {:ok, %{"cancelled" => true}} -> "cancelled"
+      {:ok, %{"ok" => true}} -> "green"
+      _ -> "red"
+    end
+  end
+
+  defp run_line(session, run, fields) do
+    with dir when is_binary(dir) <- dir(),
+         true <- is_binary(session) and session != "none" and File.dir?(dir) do
+      line = Map.merge(%{v: 1, at: System.os_time(:second), kind: "run", id: to_int(run)}, fields)
+      append(path(dir, session), JSON.encode!(line))
+    end
+
+    :ok
+  end
+
+  defp to_int(n) when is_integer(n), do: n
+  defp to_int(n), do: String.to_integer(n)
 end

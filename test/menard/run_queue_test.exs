@@ -411,6 +411,38 @@ defmodule Menard.RunQueueTest do
     refute File.exists?(calls)
   end
 
+  describe "the session feed" do
+    setup %{tmp_dir: dir} do
+      feed = Path.join(dir, "sessions")
+      File.mkdir_p!(feed)
+      Process.put(:menard_pulse_dir, feed)
+      Process.put(:menard_session, %{"CLAUDE_CODE_SESSION_ID" => "s1"})
+      %{feed: Path.join(feed, "s1.menard")}
+    end
+
+    defp lines(feed), do: feed |> File.read!() |> String.split("\n", trim: true) |> Enum.map(&JSON.decode!/1)
+
+    test "a queued run writes its start, and a cancelled one ends cancelled",
+         %{wt: wt, tmp_dir: dir, feed: feed} do
+      sleeping_task(wt, dir)
+      assert {:ok, %{queued: true, run: 5}} = run(%{verb: "e2e", args: [], dir: wt})
+      sleeper(dir, "all")
+
+      assert [%{"kind" => "run", "id" => 5, "target" => "e2e", "started_at" => t, "v" => 1}] = lines(feed)
+      assert is_integer(t)
+
+      assert {:ok, %{ok: true}} = run(%{verb: "cancel", args: [], dir: wt})
+
+      assert [_, %{"kind" => "run", "id" => 5, "result" => "cancelled", "ended_at" => e}] = lines(feed)
+      assert is_integer(e)
+    end
+
+    test "a queued run's child ends its line green or red", %{wt: wt, feed: feed} do
+      assert {:ok, %{ok: true}} = run(%{verb: "format", args: [], dir: wt, wait: true, run_id: 8})
+      assert [%{"kind" => "run", "id" => 8, "result" => "green"}] = lines(feed)
+    end
+  end
+
   test "a short verb is not queued", %{wt: wt, calls: calls} do
     assert {:ok, reply} = run(%{verb: "format", args: [], dir: wt})
     refute Map.has_key?(reply, :queued)

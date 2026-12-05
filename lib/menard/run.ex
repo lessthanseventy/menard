@@ -56,6 +56,7 @@ defmodule Menard.Run do
     log = log_path(dir, [verb | args])
     # a handed-over run's caller is told where to read it (`Menard.Run.Queue.handed_reply/2`)
     Process.put(:menard_run_log, log)
+    Process.put(:menard_run_what, Enum.join([verb | args], " "))
     opts = Keyword.merge(opts, dir: dir, what: Enum.join([verb | args], " "), stall_s: stall_s(opts))
 
     run = %{
@@ -85,6 +86,7 @@ defmodule Menard.Run do
 
     # nothing is left in the caller's dictionary
     Process.delete(:menard_run_log)
+    Process.delete(:menard_run_what)
     reply
   end
 
