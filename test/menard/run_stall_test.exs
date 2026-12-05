@@ -32,6 +32,22 @@ defmodule Menard.RunStallTest do
       assert :halt = Progress.lines(pid, ["job-slot: got slot 2 after 700s"], "")
     end
 
+    test "of a verb with no units is named by the verb and the last line it printed" do
+      pid = Progress.start(stall_s: 0, quiet_verb: "build")
+
+      assert :halt = Progress.lines(pid, ["compiling", "  ", "linking"], "")
+      assert %{verb: "build", heard: "linking"} = Progress.stalled(pid)
+    end
+
+    test "of a verb with no units is not one that is still printing" do
+      pid = Progress.start(stall_s: 50, quiet_verb: "credo")
+      # quiet for 100 s, then a line
+      Agent.update(pid, &%{&1 | moved: &1.moved - 100})
+
+      assert :ok = Progress.lines(pid, ["checking 12 source files"], "")
+      assert nil == Progress.stalled(pid)
+    end
+
     test "counts a test as a sign of life: quiet for the limit halts the run, dots in the same call do not" do
       quiet = fn ->
         pid = Progress.start(stall_s: 50, always_test: true)
