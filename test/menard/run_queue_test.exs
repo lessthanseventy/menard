@@ -54,6 +54,7 @@ defmodule Menard.RunQueueTest do
     [
       {"MIX_ENV", "dev"},
       {"MENARD_CWD", cwd},
+      # a suite run by a launcher inherits its MENARD_HANDOFF, which skips this launcher's hand-over
       {"MENARD_HANDOFF", nil},
       {"MENARD_HANDOFF_AFTER", Integer.to_string(handoff_after)},
       {"CLAUDECODE", "1"},
