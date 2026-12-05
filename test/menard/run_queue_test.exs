@@ -349,7 +349,7 @@ defmodule Menard.RunQueueTest do
     #!/bin/sh
     echo "$@" >>#{calls}
     case "$1 $2" in
-      "show "*) touch #{showing}; sleep 1; echo '{"claimed_by":"%42"}' ;;
+      "show "*) echo shown >#{showing}; sleep 1; echo '{"claimed_by":"%42"}' ;;
       "run-queue done") ;;
       run-queue*) echo "run #9 running" ;;
     esac
