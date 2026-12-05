@@ -212,7 +212,7 @@ defmodule Menard.RunSlotTest do
       root: dir,
       edits: for(name <- ~w(a b), do: %{file: "#{name}/lib/e.ex", old: "a, do: 1", new: "a, do: 2"}),
       then: "check",
-      timeout: 20_000
+      timeout: 6_000
     }
 
     assert {:ok, reply} = Verbs.call(Verbs.Edit, params)
