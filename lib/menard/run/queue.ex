@@ -240,7 +240,7 @@ defmodule Menard.Run.Queue do
   `opts` give what the queue otherwise reads from the VM's environment, each, even `nil`, in its
   place: `handoff:` (`MENARD_HANDOFF`), `handoff_after:` (`MENARD_HANDOFF_AFTER`, in ms), `pane:`
   (`TMUX_PANE`) and `path:` (`PATH`, where `babylon` and `setsid` are found and the one the child
-  gets).
+  gets). `what:` is the run's command (its verb and args), which babylon tells two runs apart by.
   """
   @spec timer(String.t(), keyword()) :: pid() | nil
   def timer(dir, opts \\ []) do
@@ -281,7 +281,8 @@ defmodule Menard.Run.Queue do
   The run of the verb in `dir` registered with babylon where the caller's session cannot say whose
   it is (a door's request carries no environment): the ticket is the worktree's, the pane the one
   that holds it. `result` is the file its answer lands in. Outside a ticket's worktree, or when
-  babylon refuses, `local` has it numbered here (no ticket, no pane); without it, `:none`.
+  babylon refuses, `local` has it numbered here (no ticket, no pane); without it, `:none`. `opts`
+  are `timer/2`'s, `what:` too.
   """
   @spec hand_over(String.t(), boolean(), keyword()) :: {:ok, map()} | :none
   def hand_over(dir, local \\ false, opts \\ []) do
@@ -352,7 +353,7 @@ defmodule Menard.Run.Queue do
             reply
 
           {^ref, :running, pid} ->
-            handed = handing_over(dir, opts)
+            handed = handing_over(dir, if(what, do: [what: what] ++ opts, else: opts))
             send(closer, {:handed, Map.put(handed, :session, announce(handed.run, pid, opts, what))})
             {:ok, handed_reply(handed, pid)}
         end
@@ -414,8 +415,12 @@ defmodule Menard.Run.Queue do
   defp register(nil, _kind, _pane, _opts), do: {:ok, local_run()}
 
   # one slow or failed babylon call must not cost the session its wake-up: tried twice
+  # without `what` babylon takes two open runs of a kind as one command and cancels the older
   defp register(ticket, kind, pane, opts, tries \\ 2) do
-    with {out, 0} <- babylon(["run-queue", Integer.to_string(ticket), "--kind", kind], opts, pane: pane),
+    what = if w = opts[:what], do: ["--what", w], else: []
+
+    with {out, 0} <-
+           babylon(["run-queue", Integer.to_string(ticket), "--kind", kind] ++ what, opts, pane: pane),
          [_, run] <- Regex.run(~r/^run #(\d+)/, out) do
       {:ok, run}
     else

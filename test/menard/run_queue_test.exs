@@ -223,7 +223,8 @@ defmodule Menard.RunQueueTest do
                hdir |> Path.join("handoff") |> File.read!() |> JSON.decode!()
 
       assert result == Path.join(hdir, "out")
-      assert File.read!(calls) =~ ~r/run-queue 77 --kind test\nrun-queue done 77 5 \{.*"ok":true/
+      # with its command, so babylon tells it from another run of this worktree
+      assert File.read!(calls) =~ ~r/run-queue 77 --kind test --what build\nrun-queue done 77 5 \{.*"ok":true/
     end
 
     test "one that ends within the wait is neither registered nor handed over",

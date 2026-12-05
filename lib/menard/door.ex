@@ -375,7 +375,7 @@ defmodule Menard.Door do
   end
 
   defp watch_on(request, {pid, mon}, timeout, early, {parent, ref}) do
-    case Queue.hand_over(request.cwd) do
+    case Queue.hand_over(request.cwd, false, what: what(request)) do
       {:ok, handed} ->
         queued = Queue.handed_reply(handed, pid)
         send(parent, {ref, :handed, {JSON.encode!(queued) <> "\n", "", 0}})
@@ -384,6 +384,14 @@ defmodule Menard.Door do
       :none ->
         send(parent, {ref, :done, await(pid, mon, timeout, early)})
     end
+  end
+
+  # two edits that differ only in their stdin are two commands, not one replacing the other
+  defp what(%{verb: verb, args: args, stdin: ""}), do: Enum.join([verb | args], " ")
+
+  defp what(%{stdin: stdin} = request) do
+    hash = :sha256 |> :crypto.hash(stdin) |> Base.encode16(case: :lower) |> binary_part(0, 12)
+    what(%{request | stdin: ""}) <> " <stdin #{hash}>"
   end
 
   defp await(pid, mon, timeout, early) do

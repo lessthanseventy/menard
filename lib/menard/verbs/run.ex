@@ -204,7 +204,8 @@ defmodule Menard.Verbs.Run do
   end
 
   def run(%{verb: verb} = p) when verb in @verbs do
-    with {:ok, base} <- resolve(p[:dir] || ".", p),
+    with :ok <- takes(verb, p[:args] || []),
+         {:ok, base} <- resolve(p[:dir] || ".", p),
          {:ok, dir, args} <- project(verb, p[:dir], base, p[:args] || []),
          :ok <- partial_suite(verb, dir, args, p[:committed], queue_opts(p)),
          {:ok, dir, said} <- at(dir, verb, p[:committed]) do
@@ -212,7 +213,7 @@ defmodule Menard.Verbs.Run do
       opts = if s = p[:stall_s], do: [stall_s: s] ++ opts, else: opts
       qopts = queue_opts(p)
       opts = if id = p[:run_id], do: [run_id: id, ticket: Queue.ticket(dir, qopts)] ++ opts, else: opts
-      timer = if p[:wait], do: nil, else: Queue.timer(dir, qopts)
+      timer = if p[:wait], do: nil, else: Queue.timer(dir, [what: Enum.join([verb | args], " ")] ++ qopts)
 
       result = result(p, {dir, verb, args, opts}, timer)
 
@@ -225,6 +226,20 @@ defmodule Menard.Verbs.Run do
   def run(%{verb: verb}), do: {:error, "run has no verb #{inspect(verb)}: one of #{Enum.join(@verbs, ", ")}"}
 
   def run(_params), do: {:error, "run needs verb: one of #{Enum.join(@verbs, ", ")}"}
+
+  # check's flags would go nowhere: its tests run inside `mix precommit`, which takes no arguments
+  defp takes("check", args) do
+    case args -- ["--strict"] do
+      [] ->
+        :ok
+
+      extra ->
+        {:error,
+         "run check takes only --strict, not #{Enum.join(extra, " ")}: `run test #{Enum.join(extra, " ")}` runs the suite with them"}
+    end
+  end
+
+  defp takes(_verb, _args), do: :ok
 
   defp status([], dir), do: {:ok, %{ok: true, v: 1, runs: Progress.list(dir)}}
 

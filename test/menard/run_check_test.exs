@@ -11,6 +11,16 @@ defmodule Menard.RunCheckTest do
   @moduletag timeout: 150_000
   @moduletag :tmp_dir
 
+  test "check refuses a flag it would not pass on, and names the verb that takes it", %{tmp_dir: dir} do
+    Host.mix_project(dir, :flagged)
+    # its own repository: tmp_dir is inside this checkout, and a ticket's worktree queues `check` at babylon
+    {_, 0} = System.cmd("git", ["-C", dir, "init", "-q"])
+
+    assert {:error, message} = Menard.Verbs.Run.run(%{verb: "check", dir: dir, args: ["--slowest", "30"]})
+    assert message =~ "--slowest 30"
+    assert message =~ "run test"
+  end
+
   test "check with no precommit alias runs format, warnings-as-errors and tests itself", %{tmp_dir: dir} do
     # `run check` is format + warnings-as-errors + tests; a host with no precommit alias still gets them
     Host.mix_project(dir, :plain)

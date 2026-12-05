@@ -91,7 +91,7 @@ defmodule Menard.DoorHandoffTest do
 
     File.write!(gate, "")
     assert polled(calls, ~r/run-queue done 88 7 \{"ok":true,"did":"slow"\}/)
-    assert File.read!(calls) =~ ~r/^show 88\nrun-queue 88 --kind test\n/
+    assert File.read!(calls) =~ ~r/^show 88\nrun-queue 88 --kind test --what slowjson\n/
   end
 
   @tag door: [timeout: 1_000]
