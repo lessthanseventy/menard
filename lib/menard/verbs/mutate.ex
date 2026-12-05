@@ -4,14 +4,21 @@ defmodule Menard.Verbs.Mutate do
   blanked, or replaced by `with`, and the test file `test` run on the mutated file; the file is put
   back as it was before the next mutation and before the reply, whatever the run did. The answer
   per mutation is `red` (the test failed: it covers that line), `green` (it passed: it does not),
-  or `broke` (the mutated file did not compile, so nothing is shown).
+  `broke` (the run failed some other way than a test: the mutated file did not compile, a lock),
+  or `timeout` (the run ran out of time). `red` needs a failed test or a crash.
+
+  The runs share the verb's deadline less 30s, each given what is left as its own `timeout`, so
+  each ends and restores its file before a door kills the verb; a mutation with no time left is not
+  written and answers `timeout`.
   """
 
   import Menard.Verbs
 
+  alias Menard.Verbs
   alias Menard.Verbs.Run
 
-  @compile_kinds ~w(compile build error)
+  @red_kinds ~w(test crash)
+  @margin 30_000
 
   @doc "The noun, as both doors are made from it (`Menard.Verbs.Noun`)."
   @spec noun() :: Menard.Verbs.Noun.t()
@@ -24,8 +31,9 @@ defmodule Menard.Verbs.Mutate do
       `with`, and `test` (a test file) run on it, expecting red. The file is restored after every
       mutation, even when the run crashes or times out. `mutations` answers each as
       `{mutated, result, failures}`: `red` the test bites, `green` it does not cover that line,
-      `broke` the mutated file did not compile (nothing shown; give a `with` that does). Several
-      `at` are run one after another, each alone.
+      `broke` the run failed otherwise, as when the mutated file did not compile (nothing shown;
+      give a `with` that does), `timeout` it ran out of time. Several `at` are run one after
+      another, each alone, within the call's deadline.
       """,
       deadline: 600_000,
       fields: [
@@ -49,7 +57,8 @@ defmodule Menard.Verbs.Mutate do
   def run(p) do
     with :ok <- need(p, [:at, :test], "mutate"),
          {:ok, targets} <- targets(p) do
-      {:ok, %{mutations: Enum.map(targets, &mutate(&1, p))}}
+      stop = System.monotonic_time(:millisecond) + (p[:timeout] || Verbs.Noun.deadline(noun())) - @margin
+      {:ok, %{mutations: Enum.map(targets, &mutate(&1, p, stop))}}
     end
   end
 
@@ -91,13 +100,19 @@ defmodule Menard.Verbs.Mutate do
     if last <= lines, do: :ok, else: {:error, "#{at}: the file has #{lines} lines"}
   end
 
-  defp mutate({at, path, source, range}, p) do
-    File.write!(path, mutated(source, range, p[:with]))
+  defp mutate({at, path, source, range}, p, stop) do
+    left = stop - System.monotonic_time(:millisecond)
 
-    try do
-      p |> run_test() |> verdict(at, p.test)
-    after
-      File.write!(path, source)
+    if left <= 0 do
+      %{mutated: at, test: p.test, result: "timeout", failures: []}
+    else
+      File.write!(path, mutated(source, range, p[:with]))
+
+      try do
+        p |> run_test(left) |> verdict(at, p.test)
+      after
+        File.write!(path, source)
+      end
     end
   end
 
@@ -113,8 +128,9 @@ defmodule Menard.Verbs.Mutate do
     |> Enum.join("\n")
   end
 
-  defp run_test(p) do
-    params = p |> Map.take([:root, :timeout, :run]) |> Map.merge(%{verb: "test", args: [p.test], wait: true})
+  defp run_test(p, left) do
+    params =
+      p |> Map.take([:root, :run]) |> Map.merge(%{verb: "test", args: [p.test], wait: true, timeout: left})
 
     case Run.run(params) do
       {:ok, reply} -> reply
@@ -126,7 +142,14 @@ defmodule Menard.Verbs.Mutate do
 
   defp verdict(%{ok: false} = reply, at, test) do
     failures = reply[:failures] || []
-    broke? = failures != [] and Enum.all?(failures, &(&1[:kind] in @compile_kinds))
-    %{mutated: at, test: test, result: if(broke?, do: "broke", else: "red"), failures: failures}
+
+    result =
+      cond do
+        Enum.any?(failures, &(&1[:kind] in @red_kinds)) -> "red"
+        failures != [] and Enum.all?(failures, &(&1[:kind] == "timeout")) -> "timeout"
+        true -> "broke"
+      end
+
+    %{mutated: at, test: test, result: result, failures: failures}
   end
 end

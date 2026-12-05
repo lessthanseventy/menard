@@ -87,7 +87,8 @@ A function name repeated across modules is `Mod.Name.fun/2`.
 
 Does a new test bite? `mutate {at: ["lib/a.ex:42"], test: "test/a_test.exs", with?}` blanks (or
 replaces) the line, runs that test file and restores the file, always: `red` bites, `green` does not
-cover the line, `broke` the mutant did not compile (give a `with` that does).
+cover the line, `broke` the run failed otherwise (the mutant did not compile: give a `with` that
+does), `timeout` it ran out of time.
 
 ## The language server
 

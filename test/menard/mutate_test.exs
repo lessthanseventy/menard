@@ -66,6 +66,24 @@ defmodule Menard.MutateTest do
              Mutate.run(%{at: ["a.ex:2"], test: "t.exs", root: dir, run: run})
   end
 
+  test "a run failing only on a timeout or a lock is not red", %{dir: dir} do
+    for {kind, result} <- [{"timeout", "timeout"}, {"lock", "broke"}] do
+      run = fn _, _, _ -> %{ok: false, failures: [%{kind: kind, message: "x"}]} end
+
+      assert {:ok, %{mutations: [%{result: ^result}]}} =
+               Mutate.run(%{at: ["a.ex:2"], test: "t.exs", root: dir, run: run})
+    end
+  end
+
+  test "a mutation with no time left is not written", %{dir: dir} do
+    run = fn _, _, _ -> %{ok: true, failures: []} end
+
+    assert {:ok, %{mutations: [%{result: "timeout"}]}} =
+             Mutate.run(%{at: ["a.ex:2"], test: "t.exs", root: dir, run: run, timeout: 30_000})
+
+    assert File.read!(Path.join(dir, "a.ex")) == "one\nguard\nthree\n"
+  end
+
   test "a target past the file's end, or with no line, is refused before anything is written", %{dir: dir} do
     assert {:error, why} = Mutate.run(%{at: ["a.ex:9"], test: "t.exs", root: dir})
     assert why =~ "3 lines"
