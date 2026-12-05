@@ -437,7 +437,10 @@ fi
 # ticket's worktree its result is typed into the session's pane, elsewhere it waits in `result`.
 # Until then it is waited on here, as ever; its output waits in a directory, and what the caller
 # sees is the same once it is done.
+# Only an agent's shell tool gives up on a long call: a script (a gate, a release) waits for the
+# answer and reads its exit code, so it is never handed a `queued` that exits 0 before the run ran.
 if [[ "$verb" == run && -z "${MENARD_HANDOFF:-}" && " $* " != *" --wait "* ]] &&
+  [[ -n "${CLAUDECODE:-}${CLAUDE_CODE_SESSION_ID:-}" && -z "${MENARD_NO_HANDOFF:-}" ]] &&
   command -v setsid >/dev/null; then
   hdir=$(mktemp -d 2>/dev/null) || hdir=
   if [[ -n "$hdir" ]]; then

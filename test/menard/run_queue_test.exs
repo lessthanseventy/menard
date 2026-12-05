@@ -233,7 +233,7 @@ defmodule Menard.RunQueueTest do
       System.cmd(Path.expand("bin/menard"), ["--frozen", "run", "build"],
         cd: wt,
         # a suite run by a launcher inherits its MENARD_HANDOFF, which skips this launcher's hand-over
-        env: [{"MIX_ENV", "dev"}, {"MENARD_CWD", wt}, {"MENARD_HANDOFF", nil}],
+        env: [{"MIX_ENV", "dev"}, {"MENARD_CWD", wt}, {"MENARD_HANDOFF", nil}, {"CLAUDECODE", "1"}],
         stderr_to_stdout: true
       )
 
@@ -256,7 +256,7 @@ defmodule Menard.RunQueueTest do
     {out, status} =
       System.cmd(Path.expand("bin/menard"), ["--frozen", "run", "build"],
         cd: repo,
-        env: [{"MIX_ENV", "dev"}, {"MENARD_CWD", repo}, {"MENARD_HANDOFF", nil}],
+        env: [{"MIX_ENV", "dev"}, {"MENARD_CWD", repo}, {"MENARD_HANDOFF", nil}, {"CLAUDECODE", "1"}],
         stderr_to_stdout: true
       )
 
@@ -314,6 +314,30 @@ defmodule Menard.RunQueueTest do
     refute File.read!(calls) =~ "noproc"
   end
 
+  test "a script, with no agent session, is never handed a queued answer: it waits for the run",
+       %{repo: repo} do
+    File.mkdir_p!(Path.join(repo, ".mise/tasks"))
+    build_task(repo, "sleep 1.5; echo built")
+    System.put_env("MENARD_HANDOFF_AFTER", "300")
+    on_exit(fn -> System.delete_env("MENARD_HANDOFF_AFTER") end)
+
+    {out, status} =
+      System.cmd(Path.expand("bin/menard"), ["--frozen", "run", "build"],
+        cd: repo,
+        env: [
+          {"MIX_ENV", "dev"},
+          {"MENARD_CWD", repo},
+          {"MENARD_HANDOFF", nil},
+          {"CLAUDECODE", nil},
+          {"CLAUDE_CODE_SESSION_ID", nil}
+        ],
+        stderr_to_stdout: true
+      )
+
+    assert status == 0, out
+    assert %{"ok" => true} = out |> String.trim() |> JSON.decode!()
+  end
+
   test "a run that ends before the handover is answered as it always was", %{wt: wt, calls: calls} do
     build_task(wt, "echo built")
     # past the module's 180 s timeout: no clock margin decides the outcome
@@ -324,7 +348,7 @@ defmodule Menard.RunQueueTest do
       System.cmd(Path.expand("bin/menard"), ["--frozen", "run", "build"],
         cd: wt,
         # a suite run by a launcher inherits its MENARD_HANDOFF, which skips this launcher's hand-over
-        env: [{"MIX_ENV", "dev"}, {"MENARD_CWD", wt}, {"MENARD_HANDOFF", nil}],
+        env: [{"MIX_ENV", "dev"}, {"MENARD_CWD", wt}, {"MENARD_HANDOFF", nil}, {"CLAUDECODE", "1"}],
         stderr_to_stdout: true
       )
 

@@ -330,7 +330,7 @@ defmodule Menard.Run.Queue do
             reply
 
           {^ref, :running, pid} ->
-            {:ok, handed} = hand_over(dir, true)
+            handed = handing_over(dir)
             send(closer, {:handed, handed})
             {:ok, handed_reply(handed, pid)}
         end
@@ -465,6 +465,14 @@ defmodule Menard.Run.Queue do
       {:DOWN, ^mon, :process, ^pid, reason} -> await_handed(pid, mon, reply_of(reason), handed)
       {:handed, h} -> await_handed(pid, mon, ended, h)
     end
+  end
+
+  # a babylon that cannot be called leaves the run numbered here: the closer is always told
+  defp handing_over(dir) do
+    {:ok, handed} = hand_over(dir, true)
+    handed
+  rescue
+    _ -> handed(dir, %{ticket: nil, run: local_run(), pane: nil})
   end
 
   defp reply_of({:ran, reply}), do: reply
