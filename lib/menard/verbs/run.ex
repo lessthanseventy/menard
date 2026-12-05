@@ -204,9 +204,9 @@ defmodule Menard.Verbs.Run do
   end
 
   def run(%{verb: verb} = p) when verb in @verbs do
-    with :ok <- takes(verb, p[:args] || []),
-         {:ok, base} <- resolve(p[:dir] || ".", p),
+    with {:ok, base} <- resolve(p[:dir] || ".", p),
          {:ok, dir, args} <- project(verb, p[:dir], base, p[:args] || []),
+         :ok <- takes(verb, dir, args),
          :ok <- partial_suite(verb, dir, args, p[:committed], queue_opts(p)),
          {:ok, dir, said} <- at(dir, verb, p[:committed]) do
       opts = if ms = p[:timeout], do: [last: true, timeout: ms], else: [last: true]
@@ -227,19 +227,20 @@ defmodule Menard.Verbs.Run do
 
   def run(_params), do: {:error, "run needs verb: one of #{Enum.join(@verbs, ", ")}"}
 
-  # check's flags would go nowhere: its tests run inside `mix precommit`, which takes no arguments
-  defp takes("check", args) do
-    case args -- ["--strict"] do
-      [] ->
-        :ok
-
-      extra ->
+  # a mix project's check would drop them: its tests run inside `mix precommit`, which takes no
+  # arguments. Elsewhere `check` is `mise run check` or `zig build`, and its args are passed on.
+  defp takes("check", dir, args) do
+    case {File.regular?(Path.join(dir, "mix.exs")), args -- ["--strict"]} do
+      {true, [_ | _] = extra} ->
         {:error,
          "run check takes only --strict, not #{Enum.join(extra, " ")}: `run test #{Enum.join(extra, " ")}` runs the suite with them"}
+
+      _ ->
+        :ok
     end
   end
 
-  defp takes(_verb, _args), do: :ok
+  defp takes(_verb, _dir, _args), do: :ok
 
   defp status([], dir), do: {:ok, %{ok: true, v: 1, runs: Progress.list(dir)}}
 

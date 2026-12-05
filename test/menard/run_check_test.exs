@@ -21,6 +21,20 @@ defmodule Menard.RunCheckTest do
     assert message =~ "run test"
   end
 
+  test "check outside a mix project passes its flags on to the project's own check", %{tmp_dir: dir} do
+    {_, 0} = System.cmd("git", ["-C", dir, "init", "-q"])
+    stub = fn _dir, verb, args -> %{ok: true, v: 1, failures: [], said: Enum.join([verb | args], " ")} end
+
+    assert {:ok, %{said: "check --slowest 30"}} =
+             Menard.Verbs.Run.run(%{
+               verb: "check",
+               dir: dir,
+               args: ["--slowest", "30"],
+               run: stub,
+               wait: true
+             })
+  end
+
   test "check with no precommit alias runs format, warnings-as-errors and tests itself", %{tmp_dir: dir} do
     # `run check` is format + warnings-as-errors + tests; a host with no precommit alias still gets them
     Host.mix_project(dir, :plain)
