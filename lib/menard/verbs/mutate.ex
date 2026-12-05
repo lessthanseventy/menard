@@ -44,6 +44,7 @@ defmodule Menard.Verbs.Mutate do
     end)
   end
 
+  @doc "Every target checked first, so a bad `at` writes nothing; then each mutated, tested and restored in turn."
   @spec run(Menard.Verbs.params()) :: Menard.Verbs.result()
   def run(p) do
     with :ok <- need(p, [:at, :test], "mutate"),
