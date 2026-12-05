@@ -479,12 +479,9 @@ defmodule Menard.RunQueueTest do
       opts = queue(path: bin <> ":" <> System.get_env("PATH"), handoff_after: 20)
       gate = Path.join(dir, "run.gate")
 
-      fun = fn ->
-        Process.put(:menard_run_what, "check")
-        gated_run(gate).()
-      end
+      Process.put(:menard_run_what, "check")
 
-      assert {:ok, %{queued: true, run: 9, result: result}} = Queue.within(wt, fun, opts)
+      assert {:ok, %{queued: true, run: 9, result: result}} = Queue.within(wt, gated_run(gate), opts)
       assert [%{"id" => 9, "target" => "check", "started_at" => _}] = lines(feed)
       File.write!(gate, "")
       await(result)

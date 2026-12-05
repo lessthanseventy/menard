@@ -325,10 +325,12 @@ defmodule Menard.Run.Queue do
   def within(dir, fun, opts \\ []) do
     # the run is its caller's, in a VM every session shares: it keeps the caller's session and directory
     {cwd, session} = {Process.get(:menard_cwd), Process.get(:menard_session)}
+    what = Process.get(:menard_run_what)
 
     work = fn ->
       if cwd, do: Process.put(:menard_cwd, cwd)
       if session, do: Process.put(:menard_session, session)
+      if what, do: Process.put(:menard_run_what, what)
       exit({:ran, Menard.Calls.run(fun)})
     end
 
