@@ -16,6 +16,11 @@ defmodule Menard.RunQueueTest do
     File.write!(fake, """
     #!/bin/sh
     echo "$@" >>#{calls}
+    if [ "$1 $2" = "run-queue wait" ]; then
+      echo "pool: 1 ahead" >&2
+      sleep $(cat #{dir}/wait_s 2>/dev/null || echo 0)
+      exit $(cat #{dir}/wait_exit 2>/dev/null || echo 0)
+    fi
     if [ -f #{dir}/green ]; then echo "already green on abc1234"; exit 0; fi
     if [ "$2" != done ] && [ "$1 $2" != "run-queue done" ]; then
       n=$(cat #{dir}/n 2>/dev/null || echo 4); n=$((n+1)); echo $n >#{dir}/n
@@ -37,6 +42,8 @@ defmodule Menard.RunQueueTest do
 
     %{wt: wt, repo: repo, calls: calls}
   end
+
+  @ran ~S(echo "no_slot=$MENARD_NO_SLOT" >>"$SEEN"; echo '{"ok":true,"v":1}')
 
   # what Queue reads from the env, which is the VM's and shared by every async test: this test's own,
   # given to the verb as options and to a launcher it starts as its env
@@ -158,6 +165,51 @@ defmodule Menard.RunQueueTest do
 
     assert await(calls) =~ "run-queue 77 --kind e2e"
     await_match(calls, ~r/run-queue done 77 5 \{.*"ok":true/)
+  end
+
+  # the script as the queue starts it, with job-slot's switch unset (the suite's VM has it set)
+  defp script(dir, command) do
+    log = Path.join(dir, "script.log")
+    result = Path.join(dir, "script.result")
+    seen = Path.join(dir, "seen")
+    File.rm(seen)
+
+    {_, 0} =
+      System.cmd("sh", ["-c", Queue.script(), "sh", log, result, "77", "5", "", "sh", "-c", command],
+        env: [{"MENARD_NO_SLOT", nil}, {"PATH", queue()[:path]}, {"SEEN", seen}]
+      )
+
+    {File.read!(log), File.read!(result), File.read(seen)}
+  end
+
+  test "a queued run waits for the babylon pool, then runs once with job-slot off", %{
+    tmp_dir: dir,
+    calls: calls
+  } do
+    File.write!(Path.join(dir, "wait_s"), "1")
+
+    assert {log, result, {:ok, "no_slot=1\n"}} = script(dir, @ran)
+    assert log =~ "pool: 1 ahead"
+    assert result =~ ~s("ok":true)
+    assert File.read!(calls) =~ "run-queue wait 77 5\nrun-queue done 77 5"
+  end
+
+  test "a run cancelled while it waits never starts, and its result says cancelled", %{
+    tmp_dir: dir,
+    calls: calls
+  } do
+    File.write!(Path.join(dir, "wait_exit"), "1")
+
+    assert {_log, result, {:error, :enoent}} = script(dir, @ran)
+    assert %{"ok" => false, "cancelled" => true} = JSON.decode!(result)
+    assert File.read!(calls) =~ ~r/run-queue done 77 5 \{.*"cancelled":true/
+  end
+
+  test "a babylon that cannot be reached for the wait does not stop the run", %{tmp_dir: dir} do
+    File.write!(Path.join(dir, "wait_exit"), "2")
+
+    assert {_log, result, {:ok, "no_slot=\n"}} = script(dir, @ran)
+    assert result =~ ~s("ok":true)
   end
 
   test "the run is registered with what it runs, and the queued child carries its run id",

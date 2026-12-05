@@ -23,13 +23,21 @@ defmodule Menard.Run.Queue do
   @early 100_000
 
   # runs as `sh -c SCRIPT sh LOG RESULT TICKET RUN FEED CMD…`; the shell's own stdio goes to the log
-  # first, so the caller's pipe is not held open. It ends the run's feed line, so a child that dies
+  # first, so the caller's pipe is not held open. It waits for babylon's pool before the child starts
+  # (exit 0 admitted: the child skips job-slot, babylon's unit counts it; 1 cancelled: nothing runs;
+  # 2 babylon unreachable: go on). It ends the run's feed line, so a child that dies
   # without an answer does not leave the run open there.
   @script ~S"""
   log=$1 result=$2 ticket=$3 run=$4 feed=$5; shift 5
   exec </dev/null >"$log" 2>&1
-  "$@"; code=$?
-  grep '^{' "$log" | grep -v '^{"progress":true' | tail -n 1 >"$result"
+  babylon run-queue wait "$ticket" "$run"; admitted=$?
+  if [ "$admitted" -eq 1 ]; then
+    printf '{"ok":false,"cancelled":true,"v":1,"failures":[{"kind":"cancelled","message":"run #%s was cancelled while it waited for babylon'"'"'s pool"}]}\n' "$run" >"$result"
+  else
+    if [ "$admitted" -eq 0 ]; then MENARD_NO_SLOT=1; export MENARD_NO_SLOT; fi
+    "$@"; code=$?
+    grep '^{' "$log" | grep -v '^{"progress":true' | tail -n 1 >"$result"
+  fi
   if [ ! -s "$result" ]; then
     printf '{"ok":false,"v":1,"failures":[{"kind":"error","message":"the run ended with exit %s and gave no result; its output is %s"}]}\n' "$code" "$log" >"$result"
   fi
