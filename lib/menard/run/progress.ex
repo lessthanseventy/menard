@@ -11,6 +11,8 @@ defmodule Menard.Run.Progress do
   # a test stage says how many tests it has run this often, at most
   @tick 10
 
+  alias Menard.Run.Output
+
   @doc """
   Starts the report of a run. `run_id:` names its status file, `ticket:` is whom babylon tells of
   the first failure, `log:` is the run's log, named on a failure's line, `fail_fast:` has `lines/3`
@@ -492,7 +494,7 @@ defmodule Menard.Run.Progress do
       ])
       |> Map.put(:running_unit, List.last(state.open))
 
-    File.write(status_file(id), saved |> Menard.Run.Output.scrub() |> JSON.encode!())
+    File.write(status_file(id), saved |> Output.scrub() |> JSON.encode!())
     state
   end
 
