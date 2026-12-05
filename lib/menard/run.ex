@@ -31,6 +31,9 @@ defmodule Menard.Run do
   @tasks ~w(check test compile)
   # the long runs, whose units are said as they finish
   @reporting ~w(check e2e)
+  # no units to count: stopped when they print nothing for the stall time. `format` runs in the
+  # server itself, its tools under `timeout`: no child output to watch.
+  @quiet_clocked ~w(build credo smoke judge)
 
   @type issue :: %{kind: String.t(), message: String.t(), at: String.t()}
 
@@ -71,7 +74,7 @@ defmodule Menard.Run do
       kept(opts[:last], {dir, verb, args}, fn ->
         reply = run(run, verb, args)
         stalled = run.progress && Progress.stalled(run.progress)
-        reply = reply |> stopped_for(stalled, args) |> advised(args)
+        reply = reply |> stopped_for(stalled, args) |> advised(stalled, args)
         Again.remember(dir, verb, args, reply)
         if run.progress, do: Progress.finish(run.progress, reply[:ok] == true)
         reply = if File.exists?(run.log), do: Map.put(reply, :log, run.log), else: reply
@@ -566,12 +569,24 @@ defmodule Menard.Run do
       verb == "test" ->
         Progress.start(Keyword.put(opts, :always_test, true))
 
+      verb in @quiet_clocked ->
+        Progress.start(Keyword.put(opts, :quiet_verb, verb))
+
       true ->
         nil
     end
   end
 
   defp stopped_for(reply, nil, _args), do: reply
+
+  defp stopped_for(reply, %{verb: verb, quiet_s: quiet, heard: heard}, _args) do
+    last = if heard, do: "; its last line: #{heard}", else: "; it printed nothing"
+    message = "stalled: `#{verb}` printed no output for #{quiet}s#{last}"
+
+    reply
+    |> Map.put(:ok, false)
+    |> Map.update(:failures, [], &(&1 ++ [%{kind: "timeout", message: message}]))
+  end
 
   defp stopped_for(reply, %{quiet_s: quiet, unit: unit, tests: tests}, _args) do
     in_flight = for %{kind: "timeout", name: name} <- reply[:failures] || [], do: name
@@ -593,6 +608,10 @@ defmodule Menard.Run do
   end
 
   # what to do after a run was stopped: the files it never reached, and fewer files next time
+  # a quiet verb has no files to run fewer of
+  defp advised(reply, %{verb: _}, _args), do: reply
+  defp advised(reply, _stalled, args), do: advised(reply, args)
+
   defp advised(%{failures: failures} = reply, args) when is_list(failures) do
     if Enum.any?(failures, &(&1[:kind] == "timeout" and not Map.has_key?(&1, :name))) do
       files = for arg <- args, arg =~ ~r/\.exs?(:\d+)*$/, do: Regex.replace(~r/(:\d+)+$/, arg, "")

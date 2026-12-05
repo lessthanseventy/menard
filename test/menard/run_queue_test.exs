@@ -442,6 +442,20 @@ defmodule Menard.RunQueueTest do
              run(%{verb: "test", args: ["test/typo_test.exs"], dir: wt})
   end
 
+  test "a build that goes silent is stopped as stalled, naming the verb and its last line", %{wt: wt} do
+    path = Path.join(wt, ".mise/tasks/build")
+    File.write!(path, "#!/bin/sh\necho linking\nsleep 300\n")
+    File.chmod!(path, 0o755)
+
+    assert {:ok, %{ok: false, failures: failures}} =
+             run(%{verb: "build", args: [], dir: wt, stall_s: 4, wait: true})
+
+    assert %{message: message} = Enum.find(failures, &(&1.kind == "timeout"))
+    assert message =~ "`build` printed no output for"
+    assert message =~ "its last line: linking"
+    refute message =~ "Run fewer files"
+  end
+
   test "a run that goes silent is stopped as stalled, with the processes it started", %{wt: wt, tmp_dir: dir} do
     pidfile = Path.join(dir, "sleeper.pid")
     e2e_task(wt, "echo 'ok  first step'\nsleep 300 &\necho $! >#{pidfile}\nwait")

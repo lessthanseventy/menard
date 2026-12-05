@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A `build`, `credo`, `smoke` or `judge` run that prints nothing for 10 minutes is stopped as
+  stalled, naming the verb and its last line, as `check`, `e2e` and `test` already were.
 - `run last` answers a checkout's last run again, from what menard kept: its reply while the tree is
   unchanged, `running` (`--wait` waits, up to the deadline) while it goes on, and `stale` once the
   tree changed. A session that did not start the run no longer reruns it to learn what it said.

@@ -36,6 +36,8 @@ defmodule Menard.Run.Progress do
           moved: now,
           stall_s: opts[:stall_s],
           stalled: nil,
+          quiet_verb: opts[:quiet_verb],
+          heard: nil,
           slot_wait: false,
           always_test: opts[:always_test] == true,
           started_at: System.os_time(:second),
@@ -87,7 +89,7 @@ defmodule Menard.Run.Progress do
   def lines(pid, lines, raw \\ "") do
     Agent.get_and_update(pid, fn state ->
       state = Enum.reduce(lines, state, fn l, s -> s |> line(unprefixed(l)) |> slot(unprefixed(l)) end)
-      state = state |> counted(raw) |> ticked() |> stall()
+      state = state |> counted(raw) |> heard(lines, raw) |> ticked() |> stall()
       halt? = (state.fail_fast and state.failed != []) or state.stalled != nil
       {if(halt?, do: :halt, else: :ok), save(state)}
     end)
@@ -95,12 +97,21 @@ defmodule Menard.Run.Progress do
 
   @doc """
   Why the run was halted as stalled, `nil` when it was not: no unit finished and no test was counted
-  for `quiet_s` seconds (`stall_s:` of `start/1`). `unit` is the open mix task or the last unit that
+  for `quiet_s` seconds (`stall_s:` of `start/1`). A run started with `quiet_verb:` (one with no units:
+  build, credo, smoke, judge) is stalled when it printed nothing for that long, and the map has
+  its `verb` and the last line it `heard`. `unit` is the open mix task or the last unit that
   finished, `tests` how many had run. Time spent waiting for a job slot is the machine's load, not a
   stall.
   """
   @spec stalled(pid()) ::
-          %{quiet_s: non_neg_integer(), unit: String.t() | nil, tests: non_neg_integer()} | nil
+          %{
+            required(:quiet_s) => non_neg_integer(),
+            required(:unit) => String.t() | nil,
+            required(:tests) => non_neg_integer(),
+            optional(:verb) => String.t(),
+            optional(:heard) => String.t() | nil
+          }
+          | nil
   def stalled(pid), do: Agent.get(pid, & &1.stalled)
 
   @doc "Ends the report: a mix task started and never finished is the failed one when the run was not `ok`."
@@ -233,8 +244,23 @@ defmodule Menard.Run.Progress do
     quiet = tick() - state.moved
 
     if quiet >= state.stall_s,
-      do: %{state | stalled: %{quiet_s: quiet, unit: List.last(state.open) || state.last, tests: state.tests}},
+      do: %{state | stalled: stalled_map(state, quiet)},
       else: state
+  end
+
+  defp stalled_map(%{quiet_verb: nil} = state, quiet),
+    do: %{quiet_s: quiet, unit: List.last(state.open) || state.last, tests: state.tests}
+
+  defp stalled_map(state, quiet),
+    do: %{quiet_s: quiet, unit: nil, tests: state.tests, verb: state.quiet_verb, heard: state.heard}
+
+  # a run with no units shows life by printing: any output, even half a line, is its movement
+  defp heard(%{quiet_verb: nil} = state, _lines, _raw), do: state
+  defp heard(state, [], ""), do: state
+
+  defp heard(state, lines, _raw) do
+    last = lines |> Enum.map(&String.trim/1) |> Enum.reject(&(&1 == "")) |> List.last()
+    %{state | moved: tick(), heard: last || state.heard}
   end
 
   defp tick, do: System.monotonic_time(:second)

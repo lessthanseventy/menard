@@ -74,7 +74,8 @@ defmodule Menard.Verbs.Run do
       answer lands in, `log` what it has said so far. In a ticket's worktree babylon types the result
       into your pane, so end your turn; elsewhere read `result` when it is time. A detached run is
       stopped only when it stalls: no unit finished and no test counted for 10 minutes (a wait for a
-      job slot is not quiet). The failure `{kind: "timeout"}` names the unit and the test it was
+      job slot is not quiet; for `build`, `credo`, `smoke` and `judge`, which have no units, it is 10
+      minutes with no output). The failure `{kind: "timeout"}` names the unit and the test it was
       in, the test files it never reached, and says to run fewer files. `wait: true` (`--wait`) keeps
       the run here and answers when done, within the tool's own limit. From the shell only an
       agent's session (`CLAUDECODE` or `CLAUDE_CODE_SESSION_ID` set, `MENARD_NO_HANDOFF` unset) is
