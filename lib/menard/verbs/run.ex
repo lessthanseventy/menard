@@ -186,7 +186,7 @@ defmodule Menard.Verbs.Run do
   def run(%{verb: "cancel"} = p) do
     with {:ok, dir} <- resolve(p[:dir] || ".", p),
          {:ok, run} <- cancel_target(p[:args] || []) do
-      case Queue.cancel(dir, run) do
+      case Queue.cancel(dir, run, queue_opts(p)) do
         [] ->
           {:ok, %{ok: false, v: 1, failures: [%{kind: "error", message: @no_run}]}}
 
@@ -204,17 +204,18 @@ defmodule Menard.Verbs.Run do
   def run(%{verb: verb} = p) when verb in @verbs do
     with {:ok, base} <- resolve(p[:dir] || ".", p),
          {:ok, dir, args} <- project(verb, p[:dir], base, p[:args] || []),
-         :ok <- partial_suite(verb, dir, args, p[:committed]),
+         :ok <- partial_suite(verb, dir, args, p[:committed], queue_opts(p)),
          {:ok, dir, said} <- at(dir, verb, p[:committed]) do
       opts = if ms = p[:timeout], do: [last: true, timeout: ms], else: [last: true]
       opts = if s = p[:stall_s], do: [stall_s: s] ++ opts, else: opts
-      opts = if id = p[:run_id], do: [run_id: id, ticket: Queue.ticket(dir)] ++ opts, else: opts
-      timer = if p[:wait], do: nil, else: Queue.timer(dir)
+      qopts = queue_opts(p)
+      opts = if id = p[:run_id], do: [run_id: id, ticket: Queue.ticket(dir, qopts)] ++ opts, else: opts
+      timer = if p[:wait], do: nil, else: Queue.timer(dir, qopts)
 
       result = result(p, {dir, verb, args, opts}, timer)
 
       reply = result |> Menard.Run.lean() |> Map.merge(said) |> Map.merge(where(dir))
-      Queue.settle(timer, reply)
+      Queue.settle(timer, reply, qopts)
       {:ok, reply}
     end
   end
@@ -274,7 +275,7 @@ defmodule Menard.Verbs.Run do
     e ->
       # a run handed over is closed at babylon, or it stays open for good
       failure = %{kind: "error", message: Exception.format(:error, e, __STACKTRACE__)}
-      Queue.settle(timer, %{ok: false, v: 1, failures: [failure]})
+      Queue.settle(timer, %{ok: false, v: 1, failures: [failure]}, queue_opts(p))
       reraise e, __STACKTRACE__
   end
 
@@ -305,10 +306,12 @@ defmodule Menard.Verbs.Run do
   defp queued(%{wait: true}, _dir, _verb, _args), do: nil
   defp queued(%{committed: true}, _dir, _verb, _args), do: nil
 
-  defp queued(_p, dir, verb, args) do
+  defp queued(p, dir, verb, args) do
+    qopts = queue_opts(p)
+
     with true <- Queue.long?(verb, args),
-         ticket when ticket != nil <- Queue.ticket(dir),
-         {:ok, reply} <- Queue.start(dir, verb, args, ticket) do
+         ticket when ticket != nil <- Queue.ticket(dir, qopts),
+         {:ok, reply} <- Queue.start(dir, verb, args, ticket, qopts) do
       reply
     else
       _ -> nil
@@ -316,9 +319,9 @@ defmodule Menard.Verbs.Run do
   end
 
   # in a babylon worktree the whole suite is the gate's: a `test` names the files it changed
-  defp partial_suite("test", dir, args, committed) when committed != true do
+  defp partial_suite("test", dir, args, committed, qopts) when committed != true do
     with true <- File.regular?(Path.join(dir, "mix.exs")),
-         true <- Queue.worktree_ticket(dir) != nil,
+         true <- Queue.worktree_ticket(dir, qopts) != nil,
          false <- Enum.any?(args, &(&1 in ["--failed", "--flaky", "--changed"])) do
       suite_or_missing(dir, args)
     else
@@ -326,7 +329,12 @@ defmodule Menard.Verbs.Run do
     end
   end
 
-  defp partial_suite(_verb, _dir, _args, _committed), do: :ok
+  defp partial_suite(_verb, _dir, _args, _committed, _qopts), do: :ok
+
+  # what Queue reads from the VM's environment, as a caller (a test) gives it: `path`, `pane`,
+  # `handoff`, `handoff_after`
+  defp queue_opts(p),
+    do: for(key <- [:path, :pane, :handoff, :handoff_after], is_map_key(p, key), do: {key, p[key]})
 
   # a test file that is not there is said by name, not taken for "no files"
   defp suite_or_missing(dir, args) do

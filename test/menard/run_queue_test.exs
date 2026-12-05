@@ -1,6 +1,5 @@
 defmodule Menard.RunQueueTest do
-  # PATH and TMUX_PANE are the VM's, and each queued run boots a menard VM: not async
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
 
   alias Menard.Run.Queue
   alias Menard.Verbs
@@ -26,14 +25,7 @@ defmodule Menard.RunQueueTest do
 
     File.chmod!(fake, 0o755)
 
-    {path, pane} = {System.get_env("PATH"), System.get_env("TMUX_PANE")}
-    System.put_env("PATH", bin <> ":" <> path)
-    System.put_env("TMUX_PANE", "%99")
-
-    on_exit(fn ->
-      System.put_env("PATH", path)
-      if pane, do: System.put_env("TMUX_PANE", pane), else: System.delete_env("TMUX_PANE")
-    end)
+    queue(path: bin <> ":" <> System.get_env("PATH"), pane: "%99", handoff: nil)
 
     repo = Path.join(dir, "repo")
     wt = Path.join(dir, "wt")
@@ -44,6 +36,31 @@ defmodule Menard.RunQueueTest do
     File.mkdir_p!(Path.join(wt, ".mise/tasks"))
 
     %{wt: wt, repo: repo, calls: calls}
+  end
+
+  # what Queue reads from the env, which is the VM's and shared by every async test: this test's own,
+  # given to the verb as options and to a launcher it starts as its env
+  defp queue(extra \\ []) do
+    opts = Keyword.merge(Process.get(:queue_opts, []), extra)
+    Process.put(:queue_opts, opts)
+    opts
+  end
+
+  defp run(params), do: Verbs.Run.run(Map.merge(Map.new(queue()), params))
+
+  defp launcher_env(cwd, handoff_after, extra \\ []) do
+    q = queue()
+
+    [
+      {"MIX_ENV", "dev"},
+      {"MENARD_CWD", cwd},
+      {"MENARD_HANDOFF", nil},
+      {"MENARD_HANDOFF_AFTER", Integer.to_string(handoff_after)},
+      {"CLAUDECODE", "1"},
+      {"PATH", q[:path]},
+      {"TMUX_PANE", q[:pane]}
+      | extra
+    ]
   end
 
   defp git(dir, args) do
@@ -68,18 +85,20 @@ defmodule Menard.RunQueueTest do
     assert String.starts_with?(progress, ~S({"progress":true))
 
     {_, 0} =
-      System.cmd("sh", [
-        "-c",
-        Queue.script(),
+      System.cmd(
         "sh",
-        log,
-        result,
-        "77",
-        "5",
-        "sh",
-        "-c",
-        "echo '#{progress}'; exit 1"
-      ])
+        [
+          "-c",
+          Queue.script(),
+          "sh",
+          log,
+          result,
+          "77",
+          "5",
+          "sh",
+          "-c",
+          "echo '#{progress}'; exit 1"
+        ], env: [{"PATH", queue()[:path]}])
 
     assert %{"ok" => false, "failures" => [%{"message" => message}]} =
              result |> File.read!() |> JSON.decode!()
@@ -124,7 +143,7 @@ defmodule Menard.RunQueueTest do
        %{wt: wt, calls: calls} do
     e2e_task(wt, "echo stepped")
 
-    {us, {:ok, reply}} = :timer.tc(fn -> Verbs.Run.run(%{verb: "e2e", args: [], dir: wt}) end)
+    {us, {:ok, reply}} = :timer.tc(fn -> run(%{verb: "e2e", args: [], dir: wt}) end)
 
     assert us < 1_000_000
     assert %{queued: true, run: 5, log: log, result: result, notify: notify} = reply
@@ -142,7 +161,7 @@ defmodule Menard.RunQueueTest do
     seen = Path.join(dir, "seen")
     e2e_task(wt, "echo \"$BABYLON_RUN\" >#{seen}; echo stepped")
 
-    assert {:ok, %{queued: true}} = Verbs.Run.run(%{verb: "e2e", args: ["--only", "x"], dir: wt})
+    assert {:ok, %{queued: true}} = run(%{verb: "e2e", args: ["--only", "x"], dir: wt})
     assert String.trim(await(seen)) == "5"
     assert await(calls) =~ "run-queue 77 --kind e2e --what e2e --only x"
   end
@@ -153,7 +172,7 @@ defmodule Menard.RunQueueTest do
     e2e_task(wt, "exit 1")
 
     assert {:ok, %{ok: true, queued: false, green: "already green on abc1234"}} =
-             Verbs.Run.run(%{verb: "e2e", args: [], dir: wt})
+             run(%{verb: "e2e", args: [], dir: wt})
   end
 
   test "a setsid that fails closes the registered run as failed and runs the verb in the caller",
@@ -162,19 +181,19 @@ defmodule Menard.RunQueueTest do
     File.chmod!(Path.join([dir, "bin", "setsid"]), 0o755)
     e2e_task(wt, "echo stepped")
 
-    assert {:ok, reply} = Verbs.Run.run(%{verb: "e2e", args: [], dir: wt})
+    assert {:ok, reply} = run(%{verb: "e2e", args: [], dir: wt})
     refute Map.has_key?(reply, :queued)
     assert File.read!(calls) =~ ~r/run-queue done 77 5 \{.*"ok":false.*setsid exited 1/
   end
 
   test "--wait, and a run outside a ticket worktree, answer when done", %{wt: wt, repo: repo, calls: calls} do
     e2e_task(wt, "echo stepped")
-    assert {:ok, %{ok: true} = reply} = Verbs.Run.run(%{verb: "e2e", args: [], dir: wt, wait: true})
+    assert {:ok, %{ok: true} = reply} = run(%{verb: "e2e", args: [], dir: wt, wait: true})
     refute Map.has_key?(reply, :queued)
 
     File.mkdir_p!(Path.join(repo, ".mise/tasks"))
     File.cp!(Path.join(wt, ".mise/tasks/e2e"), Path.join(repo, ".mise/tasks/e2e"))
-    assert {:ok, %{ok: true} = outside} = Verbs.Run.run(%{verb: "e2e", args: [], dir: repo})
+    assert {:ok, %{ok: true} = outside} = run(%{verb: "e2e", args: [], dir: repo})
     refute Map.has_key?(outside, :queued)
     refute File.exists?(calls)
   end
@@ -183,13 +202,7 @@ defmodule Menard.RunQueueTest do
     setup %{tmp_dir: dir} do
       hdir = Path.join(dir, "handoff")
       File.mkdir_p!(hdir)
-      System.put_env("MENARD_HANDOFF", hdir)
-      System.put_env("MENARD_HANDOFF_AFTER", "400")
-
-      on_exit(fn ->
-        System.delete_env("MENARD_HANDOFF")
-        System.delete_env("MENARD_HANDOFF_AFTER")
-      end)
+      queue(handoff: hdir, handoff_after: 400)
 
       %{hdir: hdir}
     end
@@ -200,7 +213,7 @@ defmodule Menard.RunQueueTest do
       build_task(wt, gated_build(gate))
       release_when(Path.join(hdir, "handoff"), gate)
 
-      assert {:ok, %{ok: true}} = Verbs.Run.run(%{verb: "build", args: [], dir: wt})
+      assert {:ok, %{ok: true}} = run(%{verb: "build", args: [], dir: wt})
 
       assert %{"queued" => true, "run" => 5, "result" => result} =
                hdir |> Path.join("handoff") |> File.read!() |> JSON.decode!()
@@ -213,9 +226,9 @@ defmodule Menard.RunQueueTest do
          %{wt: wt, calls: calls, hdir: hdir} do
       build_task(wt, "echo built")
       # past the module's 180 s timeout: no clock margin decides the outcome
-      System.put_env("MENARD_HANDOFF_AFTER", "600000")
+      queue(handoff_after: 600_000)
 
-      assert {:ok, %{ok: true}} = Verbs.Run.run(%{verb: "build", args: [], dir: wt})
+      assert {:ok, %{ok: true}} = run(%{verb: "build", args: [], dir: wt})
       refute File.exists?(Path.join(hdir, "handoff"))
       refute File.exists?(calls)
     end
@@ -225,15 +238,12 @@ defmodule Menard.RunQueueTest do
        %{wt: wt, calls: calls, tmp_dir: dir} do
     gate = Path.join(dir, "build.gate")
     build_task(wt, gated_build(gate))
-    System.put_env("MENARD_HANDOFF_AFTER", "500")
-    on_exit(fn -> System.delete_env("MENARD_HANDOFF_AFTER") end)
 
     # the build ends only when the gate is written, after this answer: it cannot have been waited for
     {out, status} =
       System.cmd(Path.expand("bin/menard"), ["--frozen", "run", "build"],
         cd: wt,
-        # a suite run by a launcher inherits its MENARD_HANDOFF, which skips this launcher's hand-over
-        env: [{"MIX_ENV", "dev"}, {"MENARD_CWD", wt}, {"MENARD_HANDOFF", nil}, {"CLAUDECODE", "1"}],
+        env: launcher_env(wt, 500),
         stderr_to_stdout: true
       )
 
@@ -250,13 +260,11 @@ defmodule Menard.RunQueueTest do
     gate = Path.join(dir, "build.gate")
     File.mkdir_p!(Path.join(repo, ".mise/tasks"))
     build_task(repo, gated_build(gate))
-    System.put_env("MENARD_HANDOFF_AFTER", "500")
-    on_exit(fn -> System.delete_env("MENARD_HANDOFF_AFTER") end)
 
     {out, status} =
       System.cmd(Path.expand("bin/menard"), ["--frozen", "run", "build"],
         cd: repo,
-        env: [{"MIX_ENV", "dev"}, {"MENARD_CWD", repo}, {"MENARD_HANDOFF", nil}, {"CLAUDECODE", "1"}],
+        env: launcher_env(repo, 500),
         stderr_to_stdout: true
       )
 
@@ -291,14 +299,7 @@ defmodule Menard.RunQueueTest do
     """)
 
     File.chmod!(Path.join(bin, "babylon"), 0o755)
-    path = System.get_env("PATH")
-    System.put_env("PATH", bin <> ":" <> path)
-    System.put_env("MENARD_HANDOFF_AFTER", "200")
-
-    on_exit(fn ->
-      System.put_env("PATH", path)
-      System.delete_env("MENARD_HANDOFF_AFTER")
-    end)
+    opts = queue(path: bin <> ":" <> System.get_env("PATH"), handoff_after: 200)
 
     release_when(showing, gate)
 
@@ -308,7 +309,7 @@ defmodule Menard.RunQueueTest do
       {:ok, %{ok: true, v: 1, marker: "real"}}
     end
 
-    assert {:ok, %{queued: true, result: result}} = Queue.within(wt, fun)
+    assert {:ok, %{queued: true, result: result}} = Queue.within(wt, fun, opts)
     assert %{"marker" => "real"} = result |> await() |> String.trim() |> JSON.decode!()
     assert await_match(calls, ~r/run-queue done 77 9 \{.*"marker":"real"/)
     refute File.read!(calls) =~ "noproc"
@@ -318,19 +319,11 @@ defmodule Menard.RunQueueTest do
        %{repo: repo} do
     File.mkdir_p!(Path.join(repo, ".mise/tasks"))
     build_task(repo, "sleep 1.5; echo built")
-    System.put_env("MENARD_HANDOFF_AFTER", "300")
-    on_exit(fn -> System.delete_env("MENARD_HANDOFF_AFTER") end)
 
     {out, status} =
       System.cmd(Path.expand("bin/menard"), ["--frozen", "run", "build"],
         cd: repo,
-        env: [
-          {"MIX_ENV", "dev"},
-          {"MENARD_CWD", repo},
-          {"MENARD_HANDOFF", nil},
-          {"CLAUDECODE", nil},
-          {"CLAUDE_CODE_SESSION_ID", nil}
-        ],
+        env: launcher_env(repo, 300, [{"CLAUDECODE", nil}, {"CLAUDE_CODE_SESSION_ID", nil}]),
         stderr_to_stdout: true
       )
 
@@ -340,15 +333,12 @@ defmodule Menard.RunQueueTest do
 
   test "a run that ends before the handover is answered as it always was", %{wt: wt, calls: calls} do
     build_task(wt, "echo built")
-    # past the module's 180 s timeout: no clock margin decides the outcome
-    System.put_env("MENARD_HANDOFF_AFTER", "600000")
-    on_exit(fn -> System.delete_env("MENARD_HANDOFF_AFTER") end)
 
+    # past the module's 180 s timeout: no clock margin decides the outcome
     {out, status} =
       System.cmd(Path.expand("bin/menard"), ["--frozen", "run", "build"],
         cd: wt,
-        # a suite run by a launcher inherits its MENARD_HANDOFF, which skips this launcher's hand-over
-        env: [{"MIX_ENV", "dev"}, {"MENARD_CWD", wt}, {"MENARD_HANDOFF", nil}, {"CLAUDECODE", "1"}],
+        env: launcher_env(wt, 600_000),
         stderr_to_stdout: true
       )
 
@@ -358,7 +348,7 @@ defmodule Menard.RunQueueTest do
   end
 
   test "a short verb is not queued", %{wt: wt, calls: calls} do
-    assert {:ok, reply} = Verbs.Run.run(%{verb: "format", args: [], dir: wt})
+    assert {:ok, reply} = run(%{verb: "format", args: [], dir: wt})
     refute Map.has_key?(reply, :queued)
     refute File.exists?(calls)
   end
@@ -377,55 +367,55 @@ defmodule Menard.RunQueueTest do
   test "run cancel ends a running long run with the processes it started, and babylon is given a cancelled result",
        %{wt: wt, tmp_dir: dir, calls: calls} do
     sleeping_task(wt, dir)
-    assert {:ok, %{queued: true, run: 5, result: result}} = Verbs.Run.run(%{verb: "e2e", args: [], dir: wt})
+    assert {:ok, %{queued: true, run: 5, result: result}} = run(%{verb: "e2e", args: [], dir: wt})
     pid = sleeper(dir, "all")
 
     assert {:ok, %{ok: true, cancelled: [%{run: 5, what: "e2e"}]}} =
-             Verbs.Run.run(%{verb: "cancel", args: [], dir: wt})
+             run(%{verb: "cancel", args: [], dir: wt})
 
     assert gone?(pid)
     assert %{"ok" => false, "cancelled" => true} = result |> File.read!() |> JSON.decode!()
     assert File.read!(calls) =~ ~r/run-queue done 77 5 \{.*"cancelled":true/
-    assert {:ok, %{ok: false}} = Verbs.Run.run(%{verb: "cancel", args: [], dir: wt})
+    assert {:ok, %{ok: false}} = run(%{verb: "cancel", args: [], dir: wt})
   end
 
   test "run cancel RUN cancels that run only", %{wt: wt, tmp_dir: dir} do
     sleeping_task(wt, dir)
-    {:ok, %{run: 5}} = Verbs.Run.run(%{verb: "e2e", args: ["--only", "a"], dir: wt})
-    {:ok, %{run: 6}} = Verbs.Run.run(%{verb: "e2e", args: ["--only", "b"], dir: wt})
+    {:ok, %{run: 5}} = run(%{verb: "e2e", args: ["--only", "a"], dir: wt})
+    {:ok, %{run: 6}} = run(%{verb: "e2e", args: ["--only", "b"], dir: wt})
     {a, b} = {sleeper(dir, "a"), sleeper(dir, "b")}
 
-    assert {:ok, %{ok: true, cancelled: [%{run: 6}]}} = Verbs.Run.run(%{verb: "cancel", args: ["6"], dir: wt})
+    assert {:ok, %{ok: true, cancelled: [%{run: 6}]}} = run(%{verb: "cancel", args: ["6"], dir: wt})
     assert gone?(b)
     assert alive?(a)
-    assert {:ok, %{ok: true}} = Verbs.Run.run(%{verb: "cancel", args: [], dir: wt})
+    assert {:ok, %{ok: true}} = run(%{verb: "cancel", args: [], dir: wt})
     assert gone?(a)
   end
 
   test "a newer run of the same verb and target cancels the older one and says so",
        %{wt: wt, tmp_dir: dir} do
     sleeping_task(wt, dir)
-    {:ok, %{run: 5}} = Verbs.Run.run(%{verb: "e2e", args: ["--only", "x"], dir: wt})
+    {:ok, %{run: 5}} = run(%{verb: "e2e", args: ["--only", "x"], dir: wt})
     old = sleeper(dir, "x")
     File.rm!(Path.join(dir, "pid-x"))
 
     assert {:ok, %{queued: true, run: 6, said: said}} =
-             Verbs.Run.run(%{verb: "e2e", args: ["--only", "x"], dir: wt})
+             run(%{verb: "e2e", args: ["--only", "x"], dir: wt})
 
     assert said == "cancelled run #5, started on older code"
     assert gone?(old)
     assert alive?(sleeper(dir, "x"))
-    assert {:ok, %{ok: true}} = Verbs.Run.run(%{verb: "cancel", args: [], dir: wt})
+    assert {:ok, %{ok: true}} = run(%{verb: "cancel", args: [], dir: wt})
   end
 
   test "a run with a different target is not touched by a newer one", %{wt: wt, tmp_dir: dir} do
     sleeping_task(wt, dir)
-    {:ok, %{run: 5}} = Verbs.Run.run(%{verb: "e2e", args: ["--only", "x"], dir: wt})
-    {:ok, reply} = Verbs.Run.run(%{verb: "e2e", args: ["--only", "y"], dir: wt})
+    {:ok, %{run: 5}} = run(%{verb: "e2e", args: ["--only", "x"], dir: wt})
+    {:ok, reply} = run(%{verb: "e2e", args: ["--only", "y"], dir: wt})
 
     refute Map.has_key?(reply, :said)
     assert alive?(sleeper(dir, "x"))
-    assert {:ok, %{ok: true, cancelled: [_, _]}} = Verbs.Run.run(%{verb: "cancel", args: [], dir: wt})
+    assert {:ok, %{ok: true, cancelled: [_, _]}} = run(%{verb: "cancel", args: [], dir: wt})
   end
 
   test "a whole-suite test run is refused in a ticket's worktree", %{wt: wt} do
@@ -435,7 +425,7 @@ defmodule Menard.RunQueueTest do
     File.write!(Path.join(wt, "test/sub/d_test.exs"), "")
 
     for args <- [[], ["test"], ["test/a_test.exs", "test/b_test.exs", "test/c_test.exs"]] do
-      assert {:error, message} = Verbs.Run.run(%{verb: "test", args: args, dir: wt})
+      assert {:error, message} = run(%{verb: "test", args: args, dir: wt})
       assert message =~ "the gate runs the whole suite; name the files you changed"
     end
   end
@@ -446,14 +436,14 @@ defmodule Menard.RunQueueTest do
     File.write!(Path.join(wt, "test/a_test.exs"), "")
 
     assert {:error, "no such test file: test/typo_test.exs"} =
-             Verbs.Run.run(%{verb: "test", args: ["test/typo_test.exs"], dir: wt})
+             run(%{verb: "test", args: ["test/typo_test.exs"], dir: wt})
   end
 
   test "a run that goes silent is stopped as stalled, with the processes it started", %{wt: wt, tmp_dir: dir} do
     pidfile = Path.join(dir, "sleeper.pid")
     e2e_task(wt, "echo 'ok  first step'\nsleep 300 &\necho $! >#{pidfile}\nwait")
 
-    assert {:ok, %{queued: true, result: result}} = Queue.start(wt, "e2e", [], 77, stall_s: 4)
+    assert {:ok, %{queued: true, result: result}} = Queue.start(wt, "e2e", [], 77, [stall_s: 4] ++ queue())
 
     assert %{"ok" => false, "failures" => failures} =
              result |> await() |> String.trim() |> JSON.decode!()
