@@ -106,7 +106,9 @@ defmodule Menard.LspTest do
 
     # settled is no promise the index is built: under load expert's build began over 3s after its
     # engine, and until then it answered null or a short list. Only the index knows the delegate.
-    await_server(project, 300_000, fn ->
+    # The build is minutes of CPU, so its wall time is the machine's to decide: no deadline here
+    # but the server dying and the test's own timeout.
+    await_server(project, fn ->
       with {:ok, found} <- Menard.Lsp.references(project, math, 3, 7, 5_000),
            true <- Enum.any?(found, &(Path.basename(&1.file) == "deleg.ex")),
            do: :ok,
@@ -226,13 +228,13 @@ defmodule Menard.LspTest do
       if match?({:ok, _}, Menard.Lsp.references(dir, Path.join(dir, "mix.exs"), 1, 1, 1_000)), do: :ok
     end
 
-    error = assert_raise ExUnit.AssertionError, fn -> await_server(dir, 60_000, ask) end
+    error = assert_raise ExUnit.AssertionError, fn -> await_server(dir, ask) end
     assert error.message =~ "exit_status, 3"
     assert System.monotonic_time(:millisecond) - started < 5_000
   end
 
   # asks until `ask` answers :ok; a server that exits is no wait at all
-  defp await_server(project, ms, ask) do
+  defp await_server(project, ask) do
     pid =
       project
       |> Path.expand()
@@ -243,55 +245,19 @@ defmodule Menard.LspTest do
       end)
 
     ref = Process.monitor(pid)
-    ask_until(ref, {ms, ms, project, System.monotonic_time(:millisecond)}, ask)
+    ask_until(ref, project, ask)
   end
 
-  # `left` is spent in time the machine could have given the server: a second on a box with three
-  # times the cores' worth of runnable work counts a third, since expert's index is CPU work whose
-  # wall time grows with the load, and a fixed wall deadline fails it for the neighbours' sake.
-  defp ask_until(ref, {left, ms, project, last}, ask) do
-    receive do
-      {:DOWN, ^ref, _, _, reason} ->
-        flunk("the language server stopped before it answered: #{inspect(reason)}#{logs(project)}")
-    after
-      0 ->
-        cond do
-          ask.() == :ok ->
-            :ok
-
-          left <= 0 ->
-            flunk("#{Menard.Lsp.server()} did not answer in #{div(ms, 1000)} s (#{load()})#{logs(project)}")
-
-          true ->
-            receive do
-              {:DOWN, ^ref, _, _, reason} ->
-                flunk("the language server stopped before it answered: #{inspect(reason)}#{logs(project)}")
-            after
-              100 ->
-                now = System.monotonic_time(:millisecond)
-                ask_until(ref, {left - round((now - last) / slowdown()), ms, project, now}, ask)
-            end
-        end
-    end
-  end
-
-  defp slowdown do
-    with {:ok, avg} <- File.read("/proc/loadavg"),
-         {load, _} <- Float.parse(avg) do
-      max(1.0, load / System.schedulers_online())
+  defp ask_until(ref, project, ask) do
+    if ask.() == :ok do
+      :ok
     else
-      _ -> 1.0
-    end
-  end
-
-  # a red that names the machine's state, not a mystery
-  defp load do
-    case File.read("/proc/loadavg") do
-      {:ok, avg} ->
-        "load #{avg |> String.split() |> Enum.take(3) |> Enum.join(" ")} on #{System.schedulers_online()} cores"
-
-      {:error, _} ->
-        "load unknown"
+      receive do
+        {:DOWN, ^ref, _, _, reason} ->
+          flunk("the language server stopped before it answered: #{inspect(reason)}#{logs(project)}")
+      after
+        100 -> ask_until(ref, project, ask)
+      end
     end
   end
 
