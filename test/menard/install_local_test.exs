@@ -13,7 +13,11 @@ defmodule Menard.InstallLocalTest do
     File.write!(Path.join(repo, "bin/menard"), "#!/usr/bin/env bash\n#{build}\n")
     File.chmod!(Path.join(repo, "bin/menard"), 0o755)
 
-    for args <- [["init", "-q"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"]] do
+    for args <- [
+          ["init", "-q"],
+          ["add", "-A"],
+          ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"]
+        ] do
       {_, 0} = System.cmd("git", args, cd: repo)
     end
 
