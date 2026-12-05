@@ -7,6 +7,8 @@ defmodule Menard.Run.Queue do
   result goes beside its log and to babylon, which types it into the session's pane.
   """
 
+  require Logger
+
   alias Menard.Run
 
   # verb => babylon's kind
@@ -264,12 +266,13 @@ defmodule Menard.Run.Queue do
   @spec hand_over(String.t(), boolean(), keyword()) :: {:ok, map()} | :none
   def hand_over(dir, local \\ false, opts \\ []) do
     with ticket when ticket != nil <- worktree_ticket(dir, opts),
-         {out, 0} <- babylon(["show", Integer.to_string(ticket)], opts, []),
-         {:ok, %{"claimed_by" => "%" <> _ = pane}} <- JSON.decode(out),
-         {:ok, run} <- register(ticket, "test", pane, opts) do
+         {:show, {out, 0}} <- {:show, babylon(["show", Integer.to_string(ticket)], opts, [])},
+         {:claim, {:ok, %{"claimed_by" => "%" <> _ = pane}}} <- {:claim, JSON.decode(out)},
+         {:register, {:ok, run}} <- {:register, register(ticket, "test", pane, opts)} do
       {:ok, handed(dir, %{ticket: ticket, run: run, pane: pane})}
     else
-      _ when local -> {:ok, handed(dir, %{ticket: nil, run: local_run(), pane: nil})}
+      nil when local -> {:ok, handed(dir, %{ticket: nil, run: local_run(), pane: nil})}
+      {step, _} when local -> {:ok, handed(dir, local_miss(step, nil))}
       _ -> :none
     end
   end
@@ -388,13 +391,29 @@ defmodule Menard.Run.Queue do
 
   defp register(nil, _kind, _pane, _opts), do: {:ok, local_run()}
 
-  defp register(ticket, kind, pane, opts) do
+  # one slow or failed babylon call must not cost the session its wake-up: tried twice
+  defp register(ticket, kind, pane, opts, tries \\ 2) do
     with {out, 0} <- babylon(["run-queue", Integer.to_string(ticket), "--kind", kind], opts, pane: pane),
          [_, run] <- Regex.run(~r/^run #(\d+)/, out) do
       {:ok, run}
     else
+      _ when tries > 1 -> register(ticket, kind, pane, opts, tries - 1)
       _ -> :error
     end
+  end
+
+  # a run numbered here inside a ticket's worktree: what missed, said in the reply and the log
+  defp local_miss(step, detail) do
+    why =
+      case step do
+        :show -> "`babylon show` failed"
+        :claim -> "the ticket is not held by a tmux pane"
+        :register -> "`babylon run-queue` did not register the run, twice"
+        :raised -> "calling babylon raised: #{detail}"
+      end
+
+    Logger.warning("menard: a run handed over in a ticket's worktree is not registered: #{why}")
+    %{ticket: nil, run: local_run(), pane: nil, missed: why}
   end
 
   # a `test --flaky` repeats files many times: a long run like `check`
@@ -469,8 +488,13 @@ defmodule Menard.Run.Queue do
 
   defp local_run, do: Integer.to_string(System.os_time(:millisecond))
 
-  defp notify(%{ticket: nil, result: result}),
-    do: "read #{result} when it ends: it is the run's answer; the log has what it said so far"
+  defp notify(%{ticket: nil, result: result} = handed) do
+    missed = if why = handed[:missed], do: "not registered with babylon (#{why}): ", else: ""
+
+    missed <>
+      "nothing will tell you when it ends: wait with `menard run last --wait` (call it again if it " <>
+      "answers running), or read #{result}, the run's answer; the log has what it said so far"
+  end
 
   defp notify(_handed), do: "babylon will type the result into this pane; end your turn"
 
@@ -505,7 +529,7 @@ defmodule Menard.Run.Queue do
     {:ok, handed} = hand_over(dir, true, opts)
     handed
   rescue
-    _ -> handed(dir, %{ticket: nil, run: local_run(), pane: nil})
+    e -> handed(dir, local_miss(:raised, Exception.message(e)))
   end
 
   defp reply_of({:ran, reply}), do: reply

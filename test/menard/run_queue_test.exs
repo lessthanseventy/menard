@@ -318,6 +318,67 @@ defmodule Menard.RunQueueTest do
     refute File.read!(calls) =~ "noproc"
   end
 
+  describe "a hand-over babylon cannot register" do
+    setup %{tmp_dir: dir} do
+      bin = Path.join(dir, "flakybin")
+      File.mkdir_p!(bin)
+      File.write!(Path.join(bin, "babylon"), flaky_babylon(dir))
+      File.chmod!(Path.join(bin, "babylon"), 0o755)
+      %{opts: queue(path: bin <> ":" <> System.get_env("PATH"), handoff_after: 20)}
+    end
+
+    test "says which step missed, that nothing will wake the session, and how to wait",
+         %{wt: wt, opts: opts, tmp_dir: dir} do
+      File.write!(Path.join(dir, "register_fails"), "99")
+      gate = Path.join(dir, "run.gate")
+
+      assert {:ok, %{queued: true, notify: notify, result: result}} =
+               Queue.within(wt, gated_run(gate), opts)
+
+      File.write!(gate, "")
+      assert notify =~ "`babylon run-queue` did not register"
+      assert notify =~ "nothing will tell you when it ends"
+      assert notify =~ "menard run last --wait"
+      assert %{"ok" => true} = result |> await() |> String.trim() |> JSON.decode!()
+      assert File.read!(Path.join(dir, "register.tries")) |> String.split("\n", trim: true) |> length() == 2
+    end
+
+    test "one failed register is retried, so the wake-up is kept", %{wt: wt, opts: opts, tmp_dir: dir} do
+      File.write!(Path.join(dir, "register_fails"), "1")
+      gate = Path.join(dir, "run.gate")
+
+      assert {:ok, %{queued: true, run: 9, notify: notify}} = Queue.within(wt, gated_run(gate), opts)
+      File.write!(gate, "")
+
+      assert notify =~ "babylon will type the result"
+    end
+  end
+
+  # a run that ends only when `gate` is written, after the caller has been answered
+  defp gated_run(gate) do
+    fn ->
+      # flake-ok: a poll bounded at 30 s, on a file the test writes
+      _ = Enum.find_value(1..600, fn _ -> File.exists?(gate) || (Process.sleep(50) && nil) end)
+      {:ok, %{ok: true, v: 1}}
+    end
+  end
+
+  # `show` names the pane; `run-queue` fails as many times as the file `register_fails` says
+  defp flaky_babylon(dir) do
+    """
+    #!/bin/sh
+    case "$1 $2" in
+      "show "*) echo '{"claimed_by":"%42"}' ;;
+      "run-queue done") ;;
+      run-queue*)
+        echo x >>#{dir}/register.tries
+        left=$(cat #{dir}/register_fails)
+        if [ "$left" -gt 0 ]; then echo $((left-1)) >#{dir}/register_fails; exit 1; fi
+        echo "run #9 running" ;;
+    esac
+    """
+  end
+
   test "a script, with no agent session, is never handed a queued answer: it waits for the run",
        %{repo: repo} do
     File.mkdir_p!(Path.join(repo, ".mise/tasks"))
