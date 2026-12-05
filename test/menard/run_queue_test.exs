@@ -440,6 +440,15 @@ defmodule Menard.RunQueueTest do
     end
   end
 
+  test "a mistyped test file is named, not taken for the whole suite", %{wt: wt} do
+    File.write!(Path.join(wt, "mix.exs"), "defmodule X.MixProject do\nend\n")
+    File.mkdir_p!(Path.join(wt, "test"))
+    File.write!(Path.join(wt, "test/a_test.exs"), "")
+
+    assert {:error, "no such test file: test/typo_test.exs"} =
+             Verbs.Run.run(%{verb: "test", args: ["test/typo_test.exs"], dir: wt})
+  end
+
   test "a run that goes silent is stopped as stalled, with the processes it started", %{wt: wt, tmp_dir: dir} do
     pidfile = Path.join(dir, "sleeper.pid")
     e2e_task(wt, "echo 'ok  first step'\nsleep 300 &\necho $! >#{pidfile}\nwait")

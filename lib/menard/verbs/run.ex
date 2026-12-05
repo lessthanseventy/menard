@@ -306,16 +306,32 @@ defmodule Menard.Verbs.Run do
   defp partial_suite("test", dir, args, committed) when committed != true do
     with true <- File.regular?(Path.join(dir, "mix.exs")),
          true <- Queue.worktree_ticket(dir) != nil,
-         false <- Enum.any?(args, &(&1 in ["--failed", "--flaky", "--changed"])),
-         true <- whole_suite?(dir, args) do
-      {:error,
-       "the gate runs the whole suite; name the files you changed (a directory holding more than half the test files is the whole suite)"}
+         false <- Enum.any?(args, &(&1 in ["--failed", "--flaky", "--changed"])) do
+      suite_or_missing(dir, args)
     else
       _ -> :ok
     end
   end
 
   defp partial_suite(_verb, _dir, _args, _committed), do: :ok
+
+  # a test file that is not there is said by name, not taken for "no files"
+  defp suite_or_missing(dir, args) do
+    missing =
+      for arg <- args, arg =~ ~r/\.exs?(:\d+)*$/, not File.exists?(Path.expand(bare(arg), dir)), do: arg
+
+    cond do
+      missing != [] ->
+        {:error, "no such test file: #{Enum.join(missing, ", ")}"}
+
+      whole_suite?(dir, args) ->
+        {:error,
+         "the gate runs the whole suite; name the files you changed (a directory holding more than half the test files is the whole suite)"}
+
+      true ->
+        :ok
+    end
+  end
 
   defp whole_suite?(dir, args) do
     named = for arg <- args, path = Path.expand(bare(arg), dir), File.exists?(path), uniq: true, do: path
