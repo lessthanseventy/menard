@@ -58,7 +58,10 @@ defmodule Menard.TiersTest do
   end
 
   test "a checkout git cannot compare with main leaves nothing out" do
-    assert Tiers.skipped_here(System.tmp_dir!(), ["test"]) == []
+    outside = Path.join(System.tmp_dir!(), "menard-tiers-#{System.pid()}")
+    File.mkdir_p!(outside)
+    on_exit(fn -> File.rm_rf!(outside) end)
+    assert Tiers.skipped_here(outside, ["test"]) == []
   end
 
   test "every path a tier names is in the checkout, and every tiered module names a tier there is" do
