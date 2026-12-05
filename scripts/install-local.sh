@@ -29,14 +29,17 @@ current=$(jq -r '.plugins["menard@menard"][0].installPath' "$registry")
 [[ "$current" == "$dest" ]] && exit 0
 
 if [[ ! -d "$dest" ]]; then
-	staging="$dest.partial"
-	rm -rf "$staging"
-	mkdir -p "$staging"
-	git -C "$repo" archive HEAD | tar -x -C "$staging"
-	# built before it is put in place: its first boot compiles deps and menard from nothing, longer
-	# than the harness waits for a server to connect
-	(cd "$staging" && bin/menard version >/dev/null)
-	mv "$staging" "$dest"
+	# built where it stays: mix's manifest and bin/menard's .menard-built-at name the directory they
+	# were built in, so a build moved afterwards is rebuilt whole by its first session. Built before
+	# the registry points at it, since a first boot compiles deps and menard from nothing, longer than
+	# the harness waits for a server to connect.
+	trap 'rm -rf "$dest"; exit 1' INT TERM HUP
+	mkdir -p "$dest"
+	if ! { git -C "$repo" archive HEAD | tar -x -C "$dest" && (cd "$dest" && bin/menard version >/dev/null); }; then
+		rm -rf "$dest"
+		exit 1
+	fi
+	trap - INT TERM HUP
 fi
 
 full=$(git -C "$repo" rev-parse HEAD)
