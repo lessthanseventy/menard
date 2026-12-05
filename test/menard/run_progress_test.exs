@@ -255,28 +255,34 @@ defmodule Menard.RunProgressTest do
   end
 
   test "status names what a run in flight has done and how long it has been quiet", %{dir: dir} do
-    e2e_task(dir, ~S"""
+    go = Path.join(dir, "go")
+
+    e2e_task(dir, """
     echo "ok    first step"
-    sleep 4
+    while [ ! -e #{go} ]; do sleep 0.1; done
     echo "ok    second step"
     """)
 
     task = Task.async(fn -> Run.result(dir, "e2e", [], run_id: 9_000_091) end)
-
-    status =
-      Enum.find_value(1..40, fn _ ->
-        Process.sleep(250)
-
-        case Progress.status(9_000_091) do
-          %{done: 1} = s -> s
-          _ -> nil
-        end
-      end)
+    status = first_done(9_000_091)
 
     assert %{state: "running", last: "first step", failed: [], quiet_s: quiet, elapsed_s: _} = status
     assert is_integer(quiet)
-    assert %{ok: true} = Task.await(task, 30_000)
+    File.touch!(go)
+    assert %{ok: true} = Task.await(task, :infinity)
     assert %{state: "done", done: 2} = Progress.status(9_000_091)
     assert Progress.status(4242) == nil
+  end
+
+  defp first_done(run_id) do
+    case Progress.status(run_id) do
+      %{done: 1} = status ->
+        status
+
+      _ ->
+        # flake-ok: a poll on the run's status file; the test's own timeout bounds it
+        Process.sleep(100)
+        first_done(run_id)
+    end
   end
 end
