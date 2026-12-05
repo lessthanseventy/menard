@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A queued or handed-over run writes its life to the session's `<session>.menard` feed: a
+  `kind:"run"` line with `id`, `target` and `started_at` when it starts, and one with the same `id`,
+  `ended_at` and `result` (`green`, `red` or `cancelled`) when it ends, including a run that is
+  cancelled, replaced by a newer run of the same command, or whose child dies. A foreground run has
+  no id and writes none.
 - A `build`, `credo`, `smoke` or `judge` run that prints nothing for 10 minutes is stopped as
   stalled, naming the verb and its last line, as `check`, `e2e` and `test` already were.
 - `run last` answers a checkout's last run again, from what menard kept: its reply while the tree is
