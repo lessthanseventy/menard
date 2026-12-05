@@ -352,7 +352,7 @@ defmodule Menard.Run.Queue do
 
           {^ref, :running, pid} ->
             handed = handing_over(dir, opts)
-            send(closer, {:handed, Map.put(handed, :session, announce(handed.run, pid, opts))})
+            send(closer, {:handed, Map.put(handed, :session, announce(handed.run, pid, opts, what))})
             {:ok, handed_reply(handed, pid)}
         end
     end
@@ -553,15 +553,16 @@ defmodule Menard.Run.Queue do
     e -> handed(dir, local_miss(:raised, Exception.message(e)))
   end
 
-  # the work process `pid` is the session's: its dictionary has the session's env and what it runs
-  defp announce(run, pid, opts) do
+  # the work process `pid` is the session's: its dictionary has the session's env and what it runs;
+  # a caller that knows what it runs (`within`) says so, so the target never waits on the work's start
+  defp announce(run, pid, opts, what \\ nil) do
     dict = with {:dictionary, dict} <- Process.info(pid, :dictionary), do: dict
 
     session =
       get_in(dict, [:menard_session, Access.key("CLAUDE_CODE_SESSION_ID")]) ||
         System.get_env("CLAUDE_CODE_SESSION_ID")
 
-    Pulse.started(session, run, dict[:menard_run_what], opts[:pulse_dir])
+    Pulse.started(session, run, what || dict[:menard_run_what], opts[:pulse_dir])
     session
   end
 
